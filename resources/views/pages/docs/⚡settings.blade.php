@@ -15,7 +15,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a Company group for the organization you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
+            {{ __('The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a Company group for the organization you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.payroll') }}" wire:navigate>{{ __('Payroll') }}</a>{{ __(', and') }} <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>{{ __('.') }}
         </flux:text>
 
@@ -106,6 +106,17 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             caption="{{ __('Trusted devices and Browser sessions. Forget all trusted devices forces a two-factor code at every device’s next sign-in; Sign out other sessions ends every session but this one.') }}"
         />
 
+        <flux:heading size="md" class="mt-6">{{ __('Single sign-on') }}</flux:heading>
+        <flux:text>
+            {{ __('If the person who runs your server has set up single sign-on, the Security page also has a Single sign-on section, and the login page a Continue with button for your identity provider. Select Connect, followed by the provider’s name, to link your account and log in that way from then on. Disconnect goes back to your password, so it is offered only when your account has one and the server still accepts passwords. An account created through single sign-on has no password, and the Update password form is left out.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/settings/single-sign-on.png') }}"
+            alt="{{ __('The Security settings page with the Update password form, then a Single sign-on section with a Connect Example ID button, then Two-factor authentication') }}"
+            caption="{{ __('Single sign-on in Settings → Security. The section appears only when the server offers it; the button carries your provider’s name.') }}"
+        />
+
         <flux:heading size="md" class="mt-6">{{ __('Require two-factor for an organization') }}</flux:heading>
         <flux:text>
             {{ __('The Owner, or anyone whose role can change organization settings, can make two-factor authentication mandatory for an organization. On its edit page, turn on “Require two-factor authentication for the owner and administrators” and save. The Owner and everyone whose roles include administrative permissions — such as organization settings, the closing date, API keys, invitations, users or roles — are then prompted to set up 2FA before they can use that organization; everyone else is unaffected.') }}
@@ -128,6 +139,9 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
         <flux:text>
             {{ __('Right below it, Paper size sets the page every PDF prints on — invoices, estimates, statements, reports and the rest: Letter (8.5 × 11 in), Legal (8.5 × 14 in) or A4. An organization in Canada or the United States starts on Letter, anywhere else on A4. Cheques, the CRA and Revenu Québec slips and the UK statutory accounts keep the size of their own forms.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Money format, below that, sets how amounts are written on invoices, statements, reports, other PDFs and the emails customers get. Automatic follows each document’s language: $1,234.56 in English, 1 234,56 $ in French. You can choose one format for every document instead. Screens in the app keep writing 1,234.56.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Switching organizations') }}</flux:heading>
@@ -196,7 +210,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         {{-- ──────────────────── Bookkeeping preferences ──────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Bookkeeping and dashboard preferences') }}</flux:heading>
         <flux:text>
-            {{ __('Between the address block and the Features list, the organization edit page carries a handful of preferences that shape day-to-day bookkeeping. Most save with the form’s Save button; Show tips and the AI switches apply the moment you use them.') }}
+            {{ __('Between the address block and the Features list, the organization edit page carries a handful of preferences that shape day-to-day bookkeeping. Most save with the form’s Save button; Show tips, the AI switches and Deleting transactions apply the moment you use them.') }}
         </flux:text>
 
         <ul class="list-disc ps-6 space-y-1">
@@ -204,6 +218,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             <li>{{ __('Warn if duplicate bill number is used — when entering a bill, warns if this supplier already has a bill with the same reference number. You can still save it.') }}</li>
             <li>{{ __('Getting-started tips — Show tips restarts the dashboard tour from the first tip, for new users who dismissed it too soon.') }}</li>
             <li>{{ __('AI features — “Allow AI features” is the one switch for everything AI in the organization, and it is on unless you turn it off. While it is off, LineLedger sends nothing from the organization to an AI service — no AI-written daily insight, receipt reading, category suggestions or AI help with bank statements — and AI assistants connected over MCP are refused. The AI switches below it, and Read receipts automatically under Settings → Inbox email, are greyed out with a note; what they were set to is kept and applies again when you turn AI features back on. Each change is recorded on the Security tab of the Audit Logs report.') }}</li>
+            <li>{{ __('Connect an AI assistant — the server address to give Claude or another assistant, with a link to the step-by-step setup.') }}</li>
             <li>{{ __('Daily insight — “Write my daily insight with AI” sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to word the note on your dashboard. When off, insights still appear using LineLedger’s built-in wording. The block appears only when your operator has enabled the AI layer.') }}</li>
             <li>{{ __('Bank statement import — “Use AI to read bank statements” lets a statement the app can’t read on its own go to Anthropic: a few sample rows of a CSV whose columns it doesn’t recognise, or a PDF whose text it can’t read. When off, you map the columns yourself, or upload a CSV or OFX export instead. The block appears only when your operator has enabled bank-import AI.') }}</li>
             <li>{{ __('Deleting transactions — Allow deleting posted and voided transactions lets members whose role includes Delete remove them as if they were never entered, while the audit log keeps a record. Turn it off for void-only books; drafts can always be deleted. Each change to it is recorded in the audit log.') }}</li>
@@ -218,8 +233,8 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/company-preferences.png') }}"
-            alt="{{ __('The organization edit page from Document language, Paper size and Money format down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the AI features switch, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
-            caption="{{ __('Document language, Paper size, Money format and the preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form.') }}"
+            alt="{{ __('The organization edit page from Document language, Paper size and Money format down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the AI features switch, the Connect an AI assistant box, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
+            caption="{{ __('Document language, Paper size, Money format and the preference blocks on the organization edit page. Show tips, the AI switches and Deleting transactions apply immediately; the rest save with the form.') }}"
         />
 
         {{-- ───────────────────────── Feature toggles ─────────────────────── --}}
@@ -313,7 +328,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <flux:heading size="lg" class="mt-8">{{ __('Optional invoice fields and columns') }}</flux:heading>
         <flux:text>
-            {{ __('Beyond the few line columns on Settings → Invoices, the invoice and credit-memo forms carry a longer list of optional header fields and line columns — Terms, Sales rep, Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, the customer message, plus line columns like Discount, Markup, Tax, and Account. You turn these on or off from the Fields menu at the top-right of the invoice or credit-memo form, not from Settings. Your choice is saved for the whole organization, so the next form anyone opens uses the same layout. See') }}
+            {{ __('Beyond the few line columns on Settings → Invoices, the invoice, credit-memo and estimate forms carry a longer list of optional header fields and line columns — Terms, Sales rep, Contract signed with, Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, the customer message, plus line columns like Discount, Markup, Tax, and Account. You turn these on or off from the Fields menu at the top-right of any of these forms, not from Settings. Your choice is saved for the whole organization, so the next form anyone opens uses the same layout. See') }}
             <a class="underline" href="{{ route('docs.customers') }}" wire:navigate>{{ __('Customers') }}</a>
             {{ __('for what each field does on the invoice itself.') }}
         </flux:text>
@@ -513,13 +528,32 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         {{-- ──────────────────────────── API keys ──────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('API keys') }}</flux:heading>
         <flux:text>
-            {{ __('API keys grant programs and integrations access to your organization’s data through the /api/v1 REST API. The Owner, and anyone whose role can manage API keys (Full Access), manage them in the API keys panel near the bottom of Settings → Security, for the organization you are working in. A key can never do more than the person who created it may do now. Select Create API key, give it a Label, choose when it Expires (Never, In 30 days, In 90 days, or In 1 year), and tick Scopes — leave all unchecked for full access, or grant read or write per domain and refine by resource for a narrower key. The key is shown once, at creation; copy it then, because you cannot retrieve it later. Each row shows whether the key is Active, Expires soon, Expired, or Revoked, plus when it was last used, with Edit (label and scopes only), Rotate (a new value, the old one stops at once), and Revoke.') }}
+            {{ __('API keys grant programs and integrations access to your organization’s data through the /api/v1 REST API. The Owner, and anyone whose role can manage API keys (Full Access), manage them in the API keys panel near the bottom of Settings → Security, for the organization you are working in. A key can never do more than the person who created it may do now. Select Create API key, give it a Label, choose when it Expires (Never, In 30 days, In 90 days, or In 1 year), and tick Scopes — leave all unchecked for full access, or grant read or write per domain and refine by resource for a narrower key. The key is shown once, at creation; copy it then, because you cannot retrieve it later. Each row shows whether the key is Active, Expires soon, Expired, or Revoked, plus when it was last used, with Edit (label and scopes only; only the key’s creator or the Owner can add scopes, others can only remove them), Rotate (a new value, the old one stops at once, and the key now belongs to whoever rotated it), and Revoke.') }}
         </flux:text>
         <flux:text>
             {{ __('See the') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API documentation') }}</a>
             {{ __('for the full step-by-step on creating a key and which endpoints accept it.') }}
         </flux:text>
+
+        <flux:heading size="md" class="mt-6">{{ __('Approving an app that asks for a key') }}</flux:heading>
+        <flux:text>
+            {{ __('Some apps, such as an online store plug-in, can ask for an API key through a link instead of having you copy one. The link opens LineLedger. Choose the organization if you belong to more than one, then read the request before you answer:') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('The app calls itself — the name the app gave. It is badged Not verified, because LineLedger can’t check who is behind it.') }}</li>
+            <li>{{ __('The API key will be sent to — the address that gets the key. Read all of it; this is what tells you whose app it is.') }}</li>
+            <li>{{ __('What the key could do — the scopes the app asked for. They can be reduced later under Edit, not added to.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('To accept, enter your password and select Approve and connect; Cancel creates nothing. You need permission to create API keys, and a request you leave open expires after 30 minutes. The key then appears in the API keys panel with a Connected app badge, acts with your own permissions, and can be revoked there like any other. Approve only what you started yourself, from the app.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/settings/connect-app.png') }}"
+            alt="{{ __('The Connect an app to Demo Company Inc.? screen for an app calling itself Online store, badged Not verified, with the address the API key will be sent to, what the key could do, a password box, and Cancel and Approve and connect buttons') }}"
+            caption="{{ __('An app asking for an API key. Check the address before you approve: whoever controls it gets the key.') }}"
+        />
 
         <flux:heading size="md" class="mt-6">{{ __('Authorized applications') }}</flux:heading>
         <flux:text>
@@ -531,6 +565,40 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             alt="{{ __('The Authorized applications panel on Settings → Security listing a connected AI assistant with its scope badges, connection time, active session count, and a Revoke button') }}"
             caption="{{ __('Authorized applications. Revoke signs an app out on the spot; it has to go through the connection flow again to come back.') }}"
         />
+
+        {{-- ──────────────────────────── Webhooks ──────────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Webhooks') }}</flux:heading>
+        <flux:text>
+            {{ __('A webhook tells another system, such as an online store or a CRM, that something changed in the organization, so it doesn’t have to keep asking. Each time a record is created, updated or deleted, LineLedger sends a small signed message to the address you give, saying which record it was. The other system then reads the record through the API with its own key. Settings → Webhooks needs the API keys permission, and is missing if the person who runs your server has turned webhooks off.') }}
+        </flux:text>
+
+        <p><strong>{{ __('To add a webhook endpoint:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Open Settings → Webhooks and select Add endpoint.') }}</li>
+            <li>{{ __('Enter the Address. It must start with https:// and be reachable from the internet. Add a Description if you like.') }}</li>
+            <li>{{ __('Under Events, keep All events, or choose Selected events and tick what the other system needs.') }}</li>
+            <li>{{ __('Select Add endpoint, then copy the signing secret into the other system. It is shown only once; the other system uses it to check that a message came from LineLedger.') }}</li>
+        </ol>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/settings/webhooks.png') }}"
+            alt="{{ __('The Webhooks settings page with an Add endpoint button above two endpoints: Online store, badged Active, and CRM, badged Paused, each with its address, its events and buttons such as Deliveries, Edit and Rotate secret') }}"
+            caption="{{ __('Settings → Webhooks. Each endpoint shows whether it is active, which events it gets, who set it up and when it was last delivered to.') }}"
+        />
+
+        <flux:text>
+            {{ __('An organization can have up to 10 endpoints. Each one has these buttons:') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Deliveries lists the latest 50 messages and how the other system answered; Send again repeats one. Deliveries are kept for 30 days.') }}</li>
+            <li>{{ __('Send test event sends a harmless message, to check that the address answers.') }}</li>
+            <li>{{ __('Pause stops sending until you select Resume. What happens in between is not sent afterwards.') }}</li>
+            <li>{{ __('Rotate secret replaces the signing secret; copy the new one into the other system.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('A failed delivery is tried again for about a day. An endpoint that has failed 20 times in a row and has been failing for 24 hours is switched off, and whoever set it up and the Owner get an email; select Turn back on once the other system works again. An endpoint is sent only events about records that the person who set it up may view, and it is paused when that person leaves the organization or loses access. Endpoints are not part of a backup. For the message format and how to check the signature, see') }}
+            <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API documentation') }}</a>{{ __('.') }}
+        </flux:text>
 
         {{-- ──────────────────── AI assistant (Business Q&A) ────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('AI assistant (Business Q&A)') }}</flux:heading>

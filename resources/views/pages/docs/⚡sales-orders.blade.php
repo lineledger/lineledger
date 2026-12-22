@@ -42,7 +42,7 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
         <p><strong>{{ __('To create a sales order:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Sales → Sales orders, then select New sales order in the top-right corner.') }}</li>
-            <li>{{ __('Choose the Customer. Start typing to search, or type a name that is not on the list to add the customer on the spot — the record is created when you save the order, and its default terms and tax code are applied to the order.') }}</li>
+            <li>{{ __('Choose the Customer. Start typing to search, or type a name that is not on the list to add the customer on the spot — the record is created when you save the order, and its default terms and tax codes are applied to the order.') }}</li>
             <li>{{ __('The Order # fills in with the next free number in your sequence and the Date defaults to today. You can change either — an order number must be unique within the organization, so a number that is already in use is rejected when you save. Set an Expected date for delivery.') }}</li>
             <li>{{ __('Optionally choose Terms and a Sales rep, and fill in a Customer PO #, Contract signed with (printed as “Contract with” next to the P.O. number), and the shipping fields: Ship date, Ship via, FOB, and Tracking #. Sales rep only appears when the Employees feature is on, and it lists your active employees.') }}</li>
             <li>{{ __('Add a Memo for yourself, or a Customer message — the message is shown to the customer on the printed sales order.') }}</li>
@@ -52,7 +52,7 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/sales-orders/create.png') }}"
-            alt="{{ __('The New sales order form with the Customer, Order #, Date, Expected date, Terms, Sales rep, Customer PO #, and shipping fields above a line-item grid with Item, Description, Service date, Account, Qty, Unit price, Disc %, Tax, and Amount columns') }}"
+            alt="{{ __('The New sales order form with the Customer, Order #, Date, Expected date, Terms, Sales rep, Customer PO #, Contract signed with, and shipping fields above a line-item grid with Item, Description, Service date, Account, Qty, Unit price, Disc %, Tax, and Amount columns') }}"
             caption="{{ __('The New sales order form. The Order # is prefilled but editable, and the quantities you enter become the amounts you fulfill against later.') }}"
         />
 
@@ -61,6 +61,11 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
             alt="{{ __('A sales order line with the Tax dropdown open and two tax codes ticked, in the Tax column just after Disc %') }}"
             caption="{{ __('The Tax picker on a line. Tick up to two codes when a sale carries both a federal and a provincial tax; each tax then shows on its own row in the totals.') }}"
         />
+
+        <flux:text>
+            {{ __('Subtotal and Discount items work here as on an invoice: a Subtotal adds up the lines above it, and a Discount takes a percentage or an amount off the line just above it (type 10% or 25.00 under Unit price). Payment items go on invoices only. See') }}
+            <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Subtotal, Discount and Payment items') }}</a>{{ __('.') }}
+        </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Faster data entry') }}">
             {{ __('The Unit price cell doubles as a calculator: type an expression such as 12*120 or 1050+52.50, review the tape that pops up, and press Enter to commit the result. A click anywhere in a date field — Date, Expected date, Ship date, or a line\'s Service date — opens the calendar.') }}
@@ -105,6 +110,10 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('You cannot invoice more than a line still has outstanding, and you have to enter at least one quantity — the app refuses the draft with a message otherwise. Leave a line at zero to skip it this time.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('Subtotal and Discount lines are not in the panel, but they come along. A Subtotal goes on the invoice when something above it is invoiced. A percentage Discount goes on each time the line above it is invoiced, worked out on what you invoice; a fixed amount is taken off only the first time.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('What the generated invoice carries over') }}</flux:heading>

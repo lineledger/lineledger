@@ -76,10 +76,12 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
         <flux:heading size="md" class="mt-6">{{ __('Claude Code') }}</flux:heading>
         <flux:text>{{ __('In a terminal, add the server and then run /mcp in Claude Code to sign in:') }}</flux:text>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>claude mcp add --transport http lineledger {{ $this->connectors()->first()['url'] ?? \App\Support\Http\CanonicalUrl::to('/mcp/business').'/{company-slug}' }}</code></pre>
+        <flux:text>{{ __('Claude Code signs in through an address on your own computer, which a new LineLedger installation refuses: it accepts only claude.ai and claude.com. Whoever runs the server can allow it by setting MCP_REDIRECT_DOMAINS=https://claude.ai,https://claude.com,http://localhost in the server\'s environment. Otherwise, connect with an API key, which needs no sign-in:') }}</flux:text>
+        <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>claude mcp add --transport http lineledger {{ url('/mcp/business') }} --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
 
         <flux:heading size="md" class="mt-6">{{ __('Other assistants') }}</flux:heading>
         <flux:text>
-            {{ __('Any client that supports remote MCP servers with OAuth (ChatGPT, Cursor and others) takes the same server URL. A client that can only send a fixed header connects with an API key instead, described under Connection methods below.') }}
+            {{ __('Any client that supports remote MCP servers with OAuth takes the same server URL, once the web address it signs in through is on the server\'s MCP_REDIRECT_DOMAINS list (https://chatgpt.com for ChatGPT). A client whose sign-in returns to an app link, such as cursor://, or that can only send a fixed header connects with an API key instead, described under Connection methods below.') }}
         </flux:text>
 
         {{-- ───────────────────── Business Q&A MCP server ───────────────────── --}}
@@ -237,6 +239,13 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
             {{ __('Either way, too, the organization must allow AI features. If Allow AI features is off on its edit page (Settings → Organizations → Edit organization), both MCP servers answer every request with 403 and a message saying so, until someone who can change organization settings turns it back on. The REST API is not affected.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('An assistant sees only what the person behind the connection may see: you, with OAuth, or whoever created the key, with an API key, which its scopes limit further. A tool their role doesn\'t cover answers that they have no access, and payroll lines read "Payroll" for someone who can\'t open pay runs.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Some installations keep this behind two-factor authentication. There, you need it turned on to create an API key or approve the consent screen, and an OAuth connection works only while both you and the organization\'s owner have it on (Settings → Security).') }}
+        </flux:text>
+
         <p><strong>{{ __('To connect with an API key:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Security, scroll to API keys, and select Create API key. Name it after the assistant ("Claude desktop") so you can revoke it cleanly later, and give it read scopes only — the Q&A server never needs write.') }}</li>
@@ -251,15 +260,15 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
             <li>{{ __('In your MCP client, add a server pointing at the URL below, substituting your organization\'s slug for {company-slug}. The slug is the first segment of the organization\'s web address — demo for Demo Company Inc.') }}</li>
             <li>{{ __('Select Authorize. The client opens a browser window on the LineLedger sign-in page.') }}</li>
             <li>{{ __('Sign in with your normal LineLedger account.') }}</li>
-            <li>{{ __('Approve the consent screen. It is titled Authorize followed by the client\'s name, says the application will be able to "Use available MCP functionality", and shows the email you are signed in as — select Authorize, or Cancel to back out. It does not list the organization or the tools; the organization comes from the slug in the URL, and every tool call is still checked against your membership.') }}</li>
+            <li>{{ __('Approve the consent screen. It is titled Authorize followed by the client\'s name, says the application will be able to "Use available MCP functionality", shows the email you are signed in as, and lists one permission, "Use MCP server" — select Authorize, or Cancel to back out. It does not list the organization or the tools; the organization comes from the slug in the URL, and every tool call is still checked against your membership and your role.') }}</li>
         </ol>
 
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/mcp/business/{company-slug}') }}</code></pre>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/mcp-agentic-consent.png') }}"
-            alt="{{ __('The OAuth consent screen headed Authorize and the client name, stating the application will be able to use available MCP functionality, showing the signed-in email, with Cancel and Authorize buttons') }}"
-            caption="{{ __('The OAuth consent screen, shown here for a client connecting to the write-enabled server — the Q&A server shows the same screen with your client\'s name. Approve once and the client manages the tokens from then on.') }}"
+            alt="{{ __('The OAuth consent screen headed Authorize and the client name, stating the application will be able to use available MCP functionality, showing the signed-in email and the Use MCP server permission, with Cancel and Authorize buttons') }}"
+            caption="{{ __('The OAuth consent screen, shown here for Claude. Both servers show the same screen, with your client\'s name. Approve once and the client manages the tokens from then on.') }}"
         />
 
         <flux:text>
@@ -268,7 +277,7 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/authorized-apps.png') }}"
-            alt="{{ __('The Authorized applications section on Settings → Security listing a connected MCP client with a Full access badge, when it connected, and a Revoke button') }}"
+            alt="{{ __('The Authorized applications section on Settings → Security listing a connected MCP client with an mcp:use badge, when it connected, and a Revoke button') }}"
             caption="{{ __('Authorized applications on Settings → Security. Every OAuth connection you have approved appears here; Revoke signs it out on the spot.') }}"
         />
 
@@ -285,6 +294,10 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/mcp/business-actions') }}
 # or, for the one-click OAuth connector:
 {{ url('/mcp/business-actions/{company-slug}') }}</code></pre>
+
+        <flux:text>
+            {{ __('Proposing and confirming both need a role that can create that kind of document. An API key also needs the matching write scope: invoices:write, bills:write, or journal-entries:write for expenses and journal entries.') }}
+        </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('The propose → confirm handshake') }}</flux:heading>
         <ol class="list-decimal ps-6 space-y-1">

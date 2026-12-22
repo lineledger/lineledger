@@ -15,7 +15,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Sales → Estimates from the sidebar to see the list — a non-profit organization sees the same group as Revenues. Each row shows the Date, the Estimate #, the Customer, the Expires date, the Total, and the current Status, newest first. Use the search box to find an estimate by number or customer name, and the status filter to show only Pending, Accepted, Rejected, Converted, or Expired estimates. Select the Estimate # to open it — on a narrow window, where the list shows as cards, select the card.') }}
+            {{ __('Open Sales → Estimates from the sidebar to see the list — a non-profit organization sees the same group as Revenues. Each row shows the Date, the Estimate #, the Customer, the Expires date, the Total, and the current Status, newest first. Use the search box to find an estimate by number or customer name, and the status filter to show only Pending, Accepted, Rejected, Converted, or Expired estimates. Select the Estimate # to open it — on a narrow window, where the list shows as cards, select the card. An estimate you have emailed is marked Emailed.') }}
         </flux:text>
 
         <x-docs.figure
@@ -41,11 +41,11 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         <p><strong>{{ __('To create an estimate:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Sales → Estimates, then select New estimate in the top-right corner.') }}</li>
-            <li>{{ __('Choose the Customer. Start typing to search the list; if the name is not there yet, choose Add "…" as new customer and the customer record is created when you save. Picking a customer applies their default payment terms, and their default tax code to any line that does not have one yet.') }}</li>
+            <li>{{ __('Choose the Customer. Start typing to search the list; if the name is not there yet, choose Add "…" as new customer and the customer record is created when you save. Picking a customer applies their default payment terms, and their Default tax codes (up to two) to any line that does not have one yet.') }}</li>
             <li>{{ __('The Estimate # (EST-000001 for your first one), the Date (today), and the Expires on date (30 days out) fill in automatically. Change any of them if you need to — a click anywhere in a date field opens the calendar.') }}</li>
             <li>{{ __('Optionally set Terms, a Sales rep, a Customer PO #, and Contract signed with (printed as “Contract with” next to the P.O. number), and add a Memo for your own reference — the memo shows on the estimate inside the app but is not printed. Sales rep only appears when the Employees feature is on, because reps are drawn from your employees.') }}</li>
             <li>{{ __('Add a Customer message if you want a note to appear on the printed estimate.') }}</li>
-            <li>{{ __('On each line, choose the Account the sale belongs to — it is the one thing every line must have. Picking an Item first is a shortcut: it fills the Account, Description, Unit price, and Tax from the item’s defaults, and you can change any of them afterwards. Type a Description, set the Qty (it starts at 1) and the Unit price, and add a Service date, a Disc %, and Class or Location if you use them. The Amount calculates as you type.') }}</li>
+            <li>{{ __('On each line, choose the Account the sale belongs to — it is the one thing every line must have. Picking an Item first is a shortcut: it fills the Account, Description, Unit price, and Tax from the item’s defaults, and you can change any of them afterwards. Type a Description, set the Qty (it starts at 1) and the Unit price, and add a Service date, a Disc %, and Class or Location if you use them. The Amount calculates as you type. On a new organization the Tax, Service date, and Disc % columns are hidden: turn them on in the Fields menu described below.') }}</li>
             <li>{{ __('In the Tax cell, tick the tax codes that apply. A line takes up to two codes — for a province that charges GST and PST separately — and the totals under the grid show one row per tax code with its rate.') }}</li>
             <li>{{ __('Select Add line for more than one thing on the same quote — or press Tab from the last cell of the last line and a new line appears with the cursor already in it.') }}</li>
             <li>{{ __('Select Save estimate. The estimate opens so you can review it, send it, print it, or convert it. Save & send does the same and opens the send dialog, filled in; nothing is emailed until you select Send there.') }}</li>
@@ -60,6 +60,11 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         <x-docs.callout type="note" heading="{{ __('Show only the fields you use') }}">
             {{ __('The Fields menu at the top right of the estimate form hides or shows Terms, Sales rep, Customer PO #, Contract signed with, Memo, and Customer message, and the Item, Qty, Service date, Discount, Tax, Account, Class, and Location columns. Columns does the same for the lines on the estimate’s page. Both use the same settings as invoices and credit memos, for everyone in the organization, so a change here shows there too, and hiding Item, Qty, or Tax also leaves it off the printed and emailed estimate. Hiding a field doesn’t clear what is in it. With Account hidden, a line without one uses the default sales account in Settings → Invoices, or else your first income account.') }}
         </x-docs.callout>
+
+        <flux:text>
+            {{ __('Subtotal and Discount items work here as on an invoice: a Subtotal adds up the lines above it, and a Discount takes a percentage or an amount off the line just above it (type 10% or 25.00 under Unit price). Payment items go on invoices only. See') }}
+            <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Subtotal, Discount and Payment items') }}</a>{{ __('.') }}
+        </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Unit price doubles as a calculator') }}">
             {{ __('Type an expression such as 120*8 or 1050+52.50 into the Unit price cell and a small tape shows each step; press Enter, or move to the next cell, to commit the result. It handles + − × ÷ with the usual precedence, and x, × and ÷ all work for multiply and divide. The Qty and Disc % cells take plain numbers.') }}

@@ -143,7 +143,7 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open the asset and select Edit.') }}</li>
             <li>{{ __('Make sure the In-service date, the Useful life (months), the Accumulated depreciation account, and the Depreciation expense account are all set — the switch stays greyed out until all four are, and the note under it lists those same four prerequisites as a reminder (it does not say which one is still missing, so check each field yourself).') }}</li>
-            <li>{{ __('Under Depreciation, turn on Auto-generate monthly depreciation.') }}</li>
+            <li>{{ __('Under Depreciation, turn on Auto-generate monthly depreciation. If the In-service date is in a month that has already ended, a warning tells you how many past months will be drafted and from which one. If that depreciation is already in your books, enter it in Depreciation already recorded so it is not booked twice.') }}</li>
             <li>{{ __('Select Save asset.') }}</li>
         </ol>
 
@@ -172,7 +172,7 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="tip">
-            {{ __('Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. A draft journal entry has no Delete action in the app; if one is deleted through the API, LineLedger drafts its months again the next night.') }}
+            {{ __('Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. These entries cannot be deleted, not even as drafts, because the asset’s schedule manages them.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('When you correct an asset') }}">

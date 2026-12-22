@@ -36,7 +36,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </ol>
 
         <flux:text>
-            {{ __('The portal has its own left-hand navigation with seven pages: Overview, Security, Feature toggles, Email, Users, Support, and Companies. The Support entry carries an amber badge with the number of tickets waiting for a reply.') }}
+            {{ __('The portal has its own left-hand navigation with seven pages: Overview, Security, Feature toggles, Email, Users, Support, and Companies. An eighth, Single sign-on, joins them when the server has SSO_ENABLED=true. The Support entry carries an amber badge with the number of tickets waiting for a reply.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Cross-tenant, and on the record') }}">
@@ -69,7 +69,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
 
         <flux:heading size="md" class="mt-6">{{ __('New registrations') }}</flux:heading>
         <flux:text>
-            {{ __('On by default. Switch it off and the sign-up page is replaced by a “Registration is closed” notice, the Sign up link disappears from the login page, and any sign-up request is refused with “Registration is currently closed.” Existing users are unaffected and can still sign in, and the one exception is a server with no users at all, which always accepts its first registration. Closing registrations is not an invitation-only mode: accepting an invitation means signing in first, so an invitation only works for someone who already has an account, and a person without one has no way to create it while registrations are closed. Close them when your list of users is complete; to bring in someone new later, open registrations long enough for them to sign up, then close them again.') }}
+            {{ __('On by default. Switch it off and the sign-up page is replaced by a “Registration is closed” notice, the Sign up link disappears from the login page, and any sign-up request is refused with “Registration is currently closed.” Existing users are unaffected and can still sign in, and one exception is a server with no users at all, which always accepts its first registration. Closing registrations is not an invitation-only mode: accepting an invitation means signing in first, so an invitation only works for someone who already has an account, and a person without one has no way to create it while registrations are closed. Close them when your list of users is complete; to bring in someone new later, open registrations long enough for them to sign up, then close them again. Single sign-on is the other exception: while its Create accounts switch is on, someone new who logs in through your provider still gets an account.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Maintenance mode') }}</flux:heading>
@@ -103,6 +103,9 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         <flux:text>
             {{ __('Email sets the mail server LineLedger sends invitations, password resets, reminders and alerts through. A line at the top says what it uses now: the SMTP server saved on this page, the server’s own settings from its environment, or nothing yet, in which case messages are only written to the log. Enter the SMTP server, Port, Username, Password, Send from address and Send from name, select Save, then Send a test email to me to check it arrives. Settings saved here take precedence over the environment; leave Password blank to keep the saved one, and Remove saved settings goes back to the server’s settings.') }}
         </flux:text>
+        <flux:text>
+            {{ __('Most email goes out through the queue. Send a test through the queue checks that part too, and the page warns you when the queue worker isn’t running. Emails that failed in the last 24 hours are listed below with the reason; once the cause is fixed, php artisan queue:retry all sends them again.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Single sign-on ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Single sign-on') }}</flux:heading>
@@ -112,11 +115,17 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Create accounts gives someone new an account the first time they log in. They see no organization’s books until an owner invites them. Turned off, they are told to ask for an account.') }}</li>
             <li>{{ __('Trust email addresses connects people to the account with the same address even when the provider doesn’t say it is verified. Turn it on only if nobody but your own administrators can change an address at the provider.') }}</li>
-            <li>{{ __('Allowed groups or roles lets in only people with at least one of them, one per line and exactly as the provider sends them. Groups claim says which claim lists them, such as groups, realm_access.roles for Keycloak’s realm roles, or roles for Microsoft Entra ID’s app roles. Leave the list empty to let in everyone.') }}</li>
+            <li>{{ __('Allowed groups or roles lets in only people with at least one of them, one per line and exactly as the provider sends them. Groups claim says which claim lists them, such as groups, realm_access.roles for Keycloak’s realm roles, or roles for Microsoft Entra ID’s app roles. Leave the list empty to let in everyone. It is checked at each login, not during one already open, and a LineLedger password still works unless SSO_ONLY is set.') }}</li>
         </ul>
         <flux:text>
             {{ __('Register the Post-logout redirect address with the provider too: logging out of LineLedger then logs people out of the provider as well. Where the provider offers back-channel logout, as Keycloak does, register the Back-channel logout address, and logging out at the provider logs them out of LineLedger too. Microsoft Entra ID doesn’t offer it.') }}
         </flux:text>
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/site-administration/single-sign-on.png') }}"
+            alt="{{ __('The Single sign-on page of Site Admin with the redirect, post-logout and back-channel logout addresses to copy, then Provider name, Issuer address, Client ID, Client secret, the Create accounts and Trust email addresses switches, Allowed groups or roles, Groups claim, and Save, Test connection and Remove provider buttons') }}"
+            caption="{{ __('Site Admin → Single sign-on, filled in with example values. Copy the addresses at the top into your provider, and its details into the fields below.') }}"
+        />
+
         <flux:text>
             {{ __('Anyone can connect their own account under Settings → Security, and a site admin’s account is only ever connected that way. Two-factor authentication still applies after single sign-on. With SSO_ONLY=true in .env, passwords, passkeys, sign-up and password resets are refused; connect your own account first, and set it back to false if the provider is ever down. Disconnect single sign-on, in an account’s row menu on the Users page, is for when the wrong person was connected. If someone’s email address passes to a new person, change the address of the old account instead: disconnecting it would give the new person that account.') }}
         </flux:text>
@@ -128,7 +137,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </flux:text>
 
         <flux:text>
-            {{ __('Each row ends in a menu of operator actions: Edit, Mark email verified and Re-send verification (only while the address is unverified), Send password reset, Reset 2FA (only while it is on), Make admin or Revoke site admin, and Enable account or Disable account. You never see or set anyone’s password from here — the most you can do is email them the standard reset link.') }}
+            {{ __('Each row ends in a menu of operator actions: Edit, Mark email verified and Re-send verification (only while the address is unverified), Send password reset, Reset 2FA (only while it is on), Disconnect single sign-on (only for a connected account), Make admin or Revoke site admin, and Enable account or Disable account. You never see or set anyone’s password from here — the most you can do is email them the standard reset link.') }}
         </flux:text>
 
         <x-docs.figure

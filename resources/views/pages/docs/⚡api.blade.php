@@ -22,7 +22,7 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
 
         <p><strong>{{ __('To create an API key:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Settings → Security. The page asks you to confirm your identity first — a fresh two-factor code, or your password if you have not set up two-factor authentication — then scroll to API keys.') }}</li>
+            <li>{{ __('Open Settings → Security. The page asks you to confirm your identity first — a fresh two-factor code, or your password (or your identity provider, if you log in through one) if you have not set up two-factor authentication — then scroll to API keys.') }}</li>
             <li>{{ __('Select Create API key and give it a Label that says what it is for (for example "Storefront sync" or "Claude desktop").') }}</li>
             <li>{{ __('Choose when it Expires: Never, In 30 days, In 90 days, or In 1 year. An expired key is refused exactly like an invalid one, so pick a window that matches how often you are willing to re-issue it.') }}</li>
             <li>{{ __('Tick the Scopes the integration needs, or leave them all unchecked for full access (see Scopes below).') }}</li>
@@ -39,7 +39,7 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/api-key.png') }}"
-            alt="{{ __('The API keys section on Settings → Security listing an Active key with scope badges, a key marked Expires soon, and a Revoked key, with Edit, Rotate, and a red trash button on each live row') }}"
+            alt="{{ __('The API keys section on Settings → Security listing an Active key with scope badges, a key marked Expires soon, and a Revoked key, with Edit, Rotate, and a red trash button on each live row, and a Manage webhooks button below the list') }}"
             caption="{{ __('The API keys section on Settings → Security. One key per integration, each with its own scopes and expiry; Edit, Rotate, and the trash (revoke) button sit on every live key.') }}"
         />
 
@@ -50,7 +50,7 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         {{-- ─────────────── Connect an app without copying a key ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Connect an app without copying a key') }}</flux:heading>
         <flux:text>
-            {{ __('An app that supports the connect link gets its key by itself. It sends you to LineLedger, where you log in, choose the organization and see what the app is asking for: its name, the address the key will be sent to, and the scopes. Approve, and the app receives a key limited to those scopes. Nobody copies or pastes anything. Approving takes what creating a key by hand takes: a role that can create API keys, your password, and a fresh two-factor code if you use two-factor authentication.') }}
+            {{ __('An app that supports the connect link gets its key by itself. It sends you to LineLedger, where you log in, choose the organization and see what the app is asking for: its name, the address the key will be sent to, and the scopes. Approve, and the app receives a key limited to those scopes. Nobody copies or pastes anything. Approving takes what creating a key by hand takes: a role that can create API keys, your password (or a confirmation from your identity provider if you log in through one), and a fresh two-factor code if you use two-factor authentication.') }}
         </flux:text>
 
         <x-docs.callout type="warning">
@@ -93,7 +93,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/api-key-scopes.png') }}"
-            alt="{{ __('The Create API key dialog with a Label, the Expires select, and the Scopes grid with the Sales domain\'s Refine by resource disclosure expanded to show per-resource read and write checkboxes') }}"
+            alt="{{ __('The Create API key dialog with a Label, the Expires select, and the Scopes grid with the Sales domain\'s Refine by resource disclosure expanded to show per-resource read and write checkboxes, and Webhook-endpoints in a block of its own') }}"
             caption="{{ __('The Create API key dialog. Leave every scope unchecked for full access, tick a domain to cover everything under it, or open Refine by resource for a key that can only touch, say, invoices.') }}"
         />
 
@@ -146,7 +146,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>423</code> — {{ __('someone is editing the record in the web app right now. Nothing was written; wait the number of seconds in the Retry-After header (the time left on their lease, at most 120 by default), then try again. The message names the kind of record, never who is editing it. Bank reconciliations, stock adjustments, and tax-return payments never return 423, and a wrong-role contact (PATCH /vendors/{id} on a customer) still answers 404.') }}</li>
             <li><code>429</code> — {{ __('rate limit exceeded: 120 requests per minute per IP and 60 per minute per key, whichever is hit first. Wait the number of seconds in the Retry-After header, then try again. Answers to requests with a key, the 429 included, carry X-RateLimit-Limit and X-RateLimit-Remaining for whichever limit is closest to running out, so you can slow down before you reach it.') }}</li>
             <li><code>500</code> — {{ __('an internal error. The detail is generic on purpose; the body is a problem object like any other.') }}</li>
-            <li><code>503</code> — {{ __('another write wanted the same records at the same moment, so this one was stopped. Nothing is wrong with the request and nothing was saved; wait the number of seconds in the Retry-After header and send it again, with the same Idempotency-Key if it had one.') }}</li>
+            <li><code>503</code> — {{ __('another write wanted the same records at the same moment, or the record changed while the request waited its turn, so this one was stopped. Nothing is wrong with the request and nothing was saved; wait the number of seconds in the Retry-After header and send it again, with the same Idempotency-Key if it had one.') }}</li>
         </ul>
 
         <x-docs.callout type="note">
@@ -231,7 +231,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields, headers or list parameters that used to be ignored and are now read (see metadata, Line discounts, Tax as it was charged and Exact-match filters below), if it changes a payment that a deposit holds or puts a foreign-currency payment on a deposit (see deposit_id below), if it moves a refunded credit memo to another customer, if it refunds a foreign-currency credit memo (see below), if it posts tax on a tax code that has no tax agency, or saves such a code (see Tax codes need an agency below), if its lines used to be saved in another order than it sent them (see Line order below), if it invoices a sales order that has discounts or a second tax code (see Invoices from sales orders below), if it discounts a whole invoice or sends a quantity and a price that come to a fraction of a cent (see Discounts and rounding below), if it sends more than 1,000 tax return adjustments, flat rates or fulfillment lines, which had no limit, or if the record it is about changes while it waits its turn (see One write at a time below). Everything else new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer mainly if it sent fields, headers or list parameters that used to be ignored and are now read (see metadata, Line discounts, Tax as it was charged and Exact-match filters below), if it changes a payment that a deposit holds or puts a foreign-currency payment on a deposit (see deposit_id below), if it moves a refunded credit memo to another customer, if it refunds a foreign-currency credit memo (see below), if it posts tax on a tax code that has no tax agency, or saves such a code (see Tax codes need an agency below), if its lines used to be saved in another order than it sent them (see Line order below), if it invoices a sales order that has discounts or a second tax code (see Invoices from sales orders below), if it discounts a whole invoice or sends a quantity and a price that come to a fraction of a cent (see Discounts and rounding below), if it sends more than 1,000 tax return adjustments, flat rates or fulfillment lines, which had no limit, or if the record it is about changes while it waits its turn (see One write at a time below). The integration guide lists the remaining cases, which refuse changes that used to leave the books wrong, such as changing tax a filed return covers or setting a bill below its payments. Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
@@ -253,6 +253,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>POST /sales-receipts/{salesReceipt}/refund</code> — {{ __('gives a paid sale back in one call: whole when lines is left out, or by the lines you send (null or an empty list is refused). It posts a credit memo for what is refunded and the card refund that pays it back, and returns both. The sales receipt then reports refunded_cents and its refunds, and can\'t be voided, deleted or edited below what was refunded until the refund is undone. A receipt with no customer needs contact_id. The key needs sales-receipts:write only; the person who created it also needs Create on credit memos and on receipts.') }}</li>
             <li><code>POST /credit-memos/{creditMemo}/refund</code> — {{ __('a credit memo in a foreign currency is now refunded in that currency: amount_cents is in it, deposit_to_account_id is a bank account in it or in the home currency, and an optional fx_rate is the rate the bank used. The foreign amount used to be booked as home currency. Undeposited Funds, or an account in a third currency, is a 422.') }}</li>
             <li>{{ __('Line discounts') }} — {{ __('lines on invoices, credit memos, sales orders and sales receipts accept and return line_discount_pct (with line_discount_cents, the amount it works out to), service_date, class_id and location_id; invoices also take line_markup_pct and document_discount_pct. The web app always saved these, but the API ignored them, so an invoice discounted in the web app lost its discount when a client read it and sent it back. On a sales order a discount is a percentage only; for a fixed amount off there, add a Discount item line. If you already send these fields, they take effect now.') }}</li>
+            <li>{{ __('Subtotal, Discount and Payment items') }} — {{ __('three new item types for sales documents. Items take default_rate_pct, deposit_account_id and payment_method_id, and sales lines return line_type and rate_pct. A Subtotal line has no account, so its account_id is null.') }}</li>
             <li>{{ __('Bill lines') }} — {{ __('bill lines accept and return line_discount_pct (with line_discount_cents, the amount it works out to), tax_override_cents, secondary_tax_override_cents, class_id and location_id. The web app always saved these, but the API ignored them, so a bill with a discount or a typed tax amount changed its total when a client read it and sent it back. If you already send these fields, they take effect now.') }}</li>
             <li>{{ __('Invoices from sales orders') }} — {{ __('POST /sales-orders/{salesOrder}/fulfill now gives the invoice each line\'s discount, second tax code, service_date, class_id and location_id, and the order\'s customer message, which it used to leave out. An order invoiced in parts comes to exactly its total_cents: a line\'s amount or tax can be a cent or two off what its quantity, price and rate round to.') }}</li>
             <li>{{ __('Updates keep what you leave out') }} — {{ __('on invoices, sales receipts, credit memos, sales orders and bills, an optional field outside the lines that isn\'t in a PATCH keeps its value, and null clears it. Before, leaving a field out cleared it, along with fields the API doesn\'t have, such as an invoice\'s customer message and tracking number. The lines are still replaced as a whole. If you clear a field by leaving it out, send null.') }}</li>
@@ -267,7 +268,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Webhooks') }} — {{ __('register an address and LineLedger sends it a small signed message whenever a record is created, updated or deleted. See Webhooks above.') }}</li>
         </ul>
         <flux:text>
-            {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.6.') }}
+            {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.8.') }}
         </flux:text>
 
         {{-- ─────────────── What's new in 1.2.0 for integrators ─────────────── --}}

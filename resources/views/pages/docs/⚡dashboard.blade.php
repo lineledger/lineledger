@@ -23,7 +23,7 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
         {{-- ───────────────────────── Summary cards ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The four summary cards') }}</flux:heading>
         <flux:text>
-            {{ __('Each card shows one headline number in whole dollars and links into the report behind it, so the Dashboard doubles as a launchpad — select a card to jump straight to the detail.') }}
+            {{ __('Each card shows one headline number in whole dollars and links into the report behind it, so the Dashboard doubles as a launchpad — select a card to jump straight to the detail. Amounts are in your home currency.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li><strong>{{ __('Cash on hand') }}</strong> — {{ __('every bank and undeposited-funds balance added up as of today, with the percent change versus 30 days ago (green with an up arrow when it grew, red with a down arrow when it shrank; “No prior data” until there is a balance to compare with). Select the card to open the Cash on Hand report, which lists each account behind the total.') }}</li>
@@ -31,6 +31,10 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             <li><strong>{{ __('Accounts payable') }}</strong> — {{ __('the balance of your Accounts Payable account as of today, with how many open bills fall due within the next seven days (“None due this week” otherwise). Select the card to open the AP Aging report.') }}</li>
             <li><strong>{{ __('Net income (MTD)') }}</strong> — {{ __('income minus expenses so far this month, with the change versus the same number of days into last month. Select the card to open the Income Statement.') }}</li>
         </ul>
+
+        <x-docs.callout type="note" heading="{{ __('What you see depends on your role') }}">
+            {{ __('Someone with a narrower role sees only the cards their permissions cover: Cash on hand and the Cash flow chart need View balance on banking, Accounts receivable on customers, Accounts payable on vendors, and Net income (MTD) and the Income & expenses chart need View on Company and financial reports. The Cash, receivables & payables chart needs all three balances. Recent transactions lists only the kinds of document the person can view.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('AR card → Open Invoices') }}">
             {{ __('Selecting the Accounts receivable card opens the Open Invoices report — a faster, current-balance view than AR Aging when you just need to see who still owes you. See the') }}
@@ -165,6 +169,10 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             <li><strong>{{ __('Finish setting up your company') }}</strong> — {{ __('if you started a QuickBooks import and did not finish, an amber banner offers a Continue import button. Dismiss it with the × and it stays hidden for good; you can still resume the import from the Import from QuickBooks page in the organization’s settings.') }}</li>
             <li><strong>{{ __('Getting-started tips') }}</strong> — {{ __('a blue box that walks through a few short tips one at a time — customizing the sidebar, the bank register, and on an organization that tracks membership, such as Demo Community Society, the Members and Membership Levels pages — each with a button that opens the page in question. Tick Mark as done as you work through them; the box closes itself once every tip is checked. Close it early with the × and you can bring it back later from Settings → Organizations → your organization → Getting-started tips → Show tips.') }}</li>
         </ul>
+
+        <flux:text>
+            {{ __('An organization restored from a backup next to its original shows a Paused in this copy notice. It lists the schedules on hold in the copy, such as recurring invoices and payment reminders, each linked to the page where you turn it on.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Company switcher ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The organization switcher') }}</flux:heading>

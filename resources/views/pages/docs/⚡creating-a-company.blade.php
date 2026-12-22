@@ -11,12 +11,23 @@ new #[Title('Documentation — Create an organization')] class extends Component
         :subheading="__('Set up a new organization with the setup wizard — for any entity type.')"
     >
         <flux:text>
-            {{ __('A LineLedger account starts empty. The setup wizard appears automatically the first time you sign in, asks a few quick questions, and uses your answers to tailor the chart of accounts, sales-tax setup, and terminology to your organization. The whole thing takes a couple of minutes, and you can change almost everything later in settings.') }}
+            {{ __('A LineLedger account starts empty. The setup wizard appears automatically the first time you sign in, unless an organization has invited you, asks a few quick questions, and uses your answers to tailor the chart of accounts, sales-tax setup, and terminology to your organization. The whole thing takes a couple of minutes, and you can change almost everything later in settings.') }}
         </flux:text>
 
         <flux:text>
             {{ __('You will meet the wizard again every time you add another organization — one login can keep the books for as many businesses, clubs, or charities as you like, each fully separate. Reach it later from the organization switcher at the top of the sidebar by choosing New organization. Picking one of your other organizations in that same menu opens it in a new browser tab, so the page you were working on stays put.') }}
         </flux:text>
+
+        <x-docs.callout type="note" heading="{{ __('If you were invited to an organization') }}">
+            {{ __('You do not need the wizard to join an organization that already exists. Select Accept invitation in the email you were sent, then sign up or log in with the address it went to. If you sign in without the link and have confirmed that address, you land on You’ve been invited instead of the wizard: select Join and the organization’s name, or Set up a new organization instead to go on to the wizard. An invitation lasts three days; if it has expired, or was sent to another address, the page says so and what to do. See') }}
+            <a class="underline" href="{{ route('docs.users-and-roles') }}" wire:navigate>{{ __('Users and roles') }}</a>.
+        </x-docs.callout>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/creating-a-company/invited.png') }}"
+            alt="{{ __('The You’ve been invited page with a Join Demo Company Inc. button, a Set up a new organization instead link, and the address you are signed in as') }}"
+            caption="{{ __('What an invited person sees on signing in. Join opens the organization that invited them; nothing has to be set up.') }}"
+        />
 
         <p><strong>{{ __('To create an organization:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">

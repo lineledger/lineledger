@@ -50,12 +50,12 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/lists/items.png') }}"
-            alt="{{ __('The Items list with Import and New item buttons, a Search name or SKU box, and a Show inactive switch above two rows: Branded Mug, an Inventory item with 50 on hand, and Consulting (hourly), a Service item with a dash in the On hand column') }}"
-            caption="{{ __('The Items list. Search matches a name or SKU; inactive items stay hidden until you switch on “Show inactive”. The Type column shows whether a row is a service, non-inventory, other-charge, inventory, or bundle item, and “On hand” shows the live quantity for inventory items — in amber once it falls below the reorder point.') }}"
+            alt="{{ __('The Items list with Import and New item buttons, a Search name or SKU box, and a Show inactive switch above five rows: a 10% discount, Branded Mug (an Inventory item with 50 on hand), Consulting (hourly) (a Service item), a Deposit payment item and a Subtotal') }}"
+            caption="{{ __('The Items list. Search matches a name or SKU; inactive items stay hidden until you switch on “Show inactive”. The Type column shows whether a row is a service, non-inventory, other-charge, inventory, bundle, subtotal, discount, or payment item, and “On hand” shows the live quantity for inventory items — in amber once it falls below the reorder point.') }}"
         />
 
         <x-docs.callout type="tip" heading="{{ __('Import items from a spreadsheet') }}">
-            {{ __('Already have a product list? Select Import (top-right of the Items list) to bulk-add from a CSV. Download the template to see the columns — sku, name, description, type, item_category, is_inventory, income/expense/inventory/COGS accounts by code, default price, default tax code, and reorder point — then upload your file to preview it before committing. Rows whose SKU matches an existing item are skipped, and any item category named in the file is created automatically if it does not exist yet.') }}
+            {{ __('Already have a product list? Select Import (top-right of the Items list) to bulk-add from a CSV. Download the template to see the columns — sku, name, description, type, item_category, is_inventory, income/expense/inventory/COGS accounts by code, default price, default tax code, and reorder point — then upload your file to preview it before committing. Rows whose SKU matches an existing item are skipped, and any item category named in the file is created automatically if it does not exist yet. The type column takes the types above or their QuickBooks names. Sales tax items, sales tax groups and fixed assets are left out, and the preview names them.') }}
         </x-docs.callout>
 
         <flux:heading size="lg" class="mt-8">{{ __('Inventory tracking') }}</flux:heading>
@@ -90,7 +90,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Subtotal adds up every line above it, back to the previous subtotal. It has no account and posts nothing; it is there so a discount can apply to several lines at once.') }}</li>
-            <li>{{ __('Discount takes an amount or a percentage off the line just above it, which is often a subtotal. Set Amount or % on the item; on a line, type 10% or an amount in the Rate column to change it. The discount posts to its own account (for example Sales Discounts) with its own tax code, so a taxable discount also takes the tax down.') }}</li>
+            <li>{{ __('Discount takes an amount or a percentage off the line just above it, which is often a subtotal. Set Amount or % on the item; on a line, type 10% or an amount in the Unit price column to change it. The discount posts to its own account (for example Sales Discounts) with its own tax code, so a taxable discount also takes the tax down.') }}</li>
             <li>{{ __('Payment records money the customer paid at the time of sale, such as a deposit. Pick where it goes (Undeposited Funds, to deposit later with other payments, or a bank account) and a payment method. Payment items go on invoices only: when the invoice is posted, each one becomes a customer payment applied to that invoice, so the balance due drops and the money appears on Make Deposits.') }}</li>
         </ul>
 
@@ -125,7 +125,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         {{-- ───────────────────────── Tax codes ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Tax codes') }}</flux:heading>
         <flux:text>
-            {{ __('Tax codes describe how much tax to apply to a line and which agency the tax is owed to. Define one code per rate you have to collect or pay — for example GST 5%, HST Ontario 13%, or Exempt 0%. Posting tax to its own liability account is what makes the Sales Tax report and tax returns work. A code can be tied to a tax agency, which carries the registration number and the payable account the tax collects into; a Canadian organization starts with the Canada Revenue Agency and the standard GST, HST, zero-rated, and exempt codes already set up.') }}
+            {{ __('Tax codes describe how much tax to apply to a line and which agency the tax is owed to. Define one code per rate you have to collect or pay — for example GST 5%, HST Ontario 13%, or Exempt 0%. Posting tax to its own liability account is what makes the Sales Tax report and tax returns work. A code can be tied to a tax agency, which carries the registration number and the payable account the tax collects into; a Canadian organization starts with the Canada Revenue Agency and GST, an HST code for each HST province (Ontario, New Brunswick, Newfoundland and Labrador, Nova Scotia and Prince Edward Island), and zero-rated and exempt codes already set up.') }}
         </flux:text>
 
         <p><strong>{{ __('To add a tax code:') }}</strong></p>

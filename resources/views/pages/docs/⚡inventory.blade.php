@@ -35,7 +35,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         {{-- ─────────────────── Turn on tracking for an item ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Turn on tracking and set an opening balance') }}</flux:heading>
         <flux:text>
-            {{ __('You make an item track stock by setting its Type to Inventory under Settings → Lists → Items. Inventory is the only item type that counts quantity on hand and books cost-of-goods-sold — Service, Non-inventory, Other charge, and Bundle items just sell through. Choosing Inventory reveals an inventory section on the item form, and that is also where you record an opening balance — the stock you already hold the day you start using the app — so you do not need a historical bill to seed it.') }}
+            {{ __('You make an item track stock by setting its Type to Inventory under Settings → Lists → Items. Inventory is the only item type that counts quantity on hand and books cost-of-goods-sold; the other types do neither. Choosing Inventory reveals an inventory section on the item form, and that is also where you record an opening balance — the stock you already hold the day you start using the app — so you do not need a historical bill to seed it.') }}
         </flux:text>
 
         <p><strong>{{ __('To turn on tracking and record an opening balance:') }}</strong></p>
@@ -122,7 +122,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         {{-- ──────────────────── Tracking by class and location ──────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Tracking by class and location') }}</flux:heading>
         <flux:text>
-            {{ __('Turn on Classes, Locations, or both, and transaction lines gain a selector for each feature you switch on — a Class selector for Classes, a Location selector for Locations. Bills, invoices, credit memos, journal entries, and stock adjustment lines all carry them; sales receipt lines do not, so a sale recorded on a sales receipt posts without a class or location. The tags travel with the journal entry each document posts, so the inventory and cost-of-goods-sold postings show up in the by-class and by-location versions of your ledger reports. For Demo Company Inc., that might mean tagging Branded Mug purchases with the Merchandise class and each invoiced sale with the Main Chapel or North Branch location. Note the limit: quantity on hand is one number per item. Stock movements carry no class or location, so the Stock on hand list and the inventory reports cannot tell you how many mugs sit at each location.') }}
+            {{ __('Turn on Classes, Locations, or both, and transaction lines gain a selector for each feature you switch on — a Class selector for Classes, a Location selector for Locations. Bills, invoices, sales receipts, credit memos, journal entries, and stock adjustment lines all carry them. The tags travel with the journal entry each document posts, so the inventory and cost-of-goods-sold postings show up in the by-class and by-location versions of your ledger reports. For Demo Company Inc., that might mean tagging Branded Mug purchases with the Merchandise class and each invoiced sale with the Main Chapel or North Branch location. Note the limit: quantity on hand is one number per item. Stock movements carry no class or location, so the Stock on hand list and the inventory reports cannot tell you how many mugs sit at each location.') }}
         </flux:text>
 
         <p><strong>{{ __('To enable class and location tracking:') }}</strong></p>
@@ -135,7 +135,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/inventory/class-location-line.png') }}"
             alt="{{ __('A bill line for the Branded Mug with the Class and Location selectors visible on the row') }}"
-            caption="{{ __('A bill line tagged with a Class and a Location. The same selectors appear on invoices, credit memos, journal entries, and stock adjustment lines once the features are on — but not on sales receipts.') }}"
+            caption="{{ __('A bill line tagged with a Class and a Location. The same selectors appear on invoices, sales receipts, credit memos, journal entries, and stock adjustment lines once the features are on.') }}"
         />
 
         <x-docs.callout type="tip">

@@ -47,7 +47,7 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
         <p><strong>{{ __('To create a sales receipt:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Sales → Sales receipts, then select New sales receipt.') }}</li>
-            <li>{{ __('Pick the Customer (optional) if you want the sale tied to one — start typing to search, or leave it blank for a cash sale or a walk-in you do not track by name. If the name is not on file yet, choose Add “…” as new customer to create the record on the spot. Choosing a customer also sets the Payment method to the one they prefer and fills the Tax on any line that does not have one yet with their default tax code.') }}</li>
+            <li>{{ __('Pick the Customer (optional) if you want the sale tied to one — start typing to search, or leave it blank for a cash sale or a walk-in you do not track by name. If the name is not on file yet, choose Add “…” as new customer to create the record on the spot. Choosing a customer also sets the Payment method to the one they prefer and fills the Tax on any line that does not have one yet with their Default tax codes (up to two).') }}</li>
             <li>{{ __('The Sales receipt # and Date fill in automatically — the next number in the SR- sequence and today’s date. Change either if you need to: a click anywhere in the date field opens the calendar, and a number you type must be unique among the organization’s sales receipts, so the form refuses one that is already in use.') }}</li>
             <li>{{ __('In Deposit to, choose where the money landed: a bank account, or Undeposited Funds if you are grouping it for a later bank deposit. Only bank and Undeposited Funds accounts are offered.') }}</li>
             <li>{{ __('Optionally record the Payment method (cash, card, cheque), a Reference such as a cheque number or card authorization code, and a Memo. The memo prints at the foot of the receipt and is what identifies the money on your bank register, so “Saturday market takings” beats leaving it blank.') }}</li>
@@ -72,6 +72,11 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('Picking an Item fills in its account, description, default price, and tax codes for you — even on a line you have already priced, so pick the item first and adjust the price after. If the item is a bundle, the line expands into one prefilled line per component. A draft can still be changed or deleted freely. Posting writes the receipt into your books, but it does not freeze it: you can still open a posted receipt, change it, and save, and the app reposts the same journal entry in place (see Edit, below).') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('Subtotal and Discount items work here as on an invoice: a Subtotal adds up the lines above it, and a Discount takes a percentage or an amount off the line just above it (type 10% or 25.00 under Unit price). Payment items go on invoices only. See') }}
+            <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Subtotal, Discount and Payment items') }}</a>{{ __('.') }}
         </flux:text>
 
         <flux:text>
@@ -122,8 +127,8 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/sales-receipts/show.png') }}"
-            alt="{{ __('A posted sales receipt showing its Posted badge, the GL entry badge, the Total, Method and Reference tiles, the line items with a per-tax breakdown, and the Actions menu open with Print, Edit, Void and Delete') }}"
-            caption="{{ __('A posted sales receipt. The GL entry badge opens the journal entry; the Actions menu prints, edits, voids, or deletes it.') }}"
+            alt="{{ __('A posted sales receipt showing its Posted badge, the GL entry badge, the Refund button, the Total, Method and Reference tiles, the line items with a per-tax breakdown, and the Actions menu open with Print, Edit, Void and Delete') }}"
+            caption="{{ __('A posted sales receipt. The GL entry badge opens the journal entry; Refund gives the money back; the Actions menu prints, edits, voids, or deletes it.') }}"
         />
 
         <p><strong>{{ __('From the Actions menu you can:') }}</strong></p>
@@ -146,13 +151,19 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
         {{-- ─────────────────── Refund a sale ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Refund a sale') }}</flux:heading>
         <flux:text>
-            {{ __('When a customer gets their money back, open the posted sales receipt and select Refund. Choose the date and the account the money leaves, which starts on the account the sale was received into, and confirm. LineLedger posts a credit memo for the whole sale and pays it back in the same step with a card refund, a negative customer receipt. The income and sales tax come back out, the money leaves the account, and the customer owes nothing. A sale with no customer asks you to choose one, because a credit memo is recorded against a customer.') }}
+            {{ __('When a customer gets their money back, open the posted sales receipt and select Refund. Choose the date, which can’t be before the sale, and the account the money leaves, which starts on the account the sale was received into, and confirm. LineLedger posts a credit memo for the whole sale and pays it back in the same step with a card refund, a negative customer receipt. The income and sales tax come back out, the money leaves the account, and the customer owes nothing. A sale with no customer asks you to choose one, because a credit memo is recorded against a customer.') }}
         </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/sales-receipts/refund.png') }}"
+            alt="{{ __('The Refund sales receipt dialog with the Date and Refund from fields, a note on what will be posted, and a Refund button showing the amount') }}"
+            caption="{{ __('The refund dialog. Refund from starts on the account the sale was received into; the button shows how much goes back to the customer.') }}"
+        />
 
         <p><strong>{{ __('After a refund:') }}</strong></p>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('The receipt shows a Refunded badge and a Refunds list, with a link to each credit memo and the card refund that paid it back.') }}</li>
-            <li>{{ __('Void is no longer in the Actions menu, and the receipt\'s total can\'t be edited below what was refunded. To undo a refund, void the card refund and then its credit memo; the receipt is then as it was.') }}</li>
+            <li>{{ __('Void is no longer in the Actions menu, and the receipt\'s total can\'t be edited below what was refunded. To undo a refund, void the card refund and then its credit memo; the receipt is then as it was. To delete the receipt instead, delete the card refund and then the credit memo first; voiding them is not enough.') }}</li>
             <li>{{ __('A refund paid out of Undeposited Funds waits there with your card receipts. Tick it on the next deposit and it comes off that deposit\'s total, the way a card payout arrives net of refunds.') }}</li>
             <li>{{ __('Stock is not changed, as for any credit memo. If the goods came back, record a stock adjustment for them; see the') }}
                 <a class="underline" href="{{ route('docs.inventory') }}" wire:navigate>{{ __('Inventory') }}</a>{{ __(' page.') }}</li>

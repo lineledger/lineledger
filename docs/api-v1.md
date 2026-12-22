@@ -85,6 +85,16 @@ in these cases only:
   reversed once").
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
+- **It changed tax that a filed return covers.** Posting, editing, voiding or deleting a
+  journal entry with a line on that agency's tax code or tax payable account, dated in the
+  filed period, is a `422` `tax-period-filed`, and so is an edit that takes the tax off a
+  posted document there. Both used to go through and leave the filed return out of step
+  with the books.
+- **It set a bill's total below its payments** (see "A paid bill can't go below its
+  payments").
+- **It took back stock that is needed elsewhere, or changed the type or inventory account
+  of an item with stock on hand.** Both are a `422` (see
+  [§4](#4-document-lifecycle)).
 - **It ticked a line that another bank reconciliation had already cleared**, or took back
   a reconciliation whose service charge or interest is dated in a closed period. Both are a
   `422` now (see "Bank reconciliations").
@@ -289,6 +299,15 @@ The spec also got stricter and more complete. Everything that changed:
   or an amount with no percentage where only a percentage is taken (see the next
   item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **Subtotal, Discount and Payment items.** Three new item `type` values shape the lines
+  around them on sales documents: a `subtotal` line adds up the lines above it and posts
+  nothing, a `discount` line takes an amount or a percentage off the line just above, and
+  a `payment` line, on invoices only, records money paid at the time of sale. They can't
+  go on a purchase. Items accept and return `default_rate_pct`, `deposit_account_id`
+  (required on a Payment item) and `payment_method_id`; `income_account_id` isn't needed
+  on a Subtotal or Payment item. Sales lines return `line_type` and `rate_pct`, and a
+  Subtotal line's `account_id` is `null`, so a client that expects an account on every
+  line must allow for that.
 - **A bill line's discount, tax, class and location.** Bill lines accept and return
   `line_discount_pct` / `line_discount_cents`, `tax_override_cents`,
   `secondary_tax_override_cents`, `class_id` and `location_id`. The web app has always
@@ -422,8 +441,33 @@ The spec also got stricter and more complete. Everything that changed:
 - **Spec corrections.** The list `meta` now documents everything it always
   returned (`from`, `to`, `path` and the pager `links`); a `409` refusing a delete
   documents its `blockers`; and an item's `income_account_id` is documented as
-  nullable — it's still required when you create or update an item, but an item
-  stored without one (an import, or older data) returns `null`.
+  nullable — it's still required when you create or update an item, unless it's a
+  Subtotal or Payment item, but an item stored without one (an import, or older data)
+  returns `null`.
+
+## What's new in 1.5.8 for integrators
+
+- **Contacts take a second default tax code.** Customers, vendors and employees accept and
+  report `default_secondary_tax_code_id` beside `default_tax_code_id` (for example QST
+  beside GST). It must differ from the first. An update that sends only
+  `default_tax_code_id` keeps the second code unless the first one changes.
+- **A filed return protects a line's second tax too.** A document whose
+  `secondary_tax_code_id` belongs to an agency with a filed return for its date is a `422`,
+  as one whose `tax_code_id` does already was.
+- **Payroll entries follow the key creator's role.** For a key whose creator can't open pay
+  runs, `/journal-entries` lists the entries of pay runs, payroll cheques and remittances as
+  `Payroll` with their totals and no lines, and reading or changing one by id is a `403`.
+- Refunds of foreign-currency credit memos, tax codes that need an agency, and
+  foreign-currency receipts on deposits also changed in 1.5.8. They are described under
+  1.6.0 above, marked "since 1.5.8".
+
+## What's new in 1.5.7 for integrators
+
+- **Contacts take their own email messages.** `invoice_email_message` and
+  `estimate_email_message` (up to 2,000 characters each) replace the organization's default
+  message on that customer's invoice and estimate emails. `null` uses the organization's
+  default, and leaving one out of an update keeps it. See
+  [§5.2](#52-create-a-customer).
 
 ## What's new in 1.5.6 for integrators
 
@@ -618,8 +662,9 @@ All requests authenticate with a **company-scoped API key**.
 
 - A key belongs to exactly one company. The key implies the company on
   every request — there is **no** `{company}` in the URL.
-- A user with the **Owner** or **Admin** role on a company can mint, rotate,
-  and revoke keys from **Settings → Security → API keys** in the web UI.
+- The **Owner**, or a member whose role includes **API keys** (**Full Access**, or a role
+  of your own that grants it), can mint, rotate, and revoke keys from
+  **Settings → Security → API keys** in the web UI.
 - Keys are shown **once** at creation. We store only a SHA-256 hash, plus
   the prefix and last 4 characters for display. Lost keys must be rotated.
 - An app can also collect its own key, with nobody copying one: the
@@ -2045,6 +2090,9 @@ across pages, and shows a payroll line's memo as `Payroll` unless the key's crea
 may open pay runs. `/invoice-lines` totals every match per currency in
 `meta.totals`, not just the page.
 
+These are the only reports in the API. The others, such as Québec's GST/HST and QST
+return (FPZ-500), are in the web app only.
+
 **Contacts share one table.** `customers`, `vendors`, and `employees` are the same
 `Contact` model filtered by role flag. A contact can hold more than one role, but a
 `GET /api/v1/vendors/{id}` for a contact that isn't a vendor returns `404` — each
@@ -2586,7 +2634,7 @@ the same three fields, so a return can be recorded in the terms of the sale.
 
 ### Cheques
 
-`POST`/`PATCH /api/v1/cheques` accept an optional `payee_address` object —
+`POST /api/v1/cheques` and `PATCH /api/v1/cheques/{id}` accept an optional `payee_address` object —
 `line1`, `line2`, `city`, `region`, `postal_code`, `country` (a two-letter code):
 
 ```json
@@ -4521,8 +4569,8 @@ others) are collected for an API v2 and won't arrive in v1.
   rotated and revoked in the web app (Settings → Security → API keys). An expired
   or revoked key gets `401`.
 - **No way to override a web edit.** An API key can't take over a record someone is
-  editing in the web app, and it can't see who is editing — only an Owner or Admin
-  in the web app can take over. Retry after the `423`'s `Retry-After`.
+  editing in the web app, and it can't see who is editing — only the Owner, or a member
+  whose role can take over edits, can, in the web app. Retry after the `423`'s `Retry-After`.
 - **No true partial updates** (webhook endpoints aside). `PATCH` and `PUT` are the
   same operation: send the document's full payload. Required fields stay required on update, and for line
   documents `lines` is **required and replaces the entire set** — the existing lines

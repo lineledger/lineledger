@@ -15,7 +15,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Sales → Recurring (Revenues → Recurring on a non-profit) or Purchases → Recurring from the sidebar. Both entries open the same Recurring list, pre-filtered to invoice schedules or bill schedules respectively; switch the All / Invoices / Bills selector above the table to see every schedule together. Each row shows the schedule Name, its Type (Invoice or Bill), the Contact, the Frequency, the Next run date, how many documents it has Generated, and a Status badge — Active, Ended, or Needs attention.') }}
+            {{ __('Open Sales → Recurring (Revenues → Recurring on a non-profit) or Purchases → Recurring from the sidebar. Both entries open the same Recurring list, pre-filtered to invoice schedules or bill schedules respectively; switch the All / Invoices / Bills selector above the table to see every schedule together. Each row shows the schedule Name, its Type (Invoice or Bill), the Contact, the Frequency, the Next run date, how many documents it has Generated, and a Status badge — Active, Ended, Paused, or Needs attention.') }}
         </flux:text>
 
         <x-docs.figure
@@ -41,7 +41,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         <p><strong>{{ __('To set up a schedule:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Recurring, then select New invoice schedule or New bill schedule.') }}</li>
-            <li>{{ __('Choose the Customer (or Vendor). Start typing to search, or type a name that is not in the list to add a new customer or vendor without leaving the form. Picking a contact fills in their default terms and applies their default tax code to any line that does not have one yet.') }}</li>
+            <li>{{ __('Choose the Customer (or Vendor). Start typing to search, or type a name that is not in the list to add a new customer or vendor without leaving the form. Picking a contact fills in their default terms and applies their default tax codes (up to two) to any line that does not have one yet.') }}</li>
             <li>{{ __('Give the schedule a Schedule name like "Monthly retainer" so you can recognize it in the list, then set the Terms and a Memo if you need them. A bill schedule also has a Vendor reference field — the vendor\'s own invoice number — which is copied onto every bill it generates.') }}</li>
             <li>{{ __('On an invoice schedule, choose When each invoice is generated — keep new invoices as drafts to review, or let the app post (and optionally email) them automatically. See "How each invoice is issued" below.') }}</li>
             <li>{{ __('Under Schedule, pick a Frequency — Weekly, Monthly, Quarterly, Semi-annual, or Annual — and a Start date. For anything other than weekly, choose what it Runs on: a specific day of the month, the last day of the month, or the last business day. See "Choosing when it runs" below.') }}</li>
@@ -55,6 +55,11 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
             alt="{{ __('The New recurring invoice form showing the customer, schedule name, the When each invoice is generated setting, the Schedule row with Frequency, Start date, Runs on and Day of month, the Ends selector, and the line items grid') }}"
             caption="{{ __('The New recurring invoice form. The Schedule section controls how often the document is generated, which day it lands on, and when the run stops.') }}"
         />
+
+        <flux:text>
+            {{ __('A recurring invoice also takes Subtotal and Discount items: a Subtotal adds up the lines above it, and a Discount takes a percentage or an amount off the line just above it (type 10% or 25.00 under Unit price). See') }}
+            <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Subtotal, Discount and Payment items') }}</a>{{ __('.') }}
+        </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Two taxes and quick math on a line') }}">
             {{ __('The Tax cell is a checklist rather than a single pick: tick up to two tax codes on one line (GST and PST, say), and the totals at the bottom of the form break the tax out per code and rate instead of showing one lump Tax figure. The Unit price cell doubles as a calculator — type an expression such as 1500/12 or 40*37.5 and press Enter to commit the result. Tax itself is not stored on the schedule; it is recalculated each time a document is generated, so a rate change flows through automatically.') }}
@@ -151,7 +156,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Generate one on demand') }}">
-            {{ __('You do not have to wait for the nightly run. Open an Active schedule and select Generate now to create its next occurrence immediately, dated for the Next run date. It follows the same automation setting as a scheduled run, counts as that occurrence — Generated goes up by one and Next run moves on a period — and drops you straight into the new invoice\'s or bill\'s edit form. If the schedule\'s contact or a line account no longer exists, Generate now tells you so instead of creating anything.') }}
+            {{ __('You do not have to wait for the nightly run. Open an Active schedule and select Generate now to create its next occurrence immediately, dated for the Next run date. It follows the same automation setting as a scheduled run, counts as that occurrence — Generated goes up by one and Next run moves on a period — and drops you straight into the new invoice\'s or bill\'s edit form. If the document can\'t be created, Generate now tells you why instead; if the books refuse to post it, the draft opens with the reason.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Edit, pause, delete ───────────────────────── --}}
@@ -184,15 +189,19 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Needs attention') }}">
-            {{ __('If the contact or a line account a schedule depends on is deleted, the nightly run pauses the schedule automatically and records why, rather than failing silently. The list badges it Needs attention, and its page shows a "Paused — needs attention" notice with the reason ("The linked contact no longer exists." or "A line account no longer exists."). Fix or replace what is missing — usually with Actions → Edit — then choose Actions → Resume, which clears the notice. Schedules paused this way also surface as a daily insight, so they are hard to overlook; see ') }}<a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a>{{ __('.') }}
+            {{ __('If the nightly run can’t create a document at all, it pauses the schedule and records why, rather than failing silently. The list badges it Needs attention, and its page shows a "Paused — needs attention" notice with the reason. Fix the cause — usually with Actions → Edit — then choose Actions → Resume, which clears the notice; the missed document is still due, so the next run creates it. A customer, vendor, or account a schedule uses can’t be deleted, and making one inactive doesn’t stop the schedule, so pause it yourself. Schedules paused this way also surface as a daily insight, so they are hard to overlook; see ') }}<a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a>{{ __('.') }}
             {{ __('A schedule also needs attention when it is set to post its invoices and the books refused one: the invoice waits as a draft, and the schedule’s page says why, and how many are waiting, until you post or delete the last of those drafts, even if later invoices post. The organization’s owners get one email when a schedule is paused or an invoice is left as a draft, and no more about it while the draft waits.') }}
         </x-docs.callout>
 
         <x-docs.figure
-            src="{{ asset('docs/screenshots/recurring/paused.png') }}"
-            alt="{{ __('A schedule page showing the Paused — needs attention notice reading The linked contact no longer exists, with the Status tile reading Needs attention and Resume available in the Actions menu') }}"
-            caption="{{ __('A schedule the nightly run paused because its customer was deleted. A deleted customer cannot be brought back, so choose Actions → Edit, pick another customer, save, then Resume.') }}"
+            src="{{ asset('docs/screenshots/recurring/needs-attention.png') }}"
+            alt="{{ __('A schedule page showing the Needs attention notice, which says an invoice could not be posted and was left as a draft, and why, with the Status tile reading Needs attention and the Draft invoice under Generated documents') }}"
+            caption="{{ __('A schedule whose invoice the books refused. Fix the cause, then open the draft under Generated documents and post it; the notice then goes away.') }}"
         />
+
+        <x-docs.callout type="note" heading="{{ __('In a copy restored from a backup') }}">
+            {{ __('Schedules don’t run on their own in an organization restored as a copy, so that the original and the copy don’t both bill the same customer. The Recurring list badges them Paused and shows a notice with a Turn on button, for anyone who can change the organization’s settings. Turn them on once the original no longer creates these documents: the next daily run then creates everything that has come due since the backup was made.') }}
+        </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Deleting a schedule') }}</flux:heading>
         <flux:text>

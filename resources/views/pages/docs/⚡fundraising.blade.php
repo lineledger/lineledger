@@ -164,6 +164,18 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
             {{ __('Voiding a grant reverses both the original award entry and every revenue recognition posted against it, then keeps the voided grant on file for your audit trail. The Void button is offered on any posted grant, Completed ones included, and asks you to confirm first. A posted grant can\'t be edited. If it should never have been entered, Delete removes the grant, its award entry and every recognition from your books, as if never entered (see Deleting a transaction in the Accounting guide); a donation can be deleted the same way, unless an official receipt was issued for it.') }}
         </x-docs.callout>
 
+        <flux:heading size="md" class="mt-6">{{ __('Recognize a deferred donation') }}</flux:heading>
+        <flux:text>
+            {{ __('Under the Deferral method, a restricted donation also waits in the deferred-liability account, but it is not released from the donation’s page. Release it on the Statement of Operations as you spend the gift.') }}
+        </flux:text>
+
+        <p><strong>{{ __('To recognize a deferred donation:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Open All Reports from the Reports group in the sidebar, select Statement of Operations, then select Recognize deferred contribution. The button shows only under the Deferral method.') }}</li>
+            <li>{{ __('Choose the Deferred liability account that holds the gift, and set Recognize into revenue to your donation income account. It starts on the grant revenue account.') }}</li>
+            <li>{{ __('Enter the Amount and Date, add a Memo if you like, and select Recognize. The app refuses more than the account holds, and leaves out what is held for grants.') }}</li>
+        </ol>
+
         {{-- ───────────────────── Issue an official donation receipt ───────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Issue an official donation receipt') }}</flux:heading>
         <flux:text>
@@ -214,7 +226,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Cancel or correct an issued receipt') }}</flux:heading>
         <flux:text>
-            {{ __('There is no delete anywhere in Fundraising, and an issued receipt cannot be edited. The CRA requires that cancelled receipts be kept so the numbered sequence has no gaps, so LineLedger gives you two ways to change one: void it, or reissue it.') }}
+            {{ __('A donation receipt cannot be deleted, and an issued one cannot be edited. The CRA requires that cancelled receipts be kept so the numbered sequence has no gaps, so LineLedger gives you two ways to change one: void it, or reissue it.') }}
         </flux:text>
 
         <p><strong>{{ __('To cancel an issued receipt:') }}</strong></p>
