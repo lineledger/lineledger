@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-22
+
+**Highlights.** **If you run payroll, upgrade soon:** with most of the setup wizard's
+industry charts, pay runs posted wages, CPP and other deductions to unrelated accounts that
+had payroll's numbers. The upgrade gives payroll its own accounts and names the ones
+affected. The grand total of the all-accounts General Ledger no longer counts other
+organizations' entries, and three dependencies have security updates. No migrations, one new
+`app:upgrade` step and no new settings. See `UPGRADING.md`.
+
 ### Security
 
 - **The all-accounts General Ledger adds up your organization's entries only.** On an
@@ -3206,7 +3215,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.8...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.9...HEAD
+[1.5.9]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
