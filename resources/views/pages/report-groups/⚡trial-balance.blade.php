@@ -123,7 +123,7 @@ new #[Title('Combined Trial Balance')] #[AuthorizesReportGroup] class extends Co
 
     @include('pages.report-groups._warnings', ['warnings' => $this->warnings])
 
-    <flux:text class="mb-3 text-xs text-muted-foreground">{{ __('Lists individual accounts per company so debits equal credits — line mappings do not apply here.') }}</flux:text>
+    <flux:text class="mb-3 text-xs text-muted-foreground">{{ __('Lists individual accounts per organization so debits equal credits — line mappings do not apply here.') }}</flux:text>
 
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">

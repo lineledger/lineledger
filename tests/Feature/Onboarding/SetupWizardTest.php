@@ -501,6 +501,7 @@ test('the wizard can be walked through every step with next() and then create', 
     }
 
     $component->assertSet('step', 8)
+        ->assertSee('Ready to create your organization')
         ->call('createCompany')
         ->assertHasNoErrors()
         ->assertRedirect();

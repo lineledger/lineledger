@@ -29,6 +29,25 @@ it('creates a group with two companies and auto-seeds mappings', function () {
         ->and($group->accountMaps()->count())->toBeGreaterThan(0);
 });
 
+it('calls the members organizations, as the rest of the interface does', function () {
+    [$user, $companies] = userWithCompanies(2);
+    $this->actingAs($user);
+
+    Livewire::test('pages::report-groups.index')
+        ->assertSee('Combine reports across organizations you belong to.')
+        ->set('f_name', 'Wording')
+        ->set('f_companies', [$companies->first()->id])
+        ->call('create')
+        ->assertSee('Pick at least two organizations to combine.');
+
+    // The words the pages print, whichever state shows them.
+    foreach (glob(resource_path('views/pages/report-groups/*.blade.php')) as $file) {
+        preg_match_all("/__\\('((?:[^'\\\\]|\\\\.)*)'/", (string) file_get_contents($file), $strings);
+
+        expect(preg_grep('/\bcompan(y|ies)\b/i', $strings[1]))->toBe([], basename($file));
+    }
+});
+
 it('rejects a group whose companies use different currencies', function () {
     $user = User::factory()->create();
     $cad = Company::factory()->create(['currency_code' => 'CAD']);
