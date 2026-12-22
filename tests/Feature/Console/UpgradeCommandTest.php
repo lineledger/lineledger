@@ -158,7 +158,8 @@ it('migrates and runs every backfill, and a second run has nothing left to do', 
         ->expectsOutputToContain('5. Reversal currency memos')
         ->expectsOutputToContain('6. Users and roles')
         ->expectsOutputToContain('7. Soft-deleted records')
-        ->expectsOutputToContain('8. Customer and vendor balances')
+        ->expectsOutputToContain('8. System account roles')
+        ->expectsOutputToContain('9. Customer and vendor balances')
         ->expectsOutputToContain('copied the foreign-currency memo onto 0 line(s) of 0 reversal(s)')
         ->doesntExpectOutputToContain('Integrity check')
         ->assertSuccessful();
@@ -247,7 +248,7 @@ it('runs integrity:check with --verify and never emails ops', function () {
     upgradeTestBareDeposit($this->company);
 
     $this->artisan('app:upgrade', ['--verify' => true])
-        ->expectsOutputToContain('9. Integrity check')
+        ->expectsOutputToContain('10. Integrity check')
         ->expectsOutputToContain('Ledger integrity OK.')
         ->expectsOutputToContain('Passed.')
         ->assertSuccessful();
@@ -289,7 +290,7 @@ it('stops at the first failing step, skips the rest, and returns its exit code',
         ->doesntExpectOutputToContain('6. Users and roles')
         ->doesntExpectOutputToContain('7. Soft-deleted records')
         ->doesntExpectOutputToContain('foreign-currency memo onto')
-        ->doesntExpectOutputToContain('9. Integrity check')
+        ->doesntExpectOutputToContain('10. Integrity check')
         ->doesntExpectOutputToContain('Ledger integrity')
         ->assertExitCode(3);
 
