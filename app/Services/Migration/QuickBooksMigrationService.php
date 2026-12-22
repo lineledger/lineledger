@@ -2,6 +2,7 @@
 
 namespace App\Services\Migration;
 
+use App\Actions\Companies\LockBooksThrough;
 use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Account;
@@ -106,14 +107,14 @@ class QuickBooksMigrationService
      *
      * Opening-balance runs lock the company at the conversion date. Full-history
      * runs leave the books open by default; pass $lockBooks to freeze everything
-     * on or before the history start date.
+     * on or before the history start date. Neither moves a later lock back.
      */
     public function finalize(DataMigrationRun $run, bool $lockBooks = false): DataMigrationRun
     {
         if ($run->modeEnum() === DataMigrationMode::OpeningBalance) {
-            $run->company->forceFill(['lock_date' => $run->conversion_date])->save();
+            app(LockBooksThrough::class)->handle($run->company, $run->conversion_date, 'migration_finalized');
         } elseif ($lockBooks && $run->history_start_date !== null) {
-            $run->company->forceFill(['lock_date' => $run->history_start_date])->save();
+            app(LockBooksThrough::class)->handle($run->company, $run->history_start_date, 'migration_finalized');
         }
 
         $run->forceFill([

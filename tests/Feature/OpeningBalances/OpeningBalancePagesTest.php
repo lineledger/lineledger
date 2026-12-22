@@ -1,8 +1,11 @@
 <?php
 
+use App\Actions\Companies\LockBooksThrough;
+use App\Enums\AuditAction;
 use App\Enums\CompanyRole;
 use App\Enums\InvoiceStatus;
 use App\Models\Account;
+use App\Models\AccountingAuditLog;
 use App\Models\Asset;
 use App\Models\Bill;
 use App\Models\Cheque;
@@ -15,6 +18,7 @@ use App\Models\JournalEntry;
 use App\Models\OpeningBalanceState;
 use App\Models\User;
 use App\Support\Navigation\SidebarNavCatalog;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
@@ -425,4 +429,55 @@ it('blocks edits once finalized and reopens after un-finalize', function () {
 
     expect($state->refresh()->isFinalized())->toBeFalse();
     expect($company->refresh()->lock_date)->toBeNull();
+});
+
+it('keeps a later closing date when finalizing, and does not release it when un-finalizing', function (string $lock) {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    $company->update(['lock_date' => $lock]);
+    $state = OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])
+        ->call('finalize')
+        ->assertDispatched('toast-show', fn (string $event, array $params): bool => str_contains($params['slots']['text'], $lock));
+
+    expect($state->refresh()->isFinalized())->toBeTrue()
+        ->and($company->refresh()->lock_date->toDateString())->toBe($lock);
+
+    $row = AccountingAuditLog::query()->where('action', AuditAction::PeriodLockChanged->value)->orderByDesc('sequence')->firstOrFail();
+    expect($row->payload['from'])->toBe($lock)
+        ->and($row->payload['to'])->toBe($lock);
+
+    // The banner on the workspace states the same lock.
+    $this->get(route('opening-balances.trial-balance', ['company' => $company->slug]))
+        ->assertSee('locked through '.CarbonImmutable::parse($lock)->isoFormat('LL'));
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])
+        ->call('unfinalize')
+        ->assertDispatched('toast-show', fn (string $event, array $params): bool => str_contains($params['slots']['text'], $lock));
+
+    expect($state->refresh()->isFinalized())->toBeFalse()
+        ->and($company->refresh()->lock_date->toDateString())->toBe($lock);
+})->with(['a later date' => '2026-09-30', 'the opening date itself' => '2026-06-30']);
+
+it('puts back the earlier lock that finalizing replaced', function () {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    $company->update(['lock_date' => '2025-12-31']);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])->call('finalize');
+    expect($company->refresh()->lock_date->toDateString())->toBe('2026-06-30');
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])->call('unfinalize');
+    expect($company->refresh()->lock_date->toDateString())->toBe('2025-12-31');
+});
+
+it('leaves a lock someone moved after finalizing', function () {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])->call('finalize');
+    app(LockBooksThrough::class)->handle($company, CarbonImmutable::parse('2026-12-31'), 'test');
+    Livewire::test('pages::opening-balances.index', ['company' => $company])->call('unfinalize');
+
+    expect($company->refresh()->lock_date->toDateString())->toBe('2026-12-31');
 });
