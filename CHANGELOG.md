@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (GHSA-3jp3-hwvj-8g9p, rated medium): about 32 KB of crafted Markdown could use up PHP's
   memory. LineLedger uses it to render its emails. Lock file only.
 
+- **phpseclib updated to 4.0.5 and jmespath to 2.11.0.** Both had advisories published on
+  2026-12-21. `phpseclib/phpseclib` moves from 4.0.4; the new version fixes 13 advisories, 4
+  rated high. Passport uses it for the OAuth signing keys. `mtdowling/jmespath.php` moves from
+  2.9.2; the new version fixes one rated high (GHSA-c9fr-hwjh-j52m). The AWS SDK uses it for
+  S3 storage. Lock file only.
+
 ## [1.5.8] - 2026-12-19
 
 **Highlights.** Customers, vendors and membership levels can have a second default tax, such
