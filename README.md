@@ -572,7 +572,7 @@ unlock specific subsystems. Set the same keys in production via Forge â†’ Site â
 | `STRIPE_KEY` / `STRIPE_SECRET` | Stripe API keys (publishable + secret) for Connect | test keys from <https://dashboard.stripe.com/test/apikeys> | live keys |
 | `STRIPE_CLIENT_ID` | Stripe **Connect** client ID (per-organization payouts for the portal) | test Connect client ID | live Connect client ID |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for the **Connect** webhook (`/stripe/webhook`) | from `stripe listen` | from the live webhook endpoint |
-| `EXCHANGE_RATE_DRIVER` | Multi-currency rate source | `frankfurter` (free, no key) | `frankfurter` |
+| `EXCHANGE_RATE_DRIVER` | Multi-currency rate source. `null`, `none` or an empty value turns fetching off: people type rates by hand, rates already fetched stay in use, and `rates:health` and `/health/fx` report healthy | `frankfurter` (free, no key) | `frankfurter` |
 | `FRANKFURTER_BASE_URL` | Override the Frankfurter API base | default | default |
 | `BANK_IMPORT_AI_ENABLED` + `ANTHROPIC_API_KEY` | Optional AI fallback for bank-statement PDFs that `pdftotext` can't read (secured/scanned). Each organization also has to turn on **Use AI to read bank statements** on its edit page. See [Bank-statement PDF import](#bank-statement-pdf-import-poppler) | `false` | `false` unless you want it |
 

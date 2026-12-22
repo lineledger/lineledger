@@ -532,3 +532,38 @@ describe('who may widen a key', function () {
             ->and($key->fresh()->abilities)->toBe(['items:read']);
     });
 });
+
+it('says plainly what a key is for when there are none', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('pages::settings.api-keys')
+        ->assertSee('Create a key to let another system use this organization’s data through the API.');
+});
+
+it('lets a connected app\'s badge wrap, so the buttons of its key stay in view', function () {
+    $user = User::factory()->create();
+    ['key' => $key] = CompanyApiKey::mint($user->currentCompany, 'Storefront order and inventory sync', $user->id);
+    $key->forceFill(['connected_app_host' => 'integrations.storefront-example.com'])->save();
+
+    $html = Livewire::actingAs($user)->test('pages::settings.api-keys')
+        ->assertSee('Connected app: integrations.storefront-example.com')
+        ->html();
+
+    expect($html)->toMatch('/class="[^"]*whitespace-normal![^"]*"[^>]*data-test="api-key-connected-app"/')
+        ->toMatch('/class="flex min-w-0 /')
+        ->toMatch('/class="flex shrink-0 [^"]*">\s*(<!--.*?-->\s*)*<button[^>]*data-test="api-key-edit"/s')
+        // An icon alone, so it needs a name.
+        ->toMatch('/<button[^>]*aria-label="Revoke"[^>]*data-test="api-key-revoke"|<button[^>]*data-test="api-key-revoke"[^>]*aria-label="Revoke"/');
+});
+
+it('writes one period after an organization whose name ends in one', function (string $locale, string $sentence) {
+    $user = User::factory()->create();
+    $user->currentCompany->update(['name' => 'Demo Company Inc.']);
+    app()->setLocale($locale);
+
+    Livewire::actingAs($user)->test('pages::settings.api-keys')
+        ->assertSee($sentence)
+        ->assertDontSee('Inc..');
+})->with([
+    ['en', 'Manage API keys for Demo Company Inc. Keys authenticate'],
+    ['fr', 'Gérez les clés API de Demo Company Inc. Les clés authentifient'],
+]);

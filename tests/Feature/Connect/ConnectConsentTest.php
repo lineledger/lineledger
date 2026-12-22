@@ -617,3 +617,15 @@ it('goes from the app\'s link to a working key, end to end', function () {
     $this->withToken($key)->getJson('/api/v1/customers')->assertOk();
     $this->withToken($key)->getJson('/api/v1/accounts')->assertForbidden();
 });
+
+it('writes one period after an organization whose name ends in one', function (string $locale, string $sentence) {
+    $this->company->update(['name' => 'Demo Company Inc.']);
+    app()->setLocale($locale);
+
+    connectConsentScreen($this->owner, $this->company, ConnectLink::pending())
+        ->assertSee($sentence)
+        ->assertDontSee('Inc..');
+})->with([
+    ['en', 'The key acts with your own permissions in Demo Company Inc. It stops working'],
+    ['fr', 'La clé agit avec vos propres autorisations dans Demo Company Inc. Elle cesse de fonctionner'],
+]);
