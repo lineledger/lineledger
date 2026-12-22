@@ -554,3 +554,16 @@ it('lets a connected app\'s badge wrap, so the buttons of its key stay in view',
         // An icon alone, so it needs a name.
         ->toMatch('/<button[^>]*aria-label="Revoke"[^>]*data-test="api-key-revoke"|<button[^>]*data-test="api-key-revoke"[^>]*aria-label="Revoke"/');
 });
+
+it('writes one period after an organization whose name ends in one', function (string $locale, string $sentence) {
+    $user = User::factory()->create();
+    $user->currentCompany->update(['name' => 'Demo Company Inc.']);
+    app()->setLocale($locale);
+
+    Livewire::actingAs($user)->test('pages::settings.api-keys')
+        ->assertSee($sentence)
+        ->assertDontSee('Inc..');
+})->with([
+    ['en', 'Manage API keys for Demo Company Inc. Keys authenticate'],
+    ['fr', 'Gérez les clés API de Demo Company Inc. Les clés authentifient'],
+]);
