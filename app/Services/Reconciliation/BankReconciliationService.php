@@ -256,14 +256,7 @@ class BankReconciliationService
                 throw new RuntimeException(__('Reconciliation #:id is not completed.', ['id' => $rec->id]));
             }
 
-            $latest = BankReconciliation::query()
-                ->forAccount($rec->account_id)
-                ->completed()
-                ->orderByDesc('completed_at')
-                ->orderByDesc('id')
-                ->first();
-
-            if (! $latest || $latest->id !== $rec->id) {
+            if (BankReconciliation::latestCompletedFor($rec->account_id)?->id !== $rec->id) {
                 throw new RuntimeException(__('Only the most recent reconciliation for this account can be undone.'));
             }
 
@@ -483,14 +476,7 @@ class BankReconciliationService
 
     protected function lastEndingBalanceCents(Account $account): int
     {
-        $previous = BankReconciliation::query()
-            ->forAccount($account->id)
-            ->completed()
-            ->orderByDesc('completed_at')
-            ->orderByDesc('id')
-            ->first();
-
-        return $previous?->ending_balance_cents ?? 0;
+        return BankReconciliation::latestCompletedFor($account->id)?->ending_balance_cents ?? 0;
     }
 
     /**
