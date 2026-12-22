@@ -36,6 +36,7 @@ return [
     ],
 
     'exchange_rates' => [
+        // `null`, `none` or an empty value turns fetching off (ExchangeRateDriver).
         'driver' => env('EXCHANGE_RATE_DRIVER', 'frankfurter'),
         'base_url' => env('FRANKFURTER_BASE_URL', 'https://api.frankfurter.dev/v1'),
 
