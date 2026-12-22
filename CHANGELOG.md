@@ -42,19 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Payroll no longer posts to unrelated accounts that have its numbers.** Payroll looked
-  for its accounts by number, and most of the setup wizard's industry charts use some of
-  those numbers for something else: a contractor's wages went to 6200 Tools & Small
-  Equipment and CPP to 2400 Customer Deposits & Retainage Held. Payroll now finds its
-  accounts by what they are for, and gets its own under the next free number when another
-  account has the usual one. `app:upgrade` adds the missing accounts to organizations that
-  haven't posted payroll there. Where pay runs were already posted to such an account,
-  payroll keeps using it, so that what you owe stays in one place, and the upgrade names
-  it and says how to separate them. No migration.
-- **Pay runs post after a payroll account is renumbered.** Changing the number of a
-  payroll account stopped every pay run with "Missing payroll account", and saving the
-  organization then created a second one. Payroll accounts can now have any number and
-  name. No migration.
+- **Payroll accounts can have any number and name.** 1.5.9 stopped payroll from posting to
+  unrelated accounts that have its numbers, and finds a payroll account that was
+  renumbered or renamed, but not one that was both. Payroll now finds its accounts by what
+  they are for. `app:upgrade` marks them, adds missing ones, and names any unrelated
+  account that pay runs were already posted to, as 1.5.9 does. No migration.
 - **Reimbursements work when Employees is turned on after setup.** The setup wizard leaves
   out the Employee Reimbursements Payable account while Employees is off, and nothing
   added it later, so no reimbursement could be posted. It is now added when you turn
@@ -208,17 +200,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reports hub has "Organization & Financial" and "Combined / Multi-organization", and the
   wizard's last step shows "Organization name" and "Organization type". Addresses,
   commands, API fields and API key scopes are unchanged. No migration.
-
-### Security
-
-- **league/commonmark updated to 2.11.1** for an advisory published on 2026-12-22
-  (GHSA-3jp3-hwvj-8g9p, rated medium): about 32 KB of crafted Markdown could use up PHP's
-  memory. LineLedger uses it to render its emails. Lock file only.
-- **phpseclib updated to 4.0.5 and jmespath to 2.11.0.** Both had advisories published on
-  2026-12-21. `phpseclib/phpseclib` moves from 4.0.4; the new version fixes 13 advisories, 4
-  rated high. Passport uses it for the OAuth signing keys. `mtdowling/jmespath.php` moves from
-  2.9.2; the new version fixes one rated high (GHSA-c9fr-hwjh-j52m). The AWS SDK uses it for
-  S3 storage. Lock file only.
 
 ## [1.6.0-rc.1] - 2026-12-20
 
@@ -1963,6 +1944,54 @@ migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
 
 - **Livewire updated to 4.4.13.** Its release notes list security fixes and recommend
   updating. People with a page open during the upgrade should refresh it.
+
+## [1.5.9] - 2026-12-22
+
+**Highlights.** **If you run payroll, upgrade soon:** with most of the setup wizard's
+industry charts, pay runs posted wages, CPP and other deductions to unrelated accounts that
+had payroll's numbers. The upgrade gives payroll its own accounts and names the ones
+affected. The grand total of the all-accounts General Ledger no longer counts other
+organizations' entries, and three dependencies have security updates. No migrations, one new
+`app:upgrade` step and no new settings. See `UPGRADING.md`.
+
+### Security
+
+- **The all-accounts General Ledger adds up your organization's entries only.** On an
+  installation with more than one organization, the **Grand total** under the report and the
+  line count at the top of its Excel file also counted the entries of the others. They now
+  cover the entries the report lists. No names or entries of another organization were shown,
+  the rows and every other report were right, and nothing in the books changes. If you kept a
+  copy of that total, run the report again.
+
+- **league/commonmark updated to 2.11.1** for an advisory published on 2026-12-22
+  (GHSA-3jp3-hwvj-8g9p, rated medium): about 32 KB of crafted Markdown could use up PHP's
+  memory. LineLedger uses it to render its emails. Lock file only.
+
+- **phpseclib updated to 4.0.5 and jmespath to 2.11.0.** Both had advisories published on
+  2026-12-21. `phpseclib/phpseclib` moves from 4.0.4; the new version fixes 13 advisories, 4
+  rated high. Passport uses it for the OAuth signing keys. `mtdowling/jmespath.php` moves from
+  2.9.2; the new version fixes one rated high (GHSA-c9fr-hwjh-j52m). The AWS SDK uses it for
+  S3 storage. Lock file only.
+
+### Fixed
+
+- **Payroll no longer posts to unrelated accounts that have its numbers.** Payroll looked
+  for its accounts by number, and seven of the setup wizard's nine industry charts use
+  some of those numbers for something else: a contractor's wages went to 6200 Tools &
+  Small Equipment and CPP to 2400 Customer Deposits & Retainage Held, with no error.
+  Payroll now uses an account only if it is payroll's own, and gets one under the next
+  free number when another account has the usual one. No migration.
+
+- **If you already ran payroll with one of those charts:** `app:upgrade` has a new step,
+  `payroll:backfill-accounts`, that names each unrelated account pay runs were posted to.
+  Nothing is moved, and payroll keeps using it so that what you owe stays in one place. To
+  separate them, change that account's number, save the organization under Settings →
+  Organizations, and move what payroll already posted there with a journal entry.
+
+- **Pay runs post after a payroll account is renumbered.** Changing the number of a
+  payroll account stopped every pay run with "Missing payroll account". One that has both
+  a new number and a new name still isn't found; the message now says what to do. No
+  migration.
 
 ## [1.5.8] - 2026-12-19
 
@@ -5126,6 +5155,7 @@ general ledger as the single source of truth.
 
 [Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0-rc.1...HEAD
 [1.6.0-rc.1]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.6.0-rc.1
+[1.5.9]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6

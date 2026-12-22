@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.8` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.9` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -237,6 +237,86 @@ On 1.6.0's data, 1.5.8:
 Single sign-on users have no password on 1.5.8: they need a password reset.
 
 To put everything back exactly as it was, restore the backup you took before upgrading.
+
+## 1.5.8 → 1.5.9
+
+Released 2026-12-22. **If you run payroll, upgrade soon.** With most of the setup wizard's
+industry charts, pay runs posted wages, CPP and other deductions to unrelated accounts that
+had payroll's numbers. The grand total of the all-accounts General Ledger also counted other
+organizations' entries. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel 13.46 are the same as in 1.5.8. `league/commonmark` moves to 2.11.1,
+`phpseclib/phpseclib` to 4.0.5 and `mtdowling/jmespath.php` to 2.11.0, all for security
+advisories. `docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **No
+migrations, one new `app:upgrade` step, and no new settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.9` in the filenames.
+
+### What happens
+
+- **`app:upgrade` runs `payroll:backfill-accounts`** as its last data step, for Canadian
+  organizations with Payroll on. It creates the payroll accounts they are missing. Where
+  another account has the usual number, payroll's gets the next free one: Wages & Salaries
+  Expense becomes 6201 when 6200 is taken.
+- **Nothing already posted is moved.** Where pay runs were posted to an unrelated account,
+  the step names it and payroll goes on using it, so that what you owe stays in one place.
+
+### If you run payroll
+
+Read what the step prints; `php artisan payroll:backfill-accounts --payroll-on` prints it
+again. If it says that pay runs post to an account that isn't payroll's, for example
+`Pay runs post CPP Payable to "2400 Customer Deposits & Retainage Held"`:
+
+1. Under **Accounts**, change that account's number to one that is free.
+2. Under **Settings → Organizations**, open the organization and save it. Payroll gets its own
+   account, and later pay runs use it.
+3. **Move what payroll already posted** with a journal entry from the old account to the new
+   one. For a payable, move what is still owed, before you record the next remittance. For an
+   expense, move the year's wages or employer costs. Check it with your accountant, especially
+   if a period is closed or a return has been filed.
+
+A payroll account that was renamed as well as renumbered isn't found. The step then creates
+a new one, so give the old one its name back first if you want to keep it.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.9 (or stay on 1.5, which moves to 1.5.9 by itself).
+docker compose pull && docker compose up -d
+docker compose logs app | grep -A40 "Payroll accounts"
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.8 `docker-compose.yml` is the 1.5.9 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.9 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.9 and the pre-deploy job runs `app:upgrade`. The step's output is in that job's log.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.9`. `php artisan payroll:backfill-accounts --payroll-on`
+creates 0 accounts for every organization, and names none, or only ones you have yet to
+separate as described above. `integrity:check` reports no issues.
+
+### Rolling back
+
+There is no schema change, so you can deploy 1.5.8 again (`LINELEDGER_VERSION=1.5.8`, or
+`v1.5.8`) without a restore. **Don't post pay runs on it:** 1.5.8 looks for payroll's
+accounts by number only, so it posts to the unrelated accounts again.
 
 ## 1.5.7 → 1.5.8
 

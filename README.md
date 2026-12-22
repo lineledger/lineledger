@@ -44,13 +44,10 @@ sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the 
 parts a WooCommerce plug-in needs, which are a beta. It also corrects reports, sales tax,
 payroll slips, stock costing, foreign currency, bank statement reading and imports. It
 carries everything in 1.5.8. Release candidates reach only installs on the
-[next channel](#release-channels). The newest stable release is **1.5.8**, released
-December 19. Customers, vendors and membership levels can have two default taxes, such as
-GST and QST. Invoices can be emailed as a PDF with no links, and customer emails show your
-logo. Four fixes affect the books, so **upgrade soon**: refunds of foreign-currency credit
-memos, deposits of foreign-currency payments, tax codes with no tax agency, and the second
-tax on a line in a filed period. API keys and bank reconciliations also keep payroll details
-to people who can open pay runs.
+[next channel](#release-channels). The newest stable release is **1.5.9**, released
+December 22. **Upgrade soon if you run payroll:** with most of the setup wizard's industry
+charts, pay runs posted wages, CPP and other deductions to unrelated accounts that had
+payroll's numbers. `next` has the same fix, which the next release candidate will carry.
 
 [`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
 [`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,
@@ -62,7 +59,7 @@ Canada only, and it is experimental.** It covers every province and territory, Q
 included. There is no payroll for the United States, the United Kingdom or any other
 country. Check each pay run against the CRA's Payroll Deductions Online Calculator (PDOC),
 or Revenu Québec's WebRAS for Quebec, before you pay employees or send a remittance.
-LineLedger 1.5.8 and earlier refuse pay dates after December 31, 2026.
+LineLedger 1.5.9 and earlier refuse pay dates after December 31, 2026.
 
 The software is provided **as is, used at your own risk, and is not a substitute for
 professional accounting or tax advice**. Please read the
@@ -1117,7 +1114,7 @@ yourself once the backup is confirmed. Step 4 is idempotent: with nothing left t
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.5.8` (exact release), `1.5` (moves with patch releases on the 1.5
+Image tags: `1.5.9` (exact release), `1.5` (moves with patch releases on the 1.5
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -1128,7 +1125,7 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.5.8`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.5.9`), and
 is what every install follows unless you choose otherwise. **Next** gets release
 candidates as well (`1.6.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
