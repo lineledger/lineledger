@@ -1494,7 +1494,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
 
                 {{-- Step 8 — Confirm --}}
                 @if ($this->step === 8)
-                    <flux:heading size="lg" class="mb-4">{{ __('Ready to create your company') }}</flux:heading>
+                    <flux:heading size="lg" class="mb-4">{{ __('Ready to create your organization') }}</flux:heading>
                     @php $selectedCount = count(array_filter($this->selectedAccounts, fn ($v) => $v === true)); @endphp
                     <dl class="space-y-2 text-sm">
                         <div class="flex justify-between border-b border-border pb-2">
