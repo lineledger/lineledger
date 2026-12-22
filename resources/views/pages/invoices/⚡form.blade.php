@@ -1248,7 +1248,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             return null;
         }
 
-        $alreadyCounted = ($this->invoice && in_array($this->invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true))
+        // Changing the customer moves the invoice: the new one's balance never had it.
+        $alreadyCounted = ($this->invoice && $this->invoice->contact_id === $this->contact_id && in_array($this->invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true))
             ? HomeCurrency::of($this->company, $this->invoice, (int) $this->invoice->total_cents)
             : 0;
 

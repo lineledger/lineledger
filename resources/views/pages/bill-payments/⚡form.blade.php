@@ -24,11 +24,11 @@ use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\ControlAccountBalances;
+use App\Support\Accounting\ControlAccountRoles;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -480,7 +480,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
 
         if ($this->company->isMulticurrencyEnabled()) {
             $shown = array_column($this->applyTable, 'balance', 'bill_id');
-            $openBills = HomeCurrency::applyTableTotal($this->company, Bill::query()->whereKey(array_keys($shown))->get(), $shown);
+            $openBills = HomeCurrency::applyTableTotal($this->company, Bill::query()->whereKey(array_keys($shown))->get(), $shown, $this->payment);
         }
 
         // The payee's existing on-account credit = the gap between their open bills and
@@ -504,31 +504,16 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
      */
     private function owedOnLedger(): int
     {
+        // The apply table counts what the payment being edited already pays as
+        // still open, so its own entry is left out here too.
+        $except = array_filter([(int) $this->payment?->journal_entry_id]);
+
         if ($this->contactRole === 'employee') {
-            // The apply table counts what the payment being edited already pays as
-            // still open, so its own entry is left out here too.
-            return ControlAccountBalances::reimbursements(
-                $this->company->id,
-                [$this->contact_id],
-                $this->payment?->journal_entry_id,
-            )[$this->contact_id] ?? 0;
+            return ControlAccountBalances::reimbursements($this->company->id, [$this->contact_id], $except)[$this->contact_id] ?? 0;
         }
 
-        // The vendor's GL AP balance (bills less vendor credits, payments and GL credits),
-        // the same figure AP Aging uses. AP is credit-normal, so it is summed
-        // credit − debit (opposite of AR).
-        $apAccountIds = Account::query()
-            ->where('company_id', $this->company->id)
-            ->where('subtype', AccountSubtype::AccountsPayable->value)
-            ->pluck('id');
-
-        return $apAccountIds->isEmpty() ? 0 : (int) DB::table('journal_lines as jl')
-            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
-            ->where('je.company_id', $this->company->id)
-            ->where('je.is_posted', true)
-            ->whereIn('jl.account_id', $apAccountIds)
-            ->where('jl.contact_id', $this->contact_id)
-            ->sum(DB::raw('jl.credit_cents - jl.debit_cents'));
+        // Bills less vendor credits, payments and GL credits: the figure AP Aging uses.
+        return ControlAccountBalances::byContact($this->company->id, [$this->contact_id], $except)[$this->contact_id][ControlAccountRoles::VENDOR]['home'] ?? 0;
     }
 }; ?>
 

@@ -22,11 +22,12 @@ use App\Rules\PaymentDepositAccount;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Accounting\ControlAccountBalances;
+use App\Support\Accounting\ControlAccountRoles;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -629,24 +630,19 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
 
         if ($this->company->isMulticurrencyEnabled()) {
             $shown = array_column($this->applyTable, 'balance', 'invoice_id');
-            $openInvoices = HomeCurrency::applyTableTotal($this->company, Invoice::query()->whereKey(array_keys($shown))->get(), $shown);
+            $openInvoices = HomeCurrency::applyTableTotal($this->company, Invoice::query()->whereKey(array_keys($shown))->get(), $shown, $this->receipt);
         }
 
         // The customer's existing on-account credit = the gap between their open invoices
         // and their true GL AR balance (credit memos + unapplied payments + GL credits).
         // Same figure AR Aging uses; floored so a net-credit customer reads $0 owing.
-        $arAccountIds = Account::query()
-            ->where('company_id', $this->company->id)
-            ->where('subtype', AccountSubtype::AccountsReceivable->value)
-            ->pluck('id');
-
-        $glAr = $arAccountIds->isEmpty() ? 0 : (int) DB::table('journal_lines as jl')
-            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
-            ->where('je.company_id', $this->company->id)
-            ->where('je.is_posted', true)
-            ->whereIn('jl.account_id', $arAccountIds)
-            ->where('jl.contact_id', $this->contact_id)
-            ->sum(DB::raw('jl.debit_cents - jl.credit_cents'));
+        // The apply table counts what the payment being edited already pays as still
+        // open, so its own entries are left out of the ledger balance too.
+        $glAr = ControlAccountBalances::byContact(
+            $this->company->id,
+            [$this->contact_id],
+            $this->receipt?->balanceEntryIds() ?? [],
+        )[$this->contact_id][ControlAccountRoles::CUSTOMER]['home'] ?? 0;
 
         $credit = max(0, $openInvoices - max(0, $glAr));
 

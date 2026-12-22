@@ -40,7 +40,7 @@ class UpgradeCommand extends Command
         {--verify : Run integrity:check afterwards}
         {--company= : Limit the backfills to one company ID or slug}';
 
-    protected $description = 'Run every post-release step in order: migrate, backfill bank line memos and reconciliation stamps, encrypt SINs that restores stored unencrypted, backfill reversal currency memos, recompute customer and vendor balances, and optionally verify ledger integrity.';
+    protected $description = 'Run every post-release step in order: migrate, backfill bank line memos and reconciliation stamps, encrypt SINs that restores stored unencrypted, backfill reversal currency memos, find renamed reimbursement accounts, recompute customer and vendor balances, and optionally verify ledger integrity.';
 
     /** The company --company resolved to, when given. */
     private ?Company $company = null;
