@@ -263,3 +263,10 @@ it('prints the pay statement staff open in the document language, not theirs', f
     'the organization’s, for French staff' => [null, 'en', 'fr', 'Regular pay', 'QPP'],
     'the employee’s own first' => ['fr', 'en', 'en', 'Salaire régulier', 'RRQ'],
 ]);
+
+it('points to where time-off policies are set up', function () {
+    $employee = quebecPageEmployee('Quincy Québec', 'QC');
+
+    Livewire::test('pages::payroll.employees.form', ['company' => $this->company, 'contact' => $employee])
+        ->assertSee('Create one under Settings → Payroll → Time-off policies.');
+});
