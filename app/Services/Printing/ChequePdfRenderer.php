@@ -11,6 +11,7 @@ use App\Models\PayrollCheque;
 use App\Support\Contacts\AddressLines;
 use App\Support\Locales;
 use App\Support\Money;
+use App\Support\Payroll\EarningTypeCatalogue;
 
 /**
  * Renders QuickBooks-style voucher cheques (cheque on top, two stubs below).
@@ -94,7 +95,7 @@ class ChequePdfRenderer
 
         foreach ($line->earnings as $earning) {
             $stub[] = [
-                'account' => (string) $earning->name,
+                'account' => EarningTypeCatalogue::displayName((string) $earning->code, (string) $earning->name),
                 'description' => __('Earning'),
                 'amount' => number_format((int) $earning->amount_cents / 100, 2, '.', ','),
             ];

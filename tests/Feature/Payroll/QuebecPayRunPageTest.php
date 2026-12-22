@@ -17,11 +17,13 @@ use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Printing\ChequePdfRenderer;
 use App\Services\Reporting\PayStatementYtdCalculator;
+use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\QuebecRemittanceCalculator;
 use App\Services\Reporting\Rl1SlipCalculator;
 use App\Support\Locales;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Response;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -234,3 +236,30 @@ it('refuses to adjust a posted run', function () {
     expect(fn () => app(AdjustPayRunLine::class)->handle(PayRunLine::query()->firstOrFail(), ['quebec_tax' => 1]))
         ->toThrow(RuntimeException::class);
 });
+
+it('prints the pay statement staff open in the document language, not theirs', function (?string $employeeLanguage, string $companyLanguage, string $staffLanguage, string $wages, string $plan) {
+    $employee = quebecPageEmployee('Quincy Québec', 'QC');
+    $employee->update(['locale' => $employeeLanguage]);
+    $this->company->update(['locale' => $companyLanguage]);
+    auth()->user()->update(['locale' => $staffLanguage]);
+
+    Locales::apply($staffLanguage);
+    $line = quebecPageRun($employee)->lines->first();
+
+    $html = null;
+    $this->mock(PdfExporter::class)->shouldReceive('inline')->once()
+        ->andReturnUsing(function (string $view, array $data) use (&$html): Response {
+            $html = view($view, $data)->render();
+
+            return new Response('pdf');
+        });
+
+    $this->get(route('payroll.pay-stub.preview', ['company' => $this->company, 'payRunLine' => $line]))->assertOk();
+
+    expect($html)->toContain("<td>{$wages}</td>")->toContain("<td>{$plan}</td>")
+        ->and(app()->getLocale())->toBe($staffLanguage);
+})->with([
+    'the organization’s, for English staff' => [null, 'fr', 'en', 'Salaire régulier', 'RRQ'],
+    'the organization’s, for French staff' => [null, 'en', 'fr', 'Regular pay', 'QPP'],
+    'the employee’s own first' => ['fr', 'en', 'en', 'Salaire régulier', 'RRQ'],
+]);
