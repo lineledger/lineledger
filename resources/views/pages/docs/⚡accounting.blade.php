@@ -354,7 +354,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         {{-- ───────────────────────── Recurring journal entries ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Recurring (memorized) journal entries') }}</flux:heading>
         <flux:text>
-            {{ __('Where a template helps you re-key an entry on demand, a recurring schedule puts it on a calendar: the app generates the entry for you on each due date, so a standing accrual or an amortization schedule shows up without you having to remember it. Open Accounting → Recurring entries from the sidebar to manage your schedules; the list shows each one’s Frequency, Next run, how many entries it has Generated, and its status — Active, Ended, or Needs attention.') }}
+            {{ __('Where a template helps you re-key an entry on demand, a recurring schedule puts it on a calendar: the app generates the entry for you on each due date, so a standing accrual or an amortization schedule shows up without you having to remember it. Open Accounting → Recurring entries from the sidebar to manage your schedules; the list shows each one’s Frequency, Next run, how many entries it has Generated, and its status — Active, Paused, Ended, or Needs attention.') }}
         </flux:text>
 
         <p><strong>{{ __('To set up a recurring schedule:') }}</strong></p>

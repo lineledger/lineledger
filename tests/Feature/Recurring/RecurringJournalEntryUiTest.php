@@ -241,3 +241,20 @@ it('leaves the fund picker out when the organization does not track funds', func
     Livewire::test('pages::recurring-journal.form', ['company' => $this->company])
         ->assertDontSeeHtml('data-test="line-fund"');
 });
+
+it('tells a paused memorized entry from an ended one in the list', function () {
+    $schedule = RecurringJournalEntry::create([
+        'name' => 'Rent accrual', 'frequency' => 'monthly', 'start_date' => '2026-05-24', 'day_of_month' => 24,
+        'end_type' => 'never', 'next_run_date' => '2026-05-24', 'is_active' => false, 'occurrences_generated' => 0,
+    ]);
+
+    Livewire::test('pages::recurring-journal.index', ['company' => $this->company])
+        ->assertSee('Paused')
+        ->assertDontSee('Ended');
+
+    $schedule->update(['next_run_date' => null]);
+
+    Livewire::test('pages::recurring-journal.index', ['company' => $this->company])
+        ->assertSee('Ended')
+        ->assertDontSee('Paused');
+});
