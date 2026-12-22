@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the rows and every other report were right, and nothing in the books changes. If you kept a
   copy of that total, run the report again.
 
+- **league/commonmark updated to 2.11.1** for an advisory published on 2026-12-22
+  (GHSA-3jp3-hwvj-8g9p, rated medium): about 32 KB of crafted Markdown could use up PHP's
+  memory. LineLedger uses it to render its emails. Lock file only.
+
 ## [1.5.8] - 2026-12-19
 
 **Highlights.** Customers, vendors and membership levels can have a second default tax, such
