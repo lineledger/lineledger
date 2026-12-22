@@ -1,6 +1,6 @@
 # LineLedger API v1 — Integration Guide
 
-A company-scoped REST API over a single organization's books: **full CRUD on 27
+A REST API over a single organization's books: **full CRUD on 27
 resources**, plus the lifecycle actions (post, void, fulfill, file, complete) that
 drive documents through the general ledger, read-only reports, a sync feed, webhooks
 that tell you when a record changes, and a batch endpoint that takes up to 50 of
@@ -153,7 +153,7 @@ The spec also got stricter and more complete. Everything that changed:
   apply.
   The new `TooManyRequests` response documents `Retry-After` and `X-RateLimit-*`.
 - **Examples** on every request body, response and error, taken from a sample
-  Canadian company's real output.
+  Canadian organization's real output.
 - **Errors are RFC 9457 problem objects.** Every error now also carries `type`,
   `title`, `status` and `detail` next to the `message` it always had (`detail` and
   `message` are the same text). `type` is a URI ending in a stable slug
@@ -637,7 +637,7 @@ coded to Accounts Receivable or Payable now needs `lines.*.contact_id` to post (
   [§5.3](#53-invoice--payment-end-to-end).
 - **`sales_rep_id` on invoices and credit memos.** Accepted on create and update and
   echoed in the response. The contact must be an employee (`is_employee = true`) in
-  the calling key's company. See [§8](#8-reference-foreign-key-tables-per-company).
+  the calling key's organization. See [§8](#8-reference-foreign-key-tables-per-organization).
 - **`PATCH /cheques/{id}` reposts a posted cheque** instead of returning `409`; only a
   voided cheque is frozen. Cheques also take `payee_address`, carry no tax on Accounts
   Receivable / Payable lines, and accept a `cheque_no` that may repeat. The one new
@@ -658,9 +658,9 @@ Rate limits are unchanged: 120 requests/minute per IP and 60 per key
 
 ## 1. Authentication
 
-All requests authenticate with a **company-scoped API key**.
+All requests authenticate with an **API key scoped to one organization**.
 
-- A key belongs to exactly one company. The key implies the company on
+- A key belongs to exactly one organization. The key implies the organization on
   every request — there is **no** `{company}` in the URL.
 - The **Owner**, or a member whose role includes **API keys** (**Full Access**, or a role
   of your own that grants it), can mint, rotate, and revoke keys from
@@ -3187,7 +3187,7 @@ Shopify app or your own store makes the same calls, and only the shop's field na
 differ.
 
 The requests run in order, each using ids from the answers before it. They were run
-against a sample Canadian company and the answers are the ones it gave.
+against a sample Canadian organization and the answers are the ones it gave.
 [`jq`](https://jqlang.org) cuts them down to the fields that matter here.
 
 1. [Connect the shop](#connect-the-shop)
@@ -4373,7 +4373,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `403` | `insufficient-permission` | The key's creator may not do this in the organization, which includes opening a [payroll entry](#payroll-entries) without access to pay runs. |
 | `403` | `organization-read-only` | The organization is read-only; its keys can only read. |
 | `404` | `connect-link-disabled` | `POST /connect/token` only: the connect link is turned off on this installation ([§1.4](#14-connect-link-a-key-without-copy-and-paste)). |
-| `404` | `not-found` | No such record **in this company** (also returned for a wrong-role contact). |
+| `404` | `not-found` | No such record **in this organization** (also returned for a wrong-role contact). |
 | `405` | `method-not-allowed` | The path doesn't take this method. |
 | `409` | `already-posted` | The document is already posted. |
 | `409` | `already-voided` | The document is already voided. |
@@ -4429,10 +4429,10 @@ Common causes:
 - Missing required field.
 - A list longer than its limit (`maxItems` in the spec: 1,000 `lines` or
   `applications`). `errors` then names the list and nothing inside it.
-- A foreign key from a **different company** (`contact_id`, `account_id`,
+- A foreign key from a **different organization** (`contact_id`, `account_id`,
   `tax_code_id`, `terms_id`, `item_id`, `payment_method_id`,
   `deposit_to_account_id`). Every `*_id` is validated against the calling key's
-  company — an id from another company is a validation error, not a 404.
+  organization — an id from another organization is a validation error, not a 404.
 - `contact_id` exists but doesn't hold the required role (`is_customer = false`).
 - `lines.*.contact_id` missing or wrong-role on a line coded to the Accounts
   Receivable / Accounts Payable control account (journal entries and cheques).
@@ -4563,7 +4563,7 @@ others) are collected for an API v2 and won't arrive in v1.
   `GET /deletions` ([§2.5](#25-keeping-in-sync)).
 - **No searching by `metadata`.** It's returned with the record, not indexed: look
   records up by a field that has a filter ([§2.8](#28-metadata)).
-- **No cross-company access.** One key, one company, always. To integrate with
+- **No cross-organization access.** One key, one organization, always. To integrate with
   several organizations, mint a key per organization.
 - **No key rotation over the API.** Keys are created, given an optional expiry,
   rotated and revoked in the web app (Settings → Security → API keys). An expired
@@ -4587,14 +4587,14 @@ others) are collected for an API v2 and won't arrive in v1.
 
 ---
 
-## 8. Reference: foreign-key tables per company
+## 8. Reference: foreign-key tables per organization
 
 When validating `*_id` fields you'll see referenced in payloads:
 
 | Field | Table | Where it comes from |
 |---|---|---|
-| `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
-| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. One that charges sales tax, or recoverable tax on purchases, needs its own `agency_id` (`/api/v1/tax-agencies`) before a document with that tax can be posted. |
+| `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per organization at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
+| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per organization. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. One that charges sales tax, or recoverable tax on purchases, needs its own `agency_id` (`/api/v1/tax-agencies`) before a document with that tax can be posted. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
 | `payment_method_id` | `payment_methods` | **Settings → Lists → Payment methods**, or `/api/v1/payment-methods`. The MCP `payment-methods-tool` reports the id as `API id`. |
@@ -4603,8 +4603,8 @@ When validating `*_id` fields you'll see referenced in payloads:
 | `sales_receipt_id`, `customer_receipt_id` (deposit lines) | `sales_receipts`, `customer_receipts` | `/api/v1/sales-receipts` and `/api/v1/receipts`. |
 | `class_id`, `location_id`, `fund_id` | `classifications`, `locations`, `funds` | **Settings → Lists** in the web UI. No endpoint lists them yet: read the id from a line that already carries one. |
 
-All of these are scoped per company; an ID is only valid for the
-company that owns the API key making the call.
+All of these are scoped per organization; an ID is only valid for the
+organization that owns the API key making the call.
 
 To find an id without paging through a whole list, filter it
 ([§2.1](#21-listing-filtering-sorting-pagination)): `GET /accounts?type=income`,

@@ -30,7 +30,7 @@ final class SaveOtherName
         if ($contact && $contact->exists) {
             if (app()->bound('current_company') && $contact->company_id !== app('current_company')->id) {
                 throw ValidationException::withMessages([
-                    'display_name' => __('That contact belongs to another company.'),
+                    'display_name' => __('That contact belongs to another organization.'),
                 ]);
             }
 

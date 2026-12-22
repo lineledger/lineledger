@@ -40,7 +40,7 @@ class ControlAccountResolver
             ->first();
 
         if ($account === null) {
-            throw new RuntimeException(__('Missing system account [:subtype] on company :company.', ['subtype' => $subtype->value, 'company' => $company->id]));
+            throw new RuntimeException(__('Missing system account [:subtype] on organization :company.', ['subtype' => $subtype->value, 'company' => $company->id]));
         }
 
         return $account;
@@ -60,7 +60,7 @@ class ControlAccountResolver
         };
 
         if ($accountId === null) {
-            throw new RuntimeException(__('No :subtype control account for :currency on company :company. Enable the currency first.', ['subtype' => $subtype->value, 'currency' => $currencyCode, 'company' => $company->id]));
+            throw new RuntimeException(__('No :subtype control account for :currency on organization :company. Enable the currency first.', ['subtype' => $subtype->value, 'currency' => $currencyCode, 'company' => $company->id]));
         }
 
         return Account::withoutGlobalScopes()->findOrFail($accountId);

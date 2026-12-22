@@ -25,7 +25,7 @@
                             @if ($url)
                                 <flux:button size="xs" variant="primary" icon="play" :href="$url" wire:navigate data-test="memorized-run">{{ __('Run') }}</flux:button>
                             @else
-                                <flux:tooltip :content="__('This report is no longer available for this company\'s current settings.')">
+                                <flux:tooltip :content="__('This report is no longer available for this organization\'s current settings.')">
                                     <flux:badge color="zinc" size="sm" data-test="memorized-unavailable">{{ __('Unavailable') }}</flux:badge>
                                 </flux:tooltip>
                             @endif

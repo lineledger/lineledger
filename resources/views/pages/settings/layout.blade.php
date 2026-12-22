@@ -24,7 +24,7 @@
                     ->where('status', \App\Enums\DataMigrationStatus::InProgress->value)
                     ->exists())
                 @php($listsPermissions = auth()->user()?->permissions($listsCompany))
-                <flux:navlist.group :heading="__('Company')" class="mt-4">
+                <flux:navlist.group :heading="__('This organization')" class="mt-4">
                     @if ($listsPermissions?->canView(\App\Enums\Activity::Users) || $listsPermissions?->canView(\App\Enums\Activity::Invitations) || $listsPermissions?->canView(\App\Enums\Activity::Roles))
                         <flux:navlist.item :href="route('settings.users-and-roles', ['company' => $listsCompany])" :current="request()->routeIs('settings.users-and-roles', 'settings.roles.*')" wire:navigate data-test="nav-users-and-roles">{{ __('Users and roles') }}</flux:navlist.item>
                     @endif

@@ -126,7 +126,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ───────────────────────── Opening the page ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Opening Users and roles') }}</flux:heading>
         <flux:text>
-            {{ __('Open Settings → Users and roles; it is the first entry in the Company group of the Settings menu, and the Users and roles card on the organization’s edit page links to it too. Because the page decides who can reach your books, it first asks for your password, or for a fresh code from your authenticator app if you use two-factor authentication. The page has two tabs: Users and Roles.') }}
+            {{ __('Open Settings → Users and roles; it is the first entry under This organization in the Settings menu, and the Users and roles card on the organization’s edit page links to it too. Because the page decides who can reach your books, it first asks for your password, or for a fresh code from your authenticator app if you use two-factor authentication. The page has two tabs: Users and Roles.') }}
         </flux:text>
 
         {{-- ───────────────────────────── Users tab ──────────────────────────── --}}

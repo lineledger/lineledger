@@ -154,7 +154,7 @@ class QuickBooksMigrationService
         }
 
         if ($run->company->lock_date !== null) {
-            throw new RuntimeException(__('Cannot roll back: the company is locked.'));
+            throw new RuntimeException(__('Cannot roll back: the organization is locked.'));
         }
 
         $companyId = (int) $run->company->id;

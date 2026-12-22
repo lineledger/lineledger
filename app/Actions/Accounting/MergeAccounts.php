@@ -42,7 +42,7 @@ final class MergeAccounts
         if ($loser->company_id !== $survivor->company_id
             || (app()->bound('current_company') && $loser->company_id !== app('current_company')->id)) {
             throw ValidationException::withMessages([
-                'merge' => __('Both accounts must belong to the current company.'),
+                'merge' => __('Both accounts must belong to the current organization.'),
             ]);
         }
 

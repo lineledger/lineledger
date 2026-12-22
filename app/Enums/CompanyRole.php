@@ -28,7 +28,7 @@ enum CompanyRole: string
     public function description(): string
     {
         return match ($this) {
-            self::Owner => __('Full access, including company settings and ownership.'),
+            self::Owner => __('Full access, including organization settings and ownership.'),
             self::Admin => __('Full access to every section, including settings.'),
             self::Accountant => __('Access to every section except settings.'),
             self::Custom => __('Access only to the sections you select.'),

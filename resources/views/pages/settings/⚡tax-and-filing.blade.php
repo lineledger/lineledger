@@ -53,10 +53,10 @@ new #[Title('Tax & filing')] class extends Component {
                 <flux:text class="mt-3 text-sm text-muted-foreground">
                     @if ($company->organization_type === null)
                         {{ __('Set your organization type on the') }}
-                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('company profile') }}</flux:link>.
+                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('organization profile') }}</flux:link>.
                     @elseif ($company->organization_type->isNonProfit())
                         {{ __('Change your legal tier on the') }}
-                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('company profile') }}</flux:link>.
+                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('organization profile') }}</flux:link>.
                     @else
                         {{ __('The organization type is set once and cannot be changed.') }}
                     @endif

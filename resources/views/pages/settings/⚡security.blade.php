@@ -556,7 +556,7 @@ new #[Title('Security settings')] class extends Component {
                                         <flux:heading size="lg" level="3">{{ __('Trusted devices') }}</flux:heading>
                                     </div>
                                     <flux:text variant="subtle">
-                                        {{ __('Devices where you chose to skip the two-factor prompt at login. They never bypass the extra prompt on this page or in company settings.') }}
+                                        {{ __('Devices where you chose to skip the two-factor prompt at login. They never bypass the extra prompt on this page or in organization settings.') }}
                                     </flux:text>
                                 </div>
 

@@ -293,7 +293,7 @@ class StockAdjustmentPoster
         $account = app(OpeningBalanceAccountResolver::class)->resolve((int) $adjustment->company_id);
 
         if (! $account) {
-            throw new RuntimeException(__('Missing \'Opening Balance Equity\' account for company :company.', ['company' => $adjustment->company_id]));
+            throw new RuntimeException(__('Missing \'Opening Balance Equity\' account for organization :company.', ['company' => $adjustment->company_id]));
         }
 
         return $account;

@@ -1265,7 +1265,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                 @if (\App\Models\OpeningBalanceState::for($company) !== null && (auth()->user()?->permissions($company)->canView(\App\Enums\Activity::OpeningBalances) ?? false))
                     <flux:callout icon="scale" data-test="account-opening-balance-workspace-hint">
                         <flux:callout.text>
-                            {{ __('This company has an Opening Balances workspace — balances entered there stay reconciled against your draft trial balance.') }}
+                            {{ __('This organization has an Opening Balances workspace — balances entered there stay reconciled against your draft trial balance.') }}
                             <flux:link :href="route('opening-balances.index', ['company' => $company->slug])" wire:navigate>{{ __('Open it') }}</flux:link>
                         </flux:callout.text>
                     </flux:callout>

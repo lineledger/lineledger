@@ -154,7 +154,7 @@ it('blocks merging across companies', function () {
     $foreign = mergeTestAccount('6201', 'Software');
     app()->instance('current_company', $this->company);
 
-    expect(mergeAccountsGuardMessage($loser, $foreign))->toContain('current company');
+    expect(mergeAccountsGuardMessage($loser, $foreign))->toContain('current organization');
 });
 
 it('blocks merging into an inactive survivor', function () {

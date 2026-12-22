@@ -141,7 +141,7 @@ new #[Title('Attachment index')] class extends Component {
     <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <flux:heading size="xl" level="1">{{ __('Attachment index') }}</flux:heading>
-            <flux:subheading>{{ __('Every file attached to a transaction across this company.') }}</flux:subheading>
+            <flux:subheading>{{ __('Every file attached to a transaction across this organization.') }}</flux:subheading>
         </div>
 
         <flux:button icon="folder" :href="route('documents.index', ['company' => $company->slug])" wire:navigate>

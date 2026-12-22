@@ -15,7 +15,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
         </flux:text>
 
         <flux:text>
-            {{ __('The import starts when you create a new organization: on the setup wizard’s How do you want to start? step, pick Import from QuickBooks and the wizard opens the import right after it creates the organization. While a run is unfinished, the app keeps a link to it under Settings → Company → Import from QuickBooks (the item appears only while an import is in progress) and shows a Finish setting up your company banner on your dashboard with a Continue import button, so you can step away and come back any time.') }}
+            {{ __('The import starts when you create a new organization: on the setup wizard’s How do you want to start? step, pick Import from QuickBooks and the wizard opens the import right after it creates the organization. While a run is unfinished, the app keeps a link to it under Settings → This organization → Import from QuickBooks (the item appears only while an import is in progress) and shows a Finish setting up your organization banner on your dashboard with a Continue import button, so you can step away and come back any time.') }}
         </flux:text>
 
         {{-- ───────────── Import vs. opening balances ───────────── --}}

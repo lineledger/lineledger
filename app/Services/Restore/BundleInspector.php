@@ -354,7 +354,7 @@ final class BundleInspector
 
         if ($raw === false) {
             throw new BundleValidationException(
-                __('Bundle is missing data/companies.jsonl — cannot read source company metadata.')
+                __('Bundle is missing data/companies.jsonl — cannot read source organization metadata.')
             );
         }
 
@@ -362,7 +362,7 @@ final class BundleInspector
 
         if ($firstLine === false || trim((string) $firstLine) === '') {
             throw new BundleValidationException(
-                __('Bundle data/companies.jsonl is empty — no source company row to restore.')
+                __('Bundle data/companies.jsonl is empty — no source organization row to restore.')
             );
         }
 

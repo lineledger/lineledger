@@ -94,7 +94,7 @@ new #[Title('Organizations')] class extends Component {
 
         $this->reset(['name', 'region']);
 
-        Flux::toast(variant: 'success', text: __('Company created.'));
+        Flux::toast(variant: 'success', text: __('Organization created.'));
 
         $this->redirectRoute('companies.edit', ['company' => $company->slug], navigate: true);
     }

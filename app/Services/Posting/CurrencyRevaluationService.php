@@ -70,7 +70,7 @@ class CurrencyRevaluationService
         $unrealizedId = $company->unrealized_gain_loss_account_id;
 
         if ($unrealizedId === null) {
-            throw new DomainException(__('Company has no Unrealized Gain/Loss account; enable a foreign currency first.'));
+            throw new DomainException(__('Organization has no Unrealized Gain/Loss account; enable a foreign currency first.'));
         }
 
         return DB::transaction(fn () => AuditMute::silence(function () use ($company, $asOf, $rateOverrides, $unrealizedId): ?CurrencyRevaluation {
@@ -230,7 +230,7 @@ class CurrencyRevaluationService
         if ($cleared !== 0) {
             $entry->lines()->create([
                 'account_id' => $company->exchange_gain_loss_account_id
-                    ?? throw new DomainException('Company has no Exchange Gain/Loss account; enable a foreign currency first.'),
+                    ?? throw new DomainException(__('Organization :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $company->id])),
                 'debit_cents' => max($cleared, 0),
                 'credit_cents' => max(-$cleared, 0),
                 'memo' => 'Realized exchange '.($cleared < 0 ? 'gain' : 'loss'),

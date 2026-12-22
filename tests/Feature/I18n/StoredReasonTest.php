@@ -90,7 +90,7 @@ it('writes why opening balances could not be applied in the organization’s lan
         ->and(app()->getLocale())->toBe($viewer);
 })->with([
     'a French organization, an English reader' => ['fr', 'en', 'La date d’écriture 2026-06-30 est antérieure ou égale à la date de verrouillage de l’organisation, 2026-12-31; la comptabilisation est bloquée.'],
-    'an English organization, a French reader' => ['en', 'fr', 'Entry date 2026-06-30 is on or before the company lock date 2026-12-31; posting is blocked.'],
+    'an English organization, a French reader' => ['en', 'fr', 'Entry date 2026-06-30 is on or before the organization’s lock date 2026-12-31; posting is blocked.'],
 ]);
 
 it('keeps why a statement could not be read in a form every reader gets in their language', function () {

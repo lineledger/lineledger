@@ -393,7 +393,7 @@ new #[Title('Site Admin — Users')] class extends Component {
                     <flux:badge :color="$user->hasEnabledTwoFactorAuthentication() ? 'green' : 'zinc'" size="sm">
                         {{ $user->hasEnabledTwoFactorAuthentication() ? __('2FA on') : __('2FA off') }}
                     </flux:badge>
-                    <span>{{ trans_choice(':count company|:count companies', $user->companies_count, ['count' => $user->companies_count]) }}</span>
+                    <span>{{ trans_choice(':count organization|:count organizations', $user->companies_count, ['count' => $user->companies_count]) }}</span>
                     <span>{{ __('Joined :date', ['date' => $user->created_at?->isoFormat('ll')]) }}</span>
                 </div>
                 @if ($user->isDisabled())
@@ -422,7 +422,7 @@ new #[Title('Site Admin — Users')] class extends Component {
                     <th class="px-4 py-2 text-left font-medium">{{ __('Email') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('Status') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('2FA') }}</th>
-                    <th class="px-4 py-2 text-right font-medium">{{ __('Companies') }}</th>
+                    <th class="px-4 py-2 text-right font-medium">{{ __('Organizations') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('Joined') }}</th>
                     <th class="px-4 py-2 text-right font-medium"><span class="sr-only">{{ __('Actions') }}</span></th>
                 </tr>

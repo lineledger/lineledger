@@ -149,7 +149,7 @@ class ReportCatalog
     {
         return [
             [
-                'label' => __('Company & Financial'),
+                'label' => __('Organization & Financial'),
                 'reports' => [
                     ['key' => 'reports.balance-sheet', 'label' => __('Balance Sheet'), 'description' => __('Your financial position: assets, liabilities, and equity as of a date.'), 'icon' => 'scale', 'route' => 'reports.balance-sheet', 'companyScoped' => true],
                     ['key' => 'reports.income-statement', 'label' => __('Income Statement'), 'description' => __('Income, expenses, and net profit or loss over a period.'), 'icon' => 'chart-bar', 'route' => 'reports.income-statement', 'companyScoped' => true],
@@ -275,9 +275,9 @@ class ReportCatalog
                 ],
             ],
             [
-                'label' => __('Combined / Multi-company'),
+                'label' => __('Combined / Multi-organization'),
                 'reports' => [
-                    ['key' => 'report-groups.index', 'label' => __('Report Groups'), 'description' => __('Consolidated statements across multiple companies you manage.'), 'icon' => 'building-office-2', 'route' => 'report-groups.index', 'companyScoped' => false],
+                    ['key' => 'report-groups.index', 'label' => __('Report Groups'), 'description' => __('Consolidated statements across multiple organizations you manage.'), 'icon' => 'building-office-2', 'route' => 'report-groups.index', 'companyScoped' => false],
                 ],
             ],
         ];
