@@ -55,6 +55,27 @@ it('saves the account number and expanded profile fields on a vendor', function 
         ->and($vendor->default_expense_account_id)->toBe($this->expense->id);
 });
 
+it('opens each vendor with their own number when several are edited in one visit', function () {
+    $acme = Contact::create(['display_name' => 'Acme Supply', 'is_vendor' => true]);
+    $blank = Contact::create(['display_name' => 'Borealis Parts', 'is_vendor' => true]);
+    $cascade = Contact::create(['display_name' => 'Cascade Freight', 'is_vendor' => true, 'account_no' => 'SUP-3']);
+
+    Livewire::test('pages::vendors.index', ['company' => $this->company])
+        ->call('openEdit', $acme->id)
+        ->set('f_account_no', 'SUP-1')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->call('openEdit', $blank->id)
+        ->assertSet('f_account_no', '')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->call('openEdit', $cascade->id)
+        ->assertSet('f_account_no', 'SUP-3');
+
+    expect($acme->fresh()->account_no)->toBe('SUP-1')
+        ->and($blank->fresh()->account_no)->toBeNull();
+});
+
 it('rejects a full country name with a validation error, not a database error', function () {
     Livewire::test('pages::vendors.index', ['company' => $this->company])
         ->set('f_display_name', 'Acme Supply')

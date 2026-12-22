@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor balances, every time it ran; on Docker, where it runs at start-up, the app
   container didn't start. The step now skips a deleted organization and says so. If the
   organization is restored, the next `app:upgrade` finishes its deletes. No migration.
+- **Browsers and password managers are asked not to fill Account no. on customers and
+  vendors.** The box was named and labelled like a bank account number, so one of them could
+  offer or enter the number typed for the last customer, and saving would have kept it on the
+  wrong one. No migration. (#495)
 
 ### Security
 
