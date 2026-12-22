@@ -430,10 +430,10 @@ Click **Reconcile now**.
 
 ## The proof
 
-LineLedger files the reconciliation and brings you back to the *Reconcile* page: a *Reconciliation complete.* message pops up, the line under the heading now reads *Last reconciled on Jan 31, 2026*, and the January statement is listed below. Click its **2026-01-31** row to open the permanent record, *Reconciliation #1*: balances, the service charge, who completed it and when, and every item cleared. You can attach the bank statement PDF right on this page — future-you will be glad it's there — and **Download** saves the record as PDF, CSV, or Excel.
+LineLedger files the reconciliation and brings you back to the *Reconcile* page: a *Reconciliation complete.* message pops up, the line under the heading now reads *Last reconciled on Jan 31, 2026*, and the January statement is listed below. Click its **2026-01-31** row to open the permanent record, headed *Bank reconciliation*: balances, the service charge, who completed it and when, and every item cleared. You can attach the bank statement PDF right on this page — future-you will be glad it's there — and **Download** saves the record as PDF, CSV, or Excel.
 
 ![Completed reconciliation](images/28-reconciliation-done.png)
-*Figure 28 — Reconciliation #1, completed. Difference $0.00, one deposit and one payment cleared, statement attachable below. The Completed stamp is the real moment Reconcile now was clicked — here, the day these screenshots were taken.*
+*Figure 28 — The bank reconciliation, completed. Difference $0.00, one deposit and one payment cleared, statement attachable below. The Completed stamp is the real moment Reconcile now was clicked — here, the day these screenshots were taken.*
 
 The service charge's ledger entry, which LineLedger posted from the dialog:
 

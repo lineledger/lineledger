@@ -80,7 +80,7 @@ class BankReconciliationService
                 ->first();
 
             if ($existing) {
-                throw new RuntimeException(__('Account :code already has an in-progress reconciliation (#:id). Finish or cancel it first.', ['code' => $account->code, 'id' => $existing->id]));
+                throw new RuntimeException(__('Account :code already has a reconciliation in progress, for the statement dated :date. Finish or cancel it first.', ['code' => $account->code, 'date' => $existing->statementDay()]));
             }
 
             $beginningBalanceCents = $this->lastEndingBalanceCents($account);
@@ -146,7 +146,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             $difference = $this->differenceCents($rec);
@@ -220,7 +220,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             /** @var Account $account */
@@ -253,7 +253,7 @@ class BankReconciliationService
             $rec->loadMissing('serviceChargeEntry', 'interestEarnedEntry');
 
             if (! $rec->isCompleted()) {
-                throw new RuntimeException(__('Reconciliation #:id is not completed.', ['id' => $rec->id]));
+                throw new RuntimeException(__('This reconciliation is not completed: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             if (BankReconciliation::latestCompletedFor($rec->account_id)?->id !== $rec->id) {
@@ -263,14 +263,14 @@ class BankReconciliationService
             if ($rec->serviceChargeEntry && ! $rec->serviceChargeEntry->isVoided()) {
                 $this->reverseAdjustment(
                     $rec->serviceChargeEntry,
-                    "Undo reconciliation #{$rec->id} — service charge reversal",
+                    "Undo reconciliation of {$rec->statementDay()} — service charge reversal",
                 );
             }
 
             if ($rec->interestEarnedEntry && ! $rec->interestEarnedEntry->isVoided()) {
                 $this->reverseAdjustment(
                     $rec->interestEarnedEntry,
-                    "Undo reconciliation #{$rec->id} — interest earned reversal",
+                    "Undo reconciliation of {$rec->statementDay()} — interest earned reversal",
                 );
             }
 
@@ -291,7 +291,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             $line = JournalLine::query()
@@ -329,7 +329,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
@@ -356,20 +356,20 @@ class BankReconciliationService
             $rec->loadMissing('serviceChargeEntry', 'interestEarnedEntry');
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             if ($rec->serviceChargeEntry && ! $rec->serviceChargeEntry->isVoided()) {
                 $this->reverseAdjustment(
                     $rec->serviceChargeEntry,
-                    "Cancel reconciliation #{$rec->id} — service charge reversal",
+                    "Cancel reconciliation of {$rec->statementDay()} — service charge reversal",
                 );
             }
 
             if ($rec->interestEarnedEntry && ! $rec->interestEarnedEntry->isVoided()) {
                 $this->reverseAdjustment(
                     $rec->interestEarnedEntry,
-                    "Cancel reconciliation #{$rec->id} — interest earned reversal",
+                    "Cancel reconciliation of {$rec->statementDay()} — interest earned reversal",
                 );
             }
 
@@ -512,7 +512,7 @@ class BankReconciliationService
                 $this->unstamp($rec, $bankLineIds);
 
                 if (! $existing->isVoided()) {
-                    $this->reverseAdjustment($existing, "Edit reconciliation #{$rec->id} — service charge replaced");
+                    $this->reverseAdjustment($existing, "Edit reconciliation of {$rec->statementDay()} — service charge replaced");
                 }
             }
 
@@ -566,7 +566,7 @@ class BankReconciliationService
                 $this->unstamp($rec, $bankLineIds);
 
                 if (! $existing->isVoided()) {
-                    $this->reverseAdjustment($existing, "Edit reconciliation #{$rec->id} — interest replaced");
+                    $this->reverseAdjustment($existing, "Edit reconciliation of {$rec->statementDay()} — interest replaced");
                 }
             }
 
@@ -688,7 +688,7 @@ class BankReconciliationService
             'company_id' => $account->company_id,
             'entry_no' => $this->entryNumbers->next($account->company),
             'entry_date' => $date->toDateString(),
-            'memo' => "Bank service charge — reconciliation #{$rec->id}",
+            'memo' => "Bank service charge — {$account->name} reconciliation",
             'source_type' => BankReconciliation::class,
             'source_id' => $rec->id,
         ]);
@@ -736,7 +736,7 @@ class BankReconciliationService
             'company_id' => $account->company_id,
             'entry_no' => $this->entryNumbers->next($account->company),
             'entry_date' => $date->toDateString(),
-            'memo' => "Interest earned — reconciliation #{$rec->id}",
+            'memo' => "Interest earned — {$account->name} reconciliation",
             'source_type' => BankReconciliation::class,
             'source_id' => $rec->id,
         ]);

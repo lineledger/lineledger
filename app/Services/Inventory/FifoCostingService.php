@@ -120,7 +120,7 @@ class FifoCostingService implements InventoryCostingService
     public function reverse(StockMovement $movement, ?MovementContext $ctx = null): StockMovement
     {
         if ($movement->reversal_of_movement_id !== null) {
-            throw new RuntimeException(__('Cannot reverse a reversing movement (id :id).', ['id' => $movement->id]));
+            throw new RuntimeException(__('This stock movement is itself a reversal, so it cannot be reversed.'));
         }
 
         return DB::transaction(function () use ($movement, $ctx) {

@@ -675,7 +675,7 @@ it('renders the reconciliation detail page with summary and line tables', functi
     ]));
 
     $response->assertOk();
-    $response->assertSee('Reconciliation #'.$completed->id);
+    $response->assertDontSee('Reconciliation #');
     $response->assertSee('Deposits and Other Credits');
     $response->assertSee('Cheques and Payments');
     $response->assertSee('75.00');

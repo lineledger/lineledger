@@ -129,7 +129,7 @@ Gotchas learned the hard way:
   **Reconcile** button opens *Begin reconciliation* (the service-charge account pre-selects
   6010 Bank Charges, interest pre-selects 4900). *Reconcile now* returns to the Reconcile list
   ("Last reconciled on Jan 31, 2026" plus a toast), not to the record — open figure 28's
-  *Reconciliation #1* from the 2026-01-31 row. Its *Completed* stamp, like the dashboard
+  *Bank reconciliation* page from the 2026-01-31 row. Its *Completed* stamp, like the dashboard
   chart's months in figure 11, shows the real capture date; the manual says so rather than
   pretending otherwise.
 - Screenshot modals viewport-only (full-page makes them tiny).

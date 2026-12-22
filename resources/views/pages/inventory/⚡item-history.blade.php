@@ -3,6 +3,7 @@
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockMovement;
+use App\Support\Text\RecordLabel;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -24,6 +25,7 @@ new #[Title('Item history')] class extends Component {
     public function movements()
     {
         return StockMovement::query()
+            ->with('source')
             ->where('item_id', $this->item->id)
             ->orderByDesc('movement_date')
             ->orderByDesc('id')
@@ -72,7 +74,7 @@ new #[Title('Item history')] class extends Component {
                         <td class="px-4 py-2">{{ $m->movement_date->format('Y-m-d') }}</td>
                         <td class="px-4 py-2 text-muted-foreground">
                             @if ($m->source_type)
-                                {{ class_basename($m->source_type) }} #{{ $m->source_id }}
+                                {{ RecordLabel::for($m->source_type, $m->source, $company) }}
                             @else
                                 {{ __('Manual') }}
                             @endif

@@ -5,17 +5,22 @@ use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Asset;
 use App\Models\Attachment;
+use App\Models\BankReconciliation;
 use App\Models\Bill;
+use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\CreditMemo;
 use App\Models\DeadlineOccurrence;
 use App\Models\DocumentFolder;
+use App\Models\Expense;
 use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\TaxReturn;
 use App\Models\VendorCredit;
 use App\Services\AttachmentService;
+use App\Support\Text\RecordLabel;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -73,7 +78,10 @@ new #[Title('Attachment index')] class extends Component {
     {
         return Attachment::query()
             ->where('attachable_type', '!=', (new DocumentFolder)->getMorphClass())
-            ->with(['attachable', 'uploadedBy'])
+            ->with(['attachable' => fn (MorphTo $attachable) => $attachable->morphWith([
+                BankReconciliation::class => ['account'],
+                DeadlineOccurrence::class => ['deadline'],
+            ]), 'uploadedBy'])
             ->when($this->search !== '', fn ($q) => $q->where('original_filename', 'like', '%'.$this->search.'%'))
             ->latest()
             ->paginate(25);
@@ -97,9 +105,10 @@ new #[Title('Attachment index')] class extends Component {
             CreditMemo::class => ['type' => __('Credit memo'), 'label' => $model?->credit_memo_no ?? "#{$id}", 'url' => route('credit-memos.show', ['company' => $slug, 'credit_memo' => $id])],
             VendorCredit::class => ['type' => __('Vendor credit'), 'label' => $model?->vendor_credit_no ?? "#{$id}", 'url' => route('vendor-credits.show', ['company' => $slug, 'vendor_credit' => $id])],
             Asset::class => ['type' => __('Fixed asset'), 'label' => $model?->name ?? "#{$id}", 'url' => route('assets.show', ['company' => $slug, 'asset' => $id])],
-            TaxReturn::class => ['type' => __('Tax return'), 'label' => "#{$id}", 'url' => route('tax-returns.show', ['company' => $slug, 'tax_return' => $id])],
+            TaxReturn::class => ['type' => __('Tax return'), 'label' => $model?->tax_return_no ?? "#{$id}", 'url' => route('tax-returns.show', ['company' => $slug, 'tax_return' => $id])],
             DeadlineOccurrence::class => ['type' => __('Deadline'), 'label' => $model?->deadline?->title ?? "#{$id}", 'url' => route('deadlines.index', ['company' => $slug, 'view' => 'list', 'occurrence' => $id])],
             InboxItem::class => $this->inboxSource($attachment, $model),
+            Cheque::class, Expense::class, BankReconciliation::class => ['type' => RecordLabel::type($attachment->attachable_type, $this->company), 'label' => RecordLabel::number($model) ?? "#{$id}", 'url' => null],
             default => ['type' => class_basename((string) $attachment->attachable_type), 'label' => $model?->display_name ?? "#{$id}", 'url' => null],
         };
     }

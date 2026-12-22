@@ -102,7 +102,7 @@ class StockMovement extends Model
     {
         // Undoing the same movement twice would count its stock twice.
         if (self::withoutGlobalScopes()->where('item_id', $this->item_id)->where('reversal_of_movement_id', $this->id)->exists()) {
-            throw new RuntimeException(__('Movement :id has already been reversed.', ['id' => $this->id]));
+            throw new RuntimeException(__('This stock movement has already been reversed.'));
         }
 
         return self::create([

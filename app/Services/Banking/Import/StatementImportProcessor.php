@@ -66,7 +66,7 @@ class StatementImportProcessor
         if ($attachment === null || ! $attachment->hasOwnFile()) {
             throw new RuntimeException(Locales::using(
                 Locales::forDocument(null, $import->account?->company),
-                fn (): string => __('Statement import #:id has no uploaded file.', ['id' => $import->id]),
+                fn (): string => __('This statement import has no uploaded file.'),
             ));
         }
 
