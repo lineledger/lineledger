@@ -1,23 +1,21 @@
 <?php
 
+use App\Enums\DeletableDocumentType;
 use App\Enums\InboxItemStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Asset;
 use App\Models\Attachment;
 use App\Models\BankReconciliation;
-use App\Models\Bill;
-use App\Models\Cheque;
+use App\Models\BankStatementImport;
 use App\Models\Company;
-use App\Models\CreditMemo;
+use App\Models\Contact;
 use App\Models\DeadlineOccurrence;
 use App\Models\DocumentFolder;
-use App\Models\Expense;
 use App\Models\InboxItem;
-use App\Models\Invoice;
-use App\Models\TaxReturn;
-use App\Models\VendorCredit;
 use App\Services\AttachmentService;
+use App\Support\Access\RouteGate;
+use App\Support\Contacts\ContactLinkResolver;
 use App\Support\Text\RecordLabel;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -80,6 +78,7 @@ new #[Title('Attachment index')] class extends Component {
             ->where('attachable_type', '!=', (new DocumentFolder)->getMorphClass())
             ->with(['attachable' => fn (MorphTo $attachable) => $attachable->morphWith([
                 BankReconciliation::class => ['account'],
+                BankStatementImport::class => ['account'],
                 DeadlineOccurrence::class => ['deadline'],
             ]), 'uploadedBy'])
             ->when($this->search !== '', fn ($q) => $q->where('original_filename', 'like', '%'.$this->search.'%'))
@@ -95,22 +94,62 @@ new #[Title('Attachment index')] class extends Component {
      */
     public function source(Attachment $attachment): array
     {
-        $slug = $this->company->slug;
-        $id = $attachment->attachable_id;
         $model = $attachment->attachable;
+        $document = DeletableDocumentType::forClass($attachment->attachable_type);
+
+        if ($document !== null) {
+            return [
+                'type' => RecordLabel::type($attachment->attachable_type, $this->company),
+                'label' => RecordLabel::number($model) ?? '—',
+                'url' => $model === null ? null : $this->link($document->showRoute(), [
+                    $document->routeParameter() => $model->getKey(),
+                    ...$document->indexRouteParametersFor($model),
+                ]),
+            ];
+        }
 
         return match ($attachment->attachable_type) {
-            Invoice::class => ['type' => __('Invoice'), 'label' => $model?->invoice_no ?? "#{$id}", 'url' => route('invoices.show', ['company' => $slug, 'invoice' => $id])],
-            Bill::class => ['type' => __('Bill'), 'label' => $model?->bill_no ?? "#{$id}", 'url' => route('bills.show', ['company' => $slug, 'bill' => $id])],
-            CreditMemo::class => ['type' => __('Credit memo'), 'label' => $model?->credit_memo_no ?? "#{$id}", 'url' => route('credit-memos.show', ['company' => $slug, 'credit_memo' => $id])],
-            VendorCredit::class => ['type' => __('Vendor credit'), 'label' => $model?->vendor_credit_no ?? "#{$id}", 'url' => route('vendor-credits.show', ['company' => $slug, 'vendor_credit' => $id])],
-            Asset::class => ['type' => __('Fixed asset'), 'label' => $model?->name ?? "#{$id}", 'url' => route('assets.show', ['company' => $slug, 'asset' => $id])],
-            TaxReturn::class => ['type' => __('Tax return'), 'label' => $model?->tax_return_no ?? "#{$id}", 'url' => route('tax-returns.show', ['company' => $slug, 'tax_return' => $id])],
-            DeadlineOccurrence::class => ['type' => __('Deadline'), 'label' => $model?->deadline?->title ?? "#{$id}", 'url' => route('deadlines.index', ['company' => $slug, 'view' => 'list', 'occurrence' => $id])],
-            InboxItem::class => $this->inboxSource($attachment, $model),
-            Cheque::class, Expense::class, BankReconciliation::class => ['type' => RecordLabel::type($attachment->attachable_type, $this->company), 'label' => RecordLabel::number($model) ?? "#{$id}", 'url' => null],
-            default => ['type' => class_basename((string) $attachment->attachable_type), 'label' => $model?->display_name ?? "#{$id}", 'url' => null],
+            Asset::class => ['type' => __('Fixed asset'), 'label' => $model->name ?? '—', 'url' => $model === null ? null : $this->link('assets.show', ['asset' => $model->id])],
+            Contact::class => ['type' => __('Contact'), 'label' => $model->display_name ?? '—', 'url' => $model === null ? null : app(ContactLinkResolver::class)->urlForViewer($model, $this->company, auth()->user())],
+            DeadlineOccurrence::class => ['type' => __('Deadline'), 'label' => $model->deadline->title ?? '—', 'url' => $model === null ? null : $this->link('deadlines.index', ['view' => 'list', 'occurrence' => $model->id])],
+            BankReconciliation::class => ['type' => __('Bank reconciliation'), 'label' => $model?->accountAndStatementDate() ?? '—', 'url' => $this->reconciliationLink($model)],
+            // No page of its own: an import is worked on from Import statement, whichever came last.
+            BankStatementImport::class => ['type' => __('Bank statement import'), 'label' => $this->importLabel($model), 'url' => null],
+            InboxItem::class => $this->inboxSource($model),
+            default => ['type' => __('Other'), 'label' => '—', 'url' => null],
         };
+    }
+
+    /**
+     * A link to one of this organization's pages, or null when the viewer
+     * couldn't open it.
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    private function link(string $routeName, array $parameters): ?string
+    {
+        return RouteGate::reaches($routeName, $this->company, auth()->user())
+            ? route($routeName, ['company' => $this->company->slug, ...$parameters])
+            : null;
+    }
+
+    /** One still in progress is worked on from the reconcile page; only a finished one has its own. */
+    private function reconciliationLink(?BankReconciliation $rec): ?string
+    {
+        return match (true) {
+            $rec === null => null,
+            $rec->isInProgress() => $this->link('banking.reconcile', ['account' => $rec->account_id]),
+            default => $this->link('banking.reconciliations.show', ['reconciliation' => $rec->id]),
+        };
+    }
+
+    /** The account and the statement's last day, or the day it was uploaded when the file gave none. */
+    private function importLabel(?BankStatementImport $import): string
+    {
+        return $import === null ? '—' : implode(', ', array_filter([
+            $import->account ? "{$import->account->code} — {$import->account->displayName()}" : null,
+            ($import->statement_end_date ?? $import->created_at)?->toDateString(),
+        ]));
     }
 
     /**
@@ -120,27 +159,25 @@ new #[Title('Attachment index')] class extends Component {
      *
      * @return array{type: string, label: string, url: ?string}
      */
-    private function inboxSource(Attachment $attachment, mixed $item): array
+    private function inboxSource(?InboxItem $item): array
     {
-        $slug = $this->company->slug;
-
-        if (! $item instanceof InboxItem) {
-            return ['type' => __('Inbox'), 'label' => "#{$attachment->attachable_id}", 'url' => null];
+        if ($item === null) {
+            return ['type' => __('Inbox'), 'label' => '—', 'url' => null];
         }
 
-        $label = $item->original_filename ?? "#{$item->id}";
+        $label = $item->original_filename ?? '—';
 
         if ($item->status === InboxItemStatus::Dismissed) {
             return [
                 'type' => __('Inbox'),
                 'label' => __(':name (dismissed)', ['name' => $label]),
-                'url' => route('inbox.index', ['company' => $slug, 'view' => 'dismissed']),
+                'url' => $this->link('inbox.index', ['view' => 'dismissed']),
             ];
         }
 
         $url = $item->status === InboxItemStatus::NeedsReview
-            ? route('inbox.show', ['company' => $slug, 'item' => $item->id])
-            : route('inbox.index', ['company' => $slug]);
+            ? $this->link('inbox.show', ['item' => $item->id])
+            : $this->link('inbox.index', []);
 
         return ['type' => __('Inbox'), 'label' => $label, 'url' => $url];
     }

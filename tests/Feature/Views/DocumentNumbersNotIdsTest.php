@@ -11,15 +11,20 @@ use App\Actions\Fundraising\SaveDonation;
 use App\Actions\Fundraising\SaveGrant;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
+use App\Enums\Activity;
 use App\Enums\AssetStatus;
 use App\Enums\AuditAction;
+use App\Enums\BankStatementFormat;
+use App\Enums\BankStatementImportStatus;
 use App\Enums\StockAdjustmentReason;
+use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\Attachment;
+use App\Models\BankStatementImport;
 use App\Models\Bill;
 use App\Models\Cheque;
 use App\Models\Company;
@@ -27,14 +32,17 @@ use App\Models\Contact;
 use App\Models\Expense;
 use App\Models\Item;
 use App\Models\JournalEntry;
+use App\Models\SalesReceipt;
 use App\Models\StockAdjustment;
 use App\Models\TaxAgency;
 use App\Models\TaxReturn;
+use App\Models\TaxReturnPayment;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Fundraising\DonationPoster;
 use App\Services\Fundraising\GrantPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Reconciliation\BankReconciliationService;
+use App\Support\Access\Grant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -191,6 +199,51 @@ it('names the record an attachment is on by its number, account or date', functi
         ->assertSee('TR-000077');
 
     expect(strip_tags($page->html()))->not->toMatch('/#\d/');
+});
+
+it('names and links every kind of record on the attachment index, and never prints a class name', function () {
+    $contact = Contact::factory()->customer()->create(['display_name' => 'Maple Ltd.']);
+    $return = TaxReturn::create(['tax_agency_id' => TaxAgency::query()->firstOrFail()->id, 'tax_return_no' => 'TR-000077', 'period_start' => '2026-01-01', 'period_end' => '2026-03-31', 'status' => TaxReturnStatus::Draft]);
+    $payment = TaxReturnPayment::create(['tax_return_id' => $return->id, 'payment_no' => 'TRP-000009', 'payment_date' => '2026-04-02', 'direction' => TaxReturnPaymentDirection::Outgoing, 'bank_account_id' => $this->bank->id, 'total_cents' => 100]);
+    $receipt = SalesReceipt::create(['sales_receipt_no' => 'SR-000005', 'receipt_date' => '2026-03-03', 'deposit_to_account_id' => $this->bank->id]);
+    $import = BankStatementImport::create(['account_id' => $this->bank->id, 'original_filename' => 'march.csv', 'source_format' => BankStatementFormat::Csv, 'status' => BankStatementImportStatus::Uploaded, 'statement_end_date' => '2026-03-31']);
+    $rec = app(BankReconciliationService::class)->begin($this->bank, Carbon::parse('2026-04-30'), 0);
+    $cheque = documentNumbersCheque();
+    $slug = $this->company->slug;
+    $bank = $this->bank->code.' — '.$this->bank->name;
+
+    $source = function (Model|string $record): array {
+        $attachment = new Attachment(['attachable_type' => is_string($record) ? $record : $record::class, 'attachable_id' => is_string($record) ? 987654 : $record->getKey()]);
+
+        return Livewire::test('pages::documents.attached-index', ['company' => $this->company])->instance()->source($attachment);
+    };
+
+    expect($source($contact))->toMatchArray(['type' => 'Contact', 'label' => 'Maple Ltd.'])
+        ->and($source($contact)['url'])->toContain('/reports/')
+        ->and($source($payment))->toBe(['type' => 'Tax payment', 'label' => 'TRP-000009', 'url' => route('tax-returns.payments.show', [$slug, $return->id, $payment->id])])
+        ->and($source($receipt))->toBe(['type' => 'Sales receipt', 'label' => 'SR-000005', 'url' => route('sales-receipts.show', [$slug, $receipt->id])])
+        ->and($source($cheque))->toBe(['type' => 'Cheque', 'label' => '1042', 'url' => route('cheques.show', [$slug, $cheque->id])])
+        ->and($source($import))->toBe(['type' => 'Bank statement import', 'label' => $bank.', 2026-03-31', 'url' => null])
+        ->and($source($rec))->toBe(['type' => 'Bank reconciliation', 'label' => $bank.', 2026-04-30', 'url' => route('banking.reconcile', ['company' => $slug, 'account' => $this->bank->id])]);
+
+    app(BankReconciliationService::class)->complete($rec);
+    expect($source($rec)['url'])->toBe(route('banking.reconciliations.show', [$slug, $rec->id]))
+        // A record that is gone, and a type the page doesn't know.
+        ->and($source(Bill::class))->toBe(['type' => 'Bill', 'label' => '—', 'url' => null])
+        ->and($source(Item::class))->toBe(['type' => 'Other', 'label' => '—', 'url' => null]);
+
+    app()->setLocale('fr');
+    expect($source($import)['type'])->toBe('Importation de relevé bancaire');
+});
+
+it('leaves out a link on the attachment index that the viewer could not open', function () {
+    $cheque = documentNumbersCheque();
+    documentNumbersAttach($cheque);
+    $this->actingAs(grantedMember($this->company, [Activity::Documents->value => Grant::full()]));
+
+    Livewire::test('pages::documents.attached-index', ['company' => $this->company])
+        ->assertSee('1042')
+        ->assertDontSeeHtml(route('cheques.show', [$this->company->slug, $cheque->id]));
 });
 
 it('names a transaction in the audit log by its number', function () {
