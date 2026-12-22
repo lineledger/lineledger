@@ -3,6 +3,7 @@
 use App\Enums\AccountSubtype;
 use App\Enums\BillPaymentStatus;
 use App\Enums\BillType;
+use App\Enums\PredefinedRole;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
@@ -174,4 +175,19 @@ it('does not take the payment being edited for credit the employee has', functio
     $payment = ($this->pay)(($this->owe)($this->employee, 5000), 5000);
 
     expect(Livewire::test('pages::bill-payments.form', ['company' => $this->company, 'payment' => $payment])->instance()->creditSummary)->toBeNull();
+});
+
+test('a member who may not view balances sees the employees without what they are owed', function () {
+    ($this->owe)($this->employee, 6050);
+
+    Livewire::test('pages::employees.index', ['company' => $this->company])
+        ->assertSee('Owed to employee')
+        ->assertSee('60.50');
+
+    $this->actingAs(predefinedRoleMember($this->company, PredefinedRole::Bookkeeper));
+
+    Livewire::test('pages::employees.index', ['company' => $this->company])
+        ->assertSee('Dana Employee')
+        ->assertDontSee('Owed to employee')
+        ->assertDontSee('60.50');
 });
