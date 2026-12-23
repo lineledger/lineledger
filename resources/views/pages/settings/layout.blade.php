@@ -3,6 +3,8 @@
 <div class="flex items-start max-md:flex-col">
     <div class="me-10 w-full pb-4 md:w-[220px]">
         <flux:navlist aria-label="{{ __('Settings') }}">
+            {{-- wire:ignore: an update is not a request for this page, so it would drop the highlight. --}}
+            <flux:navlist.item :href="route('about')" :current="request()->routeIs('about')" wire:navigate wire:ignore data-test="nav-about">{{ __('About') }}</flux:navlist.item>
             <flux:navlist.item :href="route('profile.edit')" wire:navigate>{{ __('Profile') }}</flux:navlist.item>
             <flux:navlist.item :href="route('security.edit')" wire:navigate>{{ __('Security') }}</flux:navlist.item>
             <flux:navlist.item :href="route('companies.index')" :current="request()->routeIs('companies.*')" wire:navigate>{{ __('Organizations') }}</flux:navlist.item>

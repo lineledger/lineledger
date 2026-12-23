@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Settings → About shows your version and whether an update is out.** It is the first entry in
+  the Settings menu: the version, its release date and channel, a link to its changelog on
+  GitHub, and the newest Stable and Next releases. Site admins also get the update steps for
+  Forge, Docker and a Droplet, and the PHP and database versions to copy into a bug report.
+  Updating still happens on the server. The newest releases come from GitHub's public API, at
+  most every six hours unless a site admin checks again, and the request carries nothing about
+  the install; `UPDATE_CHECK_ENABLED=false` turns it off. An install on the `next` channel can
+  set `LINELEDGER_CHANNEL=next`, or it counts as Stable while it runs a final release. No
+  migration.
 - **GST/HST and QST return (FPZ-500) for Québec.** An organization in Québec has a new
   report under Reports → Sales Tax: Revenu Québec's combined GST/HST and QST return for a
   period, line by line, from your books. It shows the business number (RT) and the QST
