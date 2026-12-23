@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.6.0] - 2026-12-23
+## [1.6.0] - 2026-12-24
 
 **Highlights.** Payroll for 2027 (Canada only, experimental), single sign-on through your
 own identity provider, webhooks, Subtotal, Discount and Payment items on sales forms, and
