@@ -2,7 +2,7 @@
 
 This guide walks you through your first month of bookkeeping in LineLedger, from a brand-new account to a reconciled bank statement and a clean set of month-end reports.
 
-*Written for LineLedger 1.6.0-rc.1 (December 2026).*
+*Written for LineLedger 1.6.0 (December 2026).*
 
 We follow a small, real-world story: the **Edgemont Photo Club**, an unincorporated association in North Vancouver, British Columbia. Riley Park, the club's volunteer treasurer, sets the club up in LineLedger on January 1, 2026. During January the club:
 
@@ -29,7 +29,7 @@ Everything starts at the registration page. If your club is self-hosting LineLed
 
 On the login page, click **Sign up** next to *Don't have an account?* (or browse to `/register`). On *Create an account*, fill in your name, email address, and a password (twice, to confirm it). Tick the box agreeing to the Terms of Service and Privacy Policy and click **Create account**.
 
-Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.6.0-rc.1 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
+Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.6.0 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
 
 > **Note.** On the hosted LineLedger service, which runs a separate site for each country, a banner along the bottom of the sign-in pages may offer to take you to another country's site. A Canadian club belongs on the Canada site, so accept the offer only if it's pointing you there. A self-hosted server, like the one in these screenshots, never shows the banner.
 
@@ -578,4 +578,4 @@ Four documents touched the books in January. Here is each one's journal entry �
 
 Every entry above is also visible inside LineLedger — each posted document links to its GL entry (you saw *JE-000001* on the invoice page), and every posting is recorded in a tamper-evident audit log. The books don't just balance; they can prove it.
 
-*This guide was produced against LineLedger 1.6.0-rc.1 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*
+*This guide was produced against LineLedger 1.6.0 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*

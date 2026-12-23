@@ -13,9 +13,10 @@ PDF user manuals built from live LineLedger sessions: real organization, real po
 > Seven were retaken the same day, when the interface began to say *organization* wherever it
 > had still said *company*: 06, 08, 10, 14–16 and 34. 28 was retaken too: its heading
 > is now *Bank reconciliation*, where it was *Reconciliation #1*.
-> **At the final 1.6.0**, retake the figures whose footer shows the version (01, 06–11),
-> change the version in the prose (three places) and render again. Recapture per
-> *Regenerating* below whenever you next revise a manual, so the images keep pace with the prose.
+> **For the final 1.6.0** the figures whose footer shows the version were retaken (01, 06–11)
+> and the version in the prose changed. At the next release, do the same and render again.
+> Recapture per *Regenerating* below whenever you next revise a manual, so the images keep pace
+> with the prose.
 
 ## getting-started/
 
@@ -28,7 +29,7 @@ PDF user manuals built from live LineLedger sessions: real organization, real po
    `php artisan config:clear && DB_DATABASE=lineledger_manual php artisan migrate`
    (No `--seed` — zero users keeps `/register` open and the walkthrough authentic.) A throwaway
    SQLite file works too — `DB_CONNECTION=sqlite DB_DATABASE=/abs/path/manual.sqlite` on every
-   command below; the 1.1.0, 1.2.0, 1.5.2 and 1.6.0-rc.1 captures used one. Export the same `DB_*` variables in the
+   command below; the 1.1.0, 1.2.0, 1.5.2 and 1.6.0 captures used one. Export the same `DB_*` variables in the
    shell you run `artisan`/`tinker` from, or those commands hit your dev database instead.
 2. **Serve built assets**: `npm run build && DB_DATABASE=lineledger_manual php artisan serve --port=8080`
    No queue worker needed — every flow in the manual posts synchronously.
@@ -38,7 +39,7 @@ PDF user manuals built from live LineLedger sessions: real organization, real po
    File numbers follow capture order, not figure numbers: `34-reports-hub.png` is Figure 29,
    and `29-…` through `33-…` are Figures 30–34. Figures 6, 9, 11, 12 and 17 are full-page
    captures, scaled to fit 2000 px on the long side (1440 px wide CSS, so 1954×2000, 1544×2000,
-   2000×1579, 1428×2000, 2000×1871 in 1.6.0-rc.1 — a pixel either way is normal). Figures 3, 4
+   2000×1579, 1428×2000, 2000×1871 in 1.6.0 — a pixel either way is normal). Figures 3, 4
    and 14 are scrolled 34–40 px so that the last line their text mentions stays in view; 18 is a clip of
    the member page header (1660×380, cropped from the 2x viewport at about +880+32); every
    other figure is the 1440×900 viewport at 2x, so 2880×1800 with no downscaling.
@@ -54,9 +55,9 @@ PDF user manuals built from live LineLedger sessions: real organization, real po
    **`--style plain` is required.** make-pdf now defaults to `--style swiss`, which adds a
    2.6 in left field for sub-headings, black heading bars and red accents: the figures shrink
    to about 5 in and the manual drops to 47 pages. `plain` is the look the manual has always
-   had (1 in margins, a 6.5 in column, 53 pages in 1.5.2 and 1.6.0-rc.1). If the Aside render fails with
+   had (1 in margins, a 6.5 in column, 53 pages in 1.5.2 and 1.6.0). If the Aside render fails with
    *Browser protocol methods are private*, prefix the command with `GSTACK_SKIP_ASIDE=1` to
-   render through gstack's own Chromium, as the 1.5.2 and 1.6.0-rc.1 PDFs were.
+   render through gstack's own Chromium, as the 1.5.2 and 1.6.0 PDFs were.
 
    If gstack lives somewhere else, point `$MAKE_PDF_BIN` at the binary or run the `/make-pdf`
    skill, which resolves it for you. Add `--strict` to fail the build on a missing or misnamed

@@ -2001,7 +2001,7 @@ organizations' entries, and three dependencies have security updates. No migrati
 ### Fixed
 
 - **Payroll no longer posts to unrelated accounts that have its numbers.** Payroll looked
-  for its accounts by number, and seven of the setup wizard's nine industry charts use
+  for its accounts by number, and seven of the setup wizard's ten industry charts use
   some of those numbers for something else: a contractor's wages went to 6200 Tools &
   Small Equipment and CPP to 2400 Customer Deposits & Retainage Held, with no error.
   Payroll now uses an account only if it is payroll's own, and gets one under the next
