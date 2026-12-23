@@ -7,8 +7,8 @@ How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
 
 | Branch | Holds | Tags cut from it | Channel |
 | --- | --- | --- | --- |
-| `main` | the stable line (1.5.x today) | `vX.Y.Z` | stable and next |
-| `next` | the next minor release (1.6.0 today) | `vX.Y.0-rc.N` | next only |
+| `main` | the stable line (1.6.x today) | `vX.Y.Z` | stable and next |
+| `next` | the next minor release (1.7.0 today) | `vX.Y.0-rc.N` | next only |
 
 - **Fixes for the stable line** go to `main` as usual. After each stable
   release, merge `main` into `next` so the next release carries the fix too.

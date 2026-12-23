@@ -7,211 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [1.6.0] - 2026-12-22
 
-- **GST/HST and QST return (FPZ-500) for Québec.** An organization in Québec has a new
-  report under Reports → Sales Tax: Revenu Québec's combined GST/HST and QST return for a
-  period, line by line, from your books. It shows the business number (RT) and the QST
-  number (TQ), every line of the detailed calculation (101, 103 to 113 and 203 to 213) and
-  the boxes of the return, down to the refund claimed or the balance to remit. Line 101 is
-  the sales in your income accounts; the GST/HST and the QST come from the two agencies'
-  payable accounts. A tax return saved for the same period brings what it leaves off and
-  its adjustments. Instalments and rebates, which LineLedger doesn't record, can be typed
-  in to finish the calculation; they are not saved. It exports to CSV. Revenu Québec now
-  mails the paper FPZ-500 only to charities; everyone else files online, where the return
-  uses the same line numbers. The report uses the regular method, not the net tax
-  calculation method for charities or the Quick Method. Organizations outside Québec don't
-  see it. No migration.
+**Highlights.** Payroll for 2027 (Canada only, experimental), single sign-on through your
+own identity provider, webhooks, Subtotal, Discount and Payment items on sales forms, and
+Revenu Québec's combined GST/HST and QST return (FPZ-500). The REST API gains what a
+WooCommerce plug-in needs to send a store's sales to LineLedger; that integration is a
+**beta**. Many corrections to reports, sales tax, T4 and RL-1 slips, payroll accounts,
+reimbursements, stock costing, foreign currency, bank statement reading and imports apply
+from the upgrade on, and an upgrade that is interrupted can now be run again. 29 migrations
+and two new `app:upgrade` steps, `accounts:mark-system-roles` and
+`contacts:recompute-balances`. See `UPGRADING.md`.
 
-### Changed
-
-- **Settings → Currencies lists exchange rates in one scrolling box.** It has one row per
-  date, newest first, and a column for each of your foreign currencies. About a week shows
-  at a glance, and you scroll down for older days. The list starts with about three months
-  of rates, not the latest 25; Show older rates at its foot adds more. Fetched rates for
-  currencies you haven't enabled are no longer listed. A manual rate from before those dates
-  still shows, under Older manual rates, and can still be removed. No migration.
-- **The documentation and the getting-started manual are brought up to 1.6.0.** Every page
-  under Documentation, the API guide (`docs/api-v1.md`) and the PDF manual were checked
-  against the app. New sections cover Settings → Webhooks, approving an app's connect
-  request, single sign-on, invitations, deadlines that no longer fit the returns you file,
-  recognizing a deferred donation, and Subtotal, Discount and Payment lines on sales forms.
-  The AI assistants page says which addresses may sign in (`MCP_REDIRECT_DOMAINS`) and how
-  Claude Code connects with an API key. Screenshots that no longer matched the app were
-  retaken, and the manual's January was run again on 1.6.0-rc.1. No migration.
-
-### Fixed
-
-- **Payroll accounts can have any number and name.** 1.5.9 stopped payroll from posting to
-  unrelated accounts that have its numbers, and finds a payroll account that was
-  renumbered or renamed, but not one that was both. Payroll now finds its accounts by what
-  they are for. `app:upgrade` marks them, adds missing ones, and names any unrelated
-  account that pay runs were already posted to, as 1.5.9 does. No migration.
-- **Reimbursements work when Employees is turned on after setup.** The setup wizard leaves
-  out the Employee Reimbursements Payable account while Employees is off, and nothing
-  added it later, so no reimbursement could be posted. It is now added when you turn
-  Employees on, and by `app:upgrade` where it is missing. No migration.
-- **`app:upgrade` no longer stops when a deleted organization still has a draft that a
-  release before 1.5 only hid.** Since 1.5.0, the step that finishes those deletes looked the
-  organization up the way the app does, which doesn't find a deleted one. The upgrade ended
-  with "No query results for model [App\Models\Company]" before it corrected the customer
-  and vendor balances, every time it ran; on Docker, where it runs at start-up, the app
-  container didn't start. The step now skips a deleted organization and says so. If the
-  organization is restored, the next `app:upgrade` finishes its deletes. No migration.
-- **Browsers and password managers are asked not to fill Account no. on customers and
-  vendors.** The box was named and labelled like a bank account number, so one of them could
-  offer or enter the number typed for the last customer, and saving would have kept it on the
-  wrong one. No migration. (#495)
-- **Documentation shows "&" and apostrophes as they are.** Picture captions printed `&amp;`,
-  and note headings, mostly in French, printed `&#039;`. No migration.
-- **Finalizing opening balances no longer reopens a closed period.** Finalize & lock set
-  the closing date to the opening date even when the books were already closed through a
-  later one, and so did finishing a QuickBooks import. A later closing date now stays, and
-  the message and the audit log state the date that applies. Un-finalize releases only the
-  lock finalizing set, and puts back the earlier one it replaced. If you finalized opening
-  balances or an import after closing a later period, check your closing date under
-  Organization settings. No migration.
-- **A paused recurring invoice, bill or journal entry shows Paused in its list.** It
-  showed Ended, although it could still be resumed. No migration.
-- **A draft of a fixed asset's monthly depreciation can be deleted.** Delete was offered
-  and then refused. The month opens again, so the nightly run drafts it afresh for any
-  asset that still depreciates automatically; the dialog says so. Posted depreciation is
-  voided instead, and the message now says that. No migration.
-- **A journal entry names the entry it reverses, or was reversed by, by its number.** The
-  badges showed an internal record number that matched nothing else on screen. No
-  migration.
-- **A gift in kind worth exactly $1,000 no longer needs an appraisal.** The form asked for
-  one over $1,000, as the CRA recommends, but issuing the receipt refused at exactly
-  $1,000 too. No migration.
-- **The Employees list shows what each employee is owed.** Owed to employee stayed at 0.00
-  after a reimbursement was posted, because reimbursements are owed on their own payable
-  account and the column only read Accounts Payable. It now shows unpaid reimbursements,
-  plus any ordinary bills if the person is also a vendor. The column appears only for
-  members with View balance on employees. No migration.
-- **Pay bills no longer shows a credit an employee doesn't have.** With an employee
-  chosen, the form compared their open reimbursements with Accounts Payable and offered
-  the whole amount as available credit. It now compares them with the reimbursements
-  account, so credit appears only when there is some, such as an overpayment. No
-  migration.
-- **A pay run with Quebec employees now shows what was withheld from them.** The pay run
-  page had no column for QPP, QPIP or Quebec income tax, so CPP and provincial tax read
-  $0.00 and the row didn't add up to net pay, and Adjust had no fields for them. A run
-  that pays someone in Quebec now has those columns and a Total row, and Adjust offers
-  QPP, QPP2, QPIP and Quebec tax. The amounts posted, remitted and put on slips were
-  already right. No migration.
-- **Payroll cheques for Quebec employees list every deduction.** The stub printed with the
-  cheque left out QPP, QPIP and Quebec income tax, so it didn't add up to the net pay on
-  the cheque. No migration.
-- **Pay statements opened from a pay run print in the organization's document language.**
-  They came out in the language of whoever opened them, unlike every other document.
-  Regular pay, vacation pay and other standard earnings are now translated on the
-  statement and the cheque stub too, whoever calculated the run. No migration.
-- **The employee payroll form says where time-off policies really are:** Settings →
-  Payroll → Time-off policies, not Payroll. No migration.
-- **AI assistants connected with an API key work again on servers without Passport keys.**
-  Every tool answered "Invalid key supplied" on an installation that never ran
-  `passport:keys`, which only OAuth connections need. A request signed in with an API key
-  now goes by that key alone and what its creator may do, and an OAuth connection by its
-  own user alone. No migration.
-- **The screen that authorizes an AI assistant is in French for people who use LineLedger
-  in French.** It was in English whatever the person's language. No migration.
-- **`EXCHANGE_RATE_DRIVER=null` really turns off automatic exchange rates.** The setting
-  was ignored and rates were still fetched. `null`, `none` and an empty value now all mean
-  off, and while it is off `rates:health` and `/health/fx` no longer expect fresh rates.
-  An installation with the variable left empty was fetching rates before: remove the line,
-  or set `frankfurter`, to keep that. No migration.
-- **The buttons for an API key stay in view when the key belongs to a connected app.** On
-  Settings → Security, the app's address pushed Edit, Rotate and Revoke out of the box,
-  even on a wide screen. The badges now wrap, and on a phone the buttons sit below the
-  key. The text shown when there are no API keys was also reworded. No migration.
-- **An organization whose name ends in a period no longer gets two.** Settings → Security
-  and the Connect an app screen said "Demo Company Inc..". No migration.
-- **The statement import's "flip the sign" checkbox looked ticked when signs were not
-  being flipped.** When the app had already worked out a file's columns and asked you to
-  check them, the checkbox could show ticked while the amounts were read as they are. It
-  now shows the setting the import will use. No migration.
-- **Undo last reconciliation could be refused after reconciling an older statement.** With
-  an older statement reconciled after a newer one, the Reconcile page picked the newest
-  statement, which can't be undone first, and showed that statement's ending balance as
-  the next beginning balance. The page now uses the reconciliation completed last, as the
-  undo itself and the next reconciliation always did. The suggested statement date and
-  "Last reconciled on" follow it too. No migration.
-- **A receipt that could not be read automatically gave no reason.** When the reading
-  service could not be reached or returned an error, the review page opened with empty
-  fields and no notice. It now says the document could not be read and to enter the
-  details by hand. No migration.
-- **Negative amounts on charts had the minus after the dollar sign.** Report and dashboard
-  charts showed "$-2K"; they now show "-$2K", in the tooltips as well and in any currency.
-  No migration.
-- **On purchase orders, vendor credits, sales receipts and invoice templates, the totals
-  under the lines were one column to the left of the Amount column.** Subtotal, Tax and
-  Total now sit under Amount, whichever optional columns such as Class and Location are
-  on. No migration.
-- **A Subtotal line on an invoice, estimate or credit memo page showed tax of 0.00 beside
-  a total that included tax.** It now shows the tax of the lines it adds up, so the row
-  adds up. Only the page changed: saved amounts, printed documents and the ledger are the
-  same. No migration.
-- **The setup wizard's last step and Settings → Combined reports said "company" where the
-  rest of the app says "organization".** Both now say organization, in English and French.
-  No migration.
-- **The demo organization's Branded Mug tracked stock but was listed as a Service item.**
-  The demo data now creates it as an Inventory item; its stock and every balance are the
-  same as before. No migration.
-- **The Customers and Vendors lists showed every open balance to members without View
-  balance.** The Open balance column, and sorting by it, now show only to someone whose
-  role has View balance on that activity. The same now goes for customer statements (the
-  page, its PDFs and emailing one), the balances in the bank register, the unit costs and
-  stock value in Stock on hand and an item's history, and the unit costs in the
-  assistant's inventory answer. An invoice that puts a customer over their credit limit
-  still says so, without the amounts. The Owner and roles with Full access see what they
-  saw before; of the predefined roles, only Purchasing (vendor balances, stock costs and
-  value) and Inventory (vendor balances) see less. No migration.
-- **Reimbursements can be posted and paid again after the Employee Reimbursements Payable
-  account is renamed.** The app looked for that account by its name, so a new name stopped
-  every reimbursement with "Missing system control account" and dropped it from Owed to
-  employee. It is now marked as what it is, whatever its name and code. The migration adds
-  a column to accounts and marks the ones that still have their name; a new `app:upgrade`
-  step, `accounts:mark-system-roles`, finds the ones that were renamed by the
-  reimbursements posted to them, keeps their names, and says so where it can't be certain.
-  Restored older backups get the same step.
-- **Editing a saved payment no longer shows that payment as credit the customer or vendor
-  has.** Receive payment and Pay bills showed "available credit" for what the payment
-  itself had paid, and a net owing that was too low. They now leave the payment, and any
-  refund of it, out of the balance, so only other credit shows. No migration.
-- **The credit limit warning on an invoice is right after you change its customer.**
-  Moving a posted invoice to another customer took its old total off the new customer's
-  balance, so going over their limit could pass without a warning. No migration.
-- **Pages and messages showed an internal record id where you expect a document number.**
-  The entry links on a donation, a grant and a donation receipt, the source of a fixed
-  asset, an item's stock history, the attachment index and the audit log now show the
-  entry or document number, such as "Bill BILL-000012". A bank reconciliation, which has
-  no number, goes by its account and statement date, on its page, in messages and in the
-  memos of new service-charge and interest entries; memos already posted keep their text.
-  The attachment index also links cheques, expenses, reconciliations and contacts to their
-  page, and shows a link only when your role can open it. No migration.
-- **A sentence that ended in a name ending in a period was written with two, as in
-  "contact Demo Company Inc..".** This showed in emails, the customer portal, deadlines,
-  site administration and many other messages, in English and in French. Every translated
-  sentence now ends with one period. No migration.
-- **The interface now says "organization" everywhere it means your organization.** The
-  setup wizard, settings, invitations, backup and restore, reports, site admin and error
-  messages still said "company" in many places, in English and in French ("entreprise").
-  The settings menu groups the current organization's pages under "This organization", the
-  reports hub has "Organization & Financial" and "Combined / Multi-organization", and the
-  wizard's last step shows "Organization name" and "Organization type". Addresses,
-  commands, API fields and API key scopes are unchanged. No migration.
-
-## [1.6.0-rc.1] - 2026-12-20
-
-**Highlights.** The first release candidate for 1.6.0, on the next channel only. It
-brings payroll for 2027 (Canada only, experimental), single sign-on through your own
-identity provider, webhooks, and Subtotal, Discount and Payment items on sales forms.
-The REST API gains what a WooCommerce plug-in needs to send a store's sales to
-LineLedger; that integration is a **beta**. Many corrections to reports, sales tax, T4
-and RL-1 slips, stock costing, foreign currency, bank statement reading and imports apply
-from the upgrade on, and an upgrade that is interrupted can now be run again. 28
-migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
-`UPGRADING.md`.
+This release includes everything in 1.6.0-rc.1, its release candidate of 2026-12-20.
 
 ### Added
 
@@ -691,6 +499,20 @@ migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
   or charity registration changes, the Deadlines page names the ones you added that no longer
   apply, such as a T1044, and the return that does. Nothing on your list is changed.
 
+- **GST/HST and QST return (FPZ-500) for Québec.** An organization in Québec has a new
+  report under Reports → Sales Tax: Revenu Québec's combined GST/HST and QST return for a
+  period, line by line, from your books. It shows the business number (RT) and the QST
+  number (TQ), every line of the detailed calculation (101, 103 to 113 and 203 to 213) and
+  the boxes of the return, down to the refund claimed or the balance to remit. Line 101 is
+  the sales in your income accounts; the GST/HST and the QST come from the two agencies'
+  payable accounts. A tax return saved for the same period brings what it leaves off and
+  its adjustments. Instalments and rebates, which LineLedger doesn't record, can be typed
+  in to finish the calculation; they are not saved. It exports to CSV. Revenu Québec now
+  mails the paper FPZ-500 only to charities; everyone else files online, where the return
+  uses the same line numbers. The report uses the regular method, not the net tax
+  calculation method for charities or the Quick Method. Organizations outside Québec don't
+  see it. No migration.
+
 ### Changed
 
 - **A payment or sales receipt on a deposit can't be voided or re-amounted until it is
@@ -943,6 +765,22 @@ migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
   `symfony/yaml` 8.2.2, `openspout/openspout` 5.16.0, `setasign/fpdi` 2.6.12,
   `resend/resend-php` 1.21.0 and Vite 8.4.4. The unused
   `@rollup/rollup-linux-x64-gnu` package is gone: Vite builds with Rolldown.
+
+- **Settings → Currencies lists exchange rates in one scrolling box.** It has one row per
+  date, newest first, and a column for each of your foreign currencies. About a week shows
+  at a glance, and you scroll down for older days. The list starts with about three months
+  of rates, not the latest 25; Show older rates at its foot adds more. Fetched rates for
+  currencies you haven't enabled are no longer listed. A manual rate from before those dates
+  still shows, under Older manual rates, and can still be removed. No migration.
+
+- **The documentation and the getting-started manual are brought up to 1.6.0.** Every page
+  under Documentation, the API guide (`docs/api-v1.md`) and the PDF manual were checked
+  against the app. New sections cover Settings → Webhooks, approving an app's connect
+  request, single sign-on, invitations, deadlines that no longer fit the returns you file,
+  recognizing a deferred donation, and Subtotal, Discount and Payment lines on sales forms.
+  The AI assistants page says which addresses may sign in (`MCP_REDIRECT_DOMAINS`) and how
+  Claude Code connects with an API key. Screenshots that no longer matched the app were
+  retaken, and the manual's January was run again on 1.6.0. No migration.
 
 ### Fixed
 
@@ -1911,14 +1749,201 @@ migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
   they quote a name, a date or an amount. The same goes for paused recurring schedules, webhook
   endpoints and report emails, and for bank statement, ledger and backup imports that failed.
 
-### Security
+- **Payroll accounts can have any number and name.** 1.5.9 stopped payroll from posting to
+  unrelated accounts that have its numbers, and finds a payroll account that was
+  renumbered or renamed, but not one that was both. Payroll now finds its accounts by what
+  they are for. `app:upgrade` marks them, adds missing ones, and names any unrelated
+  account that pay runs were already posted to, as 1.5.9 does. No migration.
 
-- **The all-accounts General Ledger adds up your organization's entries only.** On an
-  installation with more than one organization, the **Grand total** under the report and the
-  line count at the top of its Excel file also counted the entries of the others. They now
-  cover the entries the report lists. No names or entries of another organization were shown,
-  the rows and every other report were right, and nothing in the books changes. If you kept a
-  copy of that total, run the report again.
+- **Reimbursements work when Employees is turned on after setup.** The setup wizard leaves
+  out the Employee Reimbursements Payable account while Employees is off, and nothing
+  added it later, so no reimbursement could be posted. It is now added when you turn
+  Employees on, and by `app:upgrade` where it is missing. No migration.
+
+- **`app:upgrade` no longer stops when a deleted organization still has a draft that a
+  release before 1.5 only hid.** Since 1.5.0, the step that finishes those deletes looked the
+  organization up the way the app does, which doesn't find a deleted one. The upgrade ended
+  with "No query results for model [App\Models\Company]" before it corrected the customer
+  and vendor balances, every time it ran; on Docker, where it runs at start-up, the app
+  container didn't start. The step now skips a deleted organization and says so. If the
+  organization is restored, the next `app:upgrade` finishes its deletes. No migration.
+
+- **Browsers and password managers are asked not to fill Account no. on customers and
+  vendors.** The box was named and labelled like a bank account number, so one of them could
+  offer or enter the number typed for the last customer, and saving would have kept it on the
+  wrong one. No migration. (#495)
+
+- **Documentation shows "&" and apostrophes as they are.** Picture captions printed `&amp;`,
+  and note headings, mostly in French, printed `&#039;`. No migration.
+
+- **Finalizing opening balances no longer reopens a closed period.** Finalize & lock set
+  the closing date to the opening date even when the books were already closed through a
+  later one, and so did finishing a QuickBooks import. A later closing date now stays, and
+  the message and the audit log state the date that applies. Un-finalize releases only the
+  lock finalizing set, and puts back the earlier one it replaced. If you finalized opening
+  balances or an import after closing a later period, check your closing date under
+  Organization settings. No migration.
+
+- **A paused recurring invoice, bill or journal entry shows Paused in its list.** It
+  showed Ended, although it could still be resumed. No migration.
+
+- **A draft of a fixed asset's monthly depreciation can be deleted.** Delete was offered
+  and then refused. The month opens again, so the nightly run drafts it afresh for any
+  asset that still depreciates automatically; the dialog says so. Posted depreciation is
+  voided instead, and the message now says that. No migration.
+
+- **A journal entry names the entry it reverses, or was reversed by, by its number.** The
+  badges showed an internal record number that matched nothing else on screen. No
+  migration.
+
+- **A gift in kind worth exactly $1,000 no longer needs an appraisal.** The form asked for
+  one over $1,000, as the CRA recommends, but issuing the receipt refused at exactly
+  $1,000 too. No migration.
+
+- **The Employees list shows what each employee is owed.** Owed to employee stayed at 0.00
+  after a reimbursement was posted, because reimbursements are owed on their own payable
+  account and the column only read Accounts Payable. It now shows unpaid reimbursements,
+  plus any ordinary bills if the person is also a vendor. The column appears only for
+  members with View balance on employees. No migration.
+
+- **Pay bills no longer shows a credit an employee doesn't have.** With an employee
+  chosen, the form compared their open reimbursements with Accounts Payable and offered
+  the whole amount as available credit. It now compares them with the reimbursements
+  account, so credit appears only when there is some, such as an overpayment. No
+  migration.
+
+- **A pay run with Quebec employees now shows what was withheld from them.** The pay run
+  page had no column for QPP, QPIP or Quebec income tax, so CPP and provincial tax read
+  $0.00 and the row didn't add up to net pay, and Adjust had no fields for them. A run
+  that pays someone in Quebec now has those columns and a Total row, and Adjust offers
+  QPP, QPP2, QPIP and Quebec tax. The amounts posted, remitted and put on slips were
+  already right. No migration.
+
+- **Payroll cheques for Quebec employees list every deduction.** The stub printed with the
+  cheque left out QPP, QPIP and Quebec income tax, so it didn't add up to the net pay on
+  the cheque. No migration.
+
+- **Pay statements opened from a pay run print in the organization's document language.**
+  They came out in the language of whoever opened them, unlike every other document.
+  Regular pay, vacation pay and other standard earnings are now translated on the
+  statement and the cheque stub too, whoever calculated the run. No migration.
+
+- **The employee payroll form says where time-off policies really are:** Settings →
+  Payroll → Time-off policies, not Payroll. No migration.
+
+- **AI assistants connected with an API key work again on servers without Passport keys.**
+  Every tool answered "Invalid key supplied" on an installation that never ran
+  `passport:keys`, which only OAuth connections need. A request signed in with an API key
+  now goes by that key alone and what its creator may do, and an OAuth connection by its
+  own user alone. No migration.
+
+- **The screen that authorizes an AI assistant is in French for people who use LineLedger
+  in French.** It was in English whatever the person's language. No migration.
+
+- **`EXCHANGE_RATE_DRIVER=null` really turns off automatic exchange rates.** The setting
+  was ignored and rates were still fetched. `null`, `none` and an empty value now all mean
+  off, and while it is off `rates:health` and `/health/fx` no longer expect fresh rates.
+  An installation with the variable left empty was fetching rates before: remove the line,
+  or set `frankfurter`, to keep that. No migration.
+
+- **The buttons for an API key stay in view when the key belongs to a connected app.** On
+  Settings → Security, the app's address pushed Edit, Rotate and Revoke out of the box,
+  even on a wide screen. The badges now wrap, and on a phone the buttons sit below the
+  key. The text shown when there are no API keys was also reworded. No migration.
+
+- **An organization whose name ends in a period no longer gets two.** Settings → Security
+  and the Connect an app screen said "Demo Company Inc..". No migration.
+
+- **The statement import's "flip the sign" checkbox looked ticked when signs were not
+  being flipped.** When the app had already worked out a file's columns and asked you to
+  check them, the checkbox could show ticked while the amounts were read as they are. It
+  now shows the setting the import will use. No migration.
+
+- **Undo last reconciliation could be refused after reconciling an older statement.** With
+  an older statement reconciled after a newer one, the Reconcile page picked the newest
+  statement, which can't be undone first, and showed that statement's ending balance as
+  the next beginning balance. The page now uses the reconciliation completed last, as the
+  undo itself and the next reconciliation always did. The suggested statement date and
+  "Last reconciled on" follow it too. No migration.
+
+- **A receipt that could not be read automatically gave no reason.** When the reading
+  service could not be reached or returned an error, the review page opened with empty
+  fields and no notice. It now says the document could not be read and to enter the
+  details by hand. No migration.
+
+- **Negative amounts on charts had the minus after the dollar sign.** Report and dashboard
+  charts showed "$-2K"; they now show "-$2K", in the tooltips as well and in any currency.
+  No migration.
+
+- **On purchase orders, vendor credits, sales receipts and invoice templates, the totals
+  under the lines were one column to the left of the Amount column.** Subtotal, Tax and
+  Total now sit under Amount, whichever optional columns such as Class and Location are
+  on. No migration.
+
+- **A Subtotal line on an invoice, estimate or credit memo page showed tax of 0.00 beside
+  a total that included tax.** It now shows the tax of the lines it adds up, so the row
+  adds up. Only the page changed: saved amounts, printed documents and the ledger are the
+  same. No migration.
+
+- **The setup wizard's last step and Settings → Combined reports said "company" where the
+  rest of the app says "organization".** Both now say organization, in English and French.
+  No migration.
+
+- **The demo organization's Branded Mug tracked stock but was listed as a Service item.**
+  The demo data now creates it as an Inventory item; its stock and every balance are the
+  same as before. No migration.
+
+- **The Customers and Vendors lists showed every open balance to members without View
+  balance.** The Open balance column, and sorting by it, now show only to someone whose
+  role has View balance on that activity. The same now goes for customer statements (the
+  page, its PDFs and emailing one), the balances in the bank register, the unit costs and
+  stock value in Stock on hand and an item's history, and the unit costs in the
+  assistant's inventory answer. An invoice that puts a customer over their credit limit
+  still says so, without the amounts. The Owner and roles with Full access see what they
+  saw before; of the predefined roles, only Purchasing (vendor balances, stock costs and
+  value) and Inventory (vendor balances) see less. No migration.
+
+- **Reimbursements can be posted and paid again after the Employee Reimbursements Payable
+  account is renamed.** The app looked for that account by its name, so a new name stopped
+  every reimbursement with "Missing system control account" and dropped it from Owed to
+  employee. It is now marked as what it is, whatever its name and code. The migration adds
+  a column to accounts and marks the ones that still have their name; a new `app:upgrade`
+  step, `accounts:mark-system-roles`, finds the ones that were renamed by the
+  reimbursements posted to them, keeps their names, and says so where it can't be certain.
+  Restored older backups get the same step.
+
+- **Editing a saved payment no longer shows that payment as credit the customer or vendor
+  has.** Receive payment and Pay bills showed "available credit" for what the payment
+  itself had paid, and a net owing that was too low. They now leave the payment, and any
+  refund of it, out of the balance, so only other credit shows. No migration.
+
+- **The credit limit warning on an invoice is right after you change its customer.**
+  Moving a posted invoice to another customer took its old total off the new customer's
+  balance, so going over their limit could pass without a warning. No migration.
+
+- **Pages and messages showed an internal record id where you expect a document number.**
+  The entry links on a donation, a grant and a donation receipt, the source of a fixed
+  asset, an item's stock history, the attachment index and the audit log now show the
+  entry or document number, such as "Bill BILL-000012". A bank reconciliation, which has
+  no number, goes by its account and statement date, on its page, in messages and in the
+  memos of new service-charge and interest entries; memos already posted keep their text.
+  The attachment index also links cheques, expenses, reconciliations and contacts to their
+  page, and shows a link only when your role can open it. No migration.
+
+- **A sentence that ended in a name ending in a period was written with two, as in
+  "contact Demo Company Inc..".** This showed in emails, the customer portal, deadlines,
+  site administration and many other messages, in English and in French. Every translated
+  sentence now ends with one period. No migration.
+
+- **The interface now says "organization" everywhere it means your organization.** The
+  setup wizard, settings, invitations, backup and restore, reports, site admin and error
+  messages still said "company" in many places, in English and in French ("entreprise").
+  The settings menu groups the current organization's pages under "This organization", the
+  reports hub has "Organization & Financial" and "Combined / Multi-organization", and the
+  wizard's last step shows "Organization name" and "Organization type". Addresses,
+  commands, API fields and API key scopes are unchanged. No migration.
+
+### Security
 
 - **Only a key's creator or an owner can add scopes to it.** A key acts with the
   permissions of the person who created it, so letting one do more, by adding scopes or
@@ -5153,8 +5178,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0-rc.1...HEAD
-[1.6.0-rc.1]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.6.0-rc.1
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/lineledger/lineledger/compare/v1.5.9...v1.6.0
 [1.5.9]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7

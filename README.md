@@ -38,24 +38,18 @@ server.
 
 ## Status
 
-This is the `next` branch, at **1.6.0-rc.1**, released December 20, 2026: the first
-release candidate for 1.6.0. It brings payroll for 2027 (Canada only, experimental), single
-sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the REST API
-parts a WooCommerce plug-in needs, which are a beta. It also corrects reports, sales tax,
-payroll slips, stock costing, foreign currency, bank statement reading and imports. It
-carries everything in 1.5.8. Release candidates reach only installs on the
-[next channel](#release-channels). The newest stable release is **1.5.9**, released
-December 22. **Upgrade soon if you run payroll:** with most of the setup wizard's industry
-charts, pay runs posted wages, CPP and other deductions to unrelated accounts that had
-payroll's numbers. `next` has the same fix, which the next release candidate will carry.
+LineLedger is at **1.6.0**, released December 22, 2026. It brings payroll for 2027 (Canada
+only, experimental), single sign-on, webhooks, Subtotal, Discount and Payment items on sales
+forms, the combined GST/HST and QST return for Québec, and the REST API parts a WooCommerce
+plug-in needs, which are a beta. It also corrects reports, sales tax, payroll slips and
+accounts, stock costing, foreign currency, bank statement reading and imports.
 
 [`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
 [`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,
 `php artisan app:upgrade` path for both Docker and Forge, and the same material is in
 the in-app docs under **Self-hosting & upgrades** (`/docs/self-hosting`, once signed in).
 
-**Payroll for 2027 is in 1.6.0-rc.1, on the next channel, and will be in 1.6.0. It is for
-Canada only, and it is experimental.** It covers every province and territory, Quebec
+**Payroll for 2027 is in 1.6.0. It is for Canada only, and it is experimental.** It covers every province and territory, Quebec
 included. There is no payroll for the United States, the United Kingdom or any other
 country. Check each pay run against the CRA's Payroll Deductions Online Calculator (PDOC),
 or Revenu Québec's WebRAS for Quebec, before you pay employees or send a remittance.
@@ -74,14 +68,7 @@ LineLedger is under active development. Our usual rhythm, though not a guarantee
 - **`next`** holds what is planned for the next minor release. To try it early, see
   [Release channels](#release-channels).
 
-**Planned for 1.6.0.** These are in 1.6.0-rc.1, on the next channel, and may still change:
-
-- Payroll for 2027 (Canada only, experimental)
-- WooCommerce integration (beta): what a plug-in needs to send a store's sales to LineLedger over the REST API
-- Single sign-on (OpenID Connect) for self-hosted installs
-- Subtotal, Discount and Payment items on sales forms
-- REST API: reports, safe retries, conditional writes and incremental sync
-- Webhooks: signed events when a record changes, sent to addresses an organization registers
+What is planned for the next minor release will be listed here once work on it starts.
 
 ## Announcements
 
@@ -130,7 +117,7 @@ Pick the route that fits; each links to its full guide further down.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/digitalocean/droplet/install.sh | bash
    ```
 
 2. A few minutes after it boots, open `http://<droplet-ip>` and register. The first
@@ -967,7 +954,7 @@ No clone needed — fetch the compose bundle for the release, configure, and sta
 
 ```bash
 mkdir lineledger && cd lineledger
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker
 curl -fsSLO "$base/docker-compose.yml"
 curl -fsSL  "$base/.env.example" -o .env
 curl -fsSLO "$base/backup.sh"
@@ -984,7 +971,7 @@ docker compose run --rm --no-deps app php artisan key:generate --show
 docker compose up -d
 ```
 
-Fetch from the tag you are deploying (`v1.6.0-rc.1` above), not `main` — the compose
+Fetch from the tag you are deploying (`v1.6.0` above), not `main` — the compose
 file, entrypoint and scripts on `main` may already describe the next release.
 
 **Set up mail before anyone else registers.** Invitations, password resets and alerts
@@ -1099,7 +1086,7 @@ Release notes and anything a specific version needs are in
 
 ```bash
 ./backup.sh                                # 1. DB dump + storage volume + .env into ./backups
-# 2. in .env, pin the release:  LINELEDGER_VERSION=1.6.0-rc.1
+# 2. in .env, pin the release:  LINELEDGER_VERSION=1.6.0
 docker compose pull && docker compose up -d   # 3. new image; app:upgrade runs on boot
 docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and prove the books
 ```
@@ -1114,7 +1101,7 @@ yourself once the backup is confirmed. Step 4 is idempotent: with nothing left t
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.5.9` (exact release), `1.5` (moves with patch releases on the 1.5
+Image tags: `1.6.0` (exact release), `1.6` (moves with patch releases on the 1.6
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -1125,20 +1112,20 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.5.9`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.6.0`), and
 is what every install follows unless you choose otherwise. **Next** gets release
-candidates as well (`1.6.0-rc.1`, then `-rc.2` …): the next minor release, tested
+candidates as well (`1.7.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
-both channels, so a next install moves onto `1.6.0` when it ships.
+both channels, so a next install moves onto `1.7.0` when it ships.
 
 | | Stable (default) | Next |
 | --- | --- | --- |
-| Docker (`LINELEDGER_VERSION`) | an exact release, `1.5`, or `latest` | `next`, or an exact candidate such as `1.6.0-rc.1` |
+| Docker (`LINELEDGER_VERSION`) | an exact release, `1.6`, or `latest` | `next`, or an exact candidate such as `1.7.0-rc.1` |
 | DigitalOcean Droplet | `lineledger channel stable` | `lineledger channel next`, then `lineledger upgrade` |
 | DigitalOcean App Platform | `./deploy.sh` (image tag `latest`) | `./deploy.sh --tag next`, or the image tag in the app's settings |
 | Forge / bare metal | check out a `vX.Y.Z` tag, or deploy `main` | check out a `vX.Y.Z-rc.N` tag, or deploy the `next` branch |
 
-Release candidates never reach stable: `latest` and `1.6` don't move for them,
+Release candidates never reach stable: `latest` and `1.7` don't move for them,
 and GitHub marks them pre-releases, so `lineledger upgrade` and the Droplet
 installer skip them on stable. Run next only on an install you can restore. Back
 up before each candidate, and read its section in [`UPGRADING.md`](UPGRADING.md):
@@ -1452,7 +1439,7 @@ There is nothing to configure before the first visit.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/digitalocean/droplet/install.sh | bash
    ```
 
    Pick a size with at least 2 GB of memory, and turn on **Backups** while
@@ -1509,7 +1496,7 @@ The only questions are your mail settings. You need [`doctl`](https://docs.digit
 brew install doctl jq        # or your platform's package manager
 doctl auth init              # paste a DigitalOcean API token with write access
 
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/digitalocean
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/digitalocean
 curl -fsSLO "$base/deploy.sh"
 curl -fsSLO "$base/app.yaml"
 chmod +x deploy.sh
@@ -1796,7 +1783,7 @@ things around it — take a backup before you click, and read
 [`UPGRADING.md`](UPGRADING.md) for anything the release needs beyond what
 `app:upgrade` does on its own. To upgrade by tag rather than by whatever is on
 `main`, swap the `git pull` line for
-`git fetch --tags origin && git checkout v1.6.0-rc.1` (or point the Forge site at a
+`git fetch --tags origin && git checkout v1.6.0` (or point the Forge site at a
 release branch), so a deploy always lands on a version you chose. After the deploy,
 `php artisan app:upgrade --verify` proves the ledger still reconciles, and
 `proof:generate` refreshes `/verification` if you publish it.
