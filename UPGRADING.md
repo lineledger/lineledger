@@ -62,7 +62,7 @@ newest first.
 
 ## 1.5.9 → 1.6.0
 
-Released 2026-12-22. Payroll for 2027 (Canada only, experimental), single sign-on, webhooks,
+Released 2026-12-23. Payroll for 2027 (Canada only, experimental), single sign-on, webhooks,
 Subtotal, Discount and Payment items on sales forms, the combined GST/HST and QST return for
 Québec, and the REST API parts a WooCommerce plug-in needs, which are a **beta**. It also
 carries many corrections, listed below with what to check. **If you run payroll in Canada,

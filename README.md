@@ -38,7 +38,7 @@ server.
 
 ## Status
 
-LineLedger is at **1.6.0**, released December 22, 2026. It brings payroll for 2027 (Canada
+LineLedger is at **1.6.0**, released December 23, 2026. It brings payroll for 2027 (Canada
 only, experimental), single sign-on, webhooks, Subtotal, Discount and Payment items on sales
 forms, the combined GST/HST and QST return for Québec, and the REST API parts a WooCommerce
 plug-in needs, which are a beta. It also corrects reports, sales tax, payroll slips and
