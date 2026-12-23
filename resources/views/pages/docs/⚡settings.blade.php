@@ -15,8 +15,17 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a group named This organization for the one you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
+            {{ __('The menu on the left of every Settings page lists your personal pages first — About, Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a group named This organization for the one you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.payroll') }}" wire:navigate>{{ __('Payroll') }}</a>{{ __(', and') }} <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>{{ __('.') }}
+        </flux:text>
+
+        {{-- ────────────────────────────── About ───────────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('About') }}</flux:heading>
+        <flux:text>
+            {{ __('Settings → About shows the version you are running, when it was released, and whether a newer one is out on your release channel (Stable, or Next for release candidates too). What’s new in this version opens the changelog on GitHub in a new window. The newest releases are looked up on GitHub, at most every six hours unless a site admin checks again; nothing about you or your organization is sent.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Site admins also see how to update each kind of install, and the server’s PHP and database versions to copy into a bug report. Updating itself happens on the server, never from this page.') }}
         </flux:text>
 
         {{-- ───────────────────────────── Profile ──────────────────────────── --}}
