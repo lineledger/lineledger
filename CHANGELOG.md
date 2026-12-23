@@ -210,6 +210,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wizard's last step shows "Organization name" and "Organization type". Addresses,
   commands, API fields and API key scopes are unchanged. No migration.
 
+### Security
+
+- **OpenSpout updated to 5.16.2.** `openspout/openspout` moves from 5.16.0 for
+  GHSA-84qc-g7hh-cwgg (published 2026-12-23): a crafted XLSX or ODS file could use up the
+  server's memory when it was read. LineLedger reads spreadsheets with it when a bank
+  statement is imported. Lock file only.
+
 ## [1.6.0-rc.1] - 2026-12-20
 
 **Highlights.** The first release candidate for 1.6.0, on the next channel only. It
