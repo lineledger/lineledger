@@ -105,7 +105,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         {{-- ─────────────────────────── The return’s page ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The return’s page') }}</flux:heading>
         <flux:text>
-            {{ __('Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit and Delete; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void.') }}
+            {{ __('Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit and Delete; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void; a voided return has an Actions menu holding Delete.') }}
         </flux:text>
         <flux:text>
             {{ __('Below the header, four tiles show Collected, Paid (ITCs), Adjustments, and Net owing, and the table lists the lines on the return with their Date, Entry #, Document, Bucket, and Amount. For a draft these are worked out live from the ledger and recalculate until you file; for a filed return they are the frozen snapshot. Any adjustments follow in their own table — a filed return links to the journal entry they posted — and then the Reconciliation panel. Beneath them the agency’s registration number appears when one is on file, followed by your Notes. Only a draft can be edited; a filed return is frozen, so to change one, void it and file a new return.') }}
@@ -189,8 +189,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
             <li>{{ __('Select Delete tax return. The draft and its adjustments are removed, and you land on the Tax returns list.') }}</li>
         </ol>
         <flux:text>
-            {{ __('The audit log and the Voided/Deleted Transactions report keep a record of the deleted draft, and its Return # is not handed out again. Delete is offered on a draft only: a filed return is a legal filing, so it is voided instead, and a voided return stays on file as the record of that filing. See') }}
-            <a class="underline" href="{{ route('docs.accounting') }}#deleting-a-transaction" wire:navigate>{{ __('Deleting a transaction') }}</a>{{ __('.') }}
+            {{ __('The audit log and the Voided/Deleted Transactions report keep a record of the deleted draft, and its Return # is not handed out again. A filed return is a legal filing, so it can’t be deleted: void it first.') }}
         </flux:text>
 
         <p><strong>{{ __('To void a filed return:') }}</strong></p>
@@ -203,6 +202,17 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         <x-docs.callout type="warning">
             {{ __('A voided return cannot be reopened. To correct a filing, void it and file a new return for the period — the voided one no longer counts for the overlap check. Voiding a return leaves any payment posted against it in place; void the payment separately if it should not stand.') }}
         </x-docs.callout>
+
+        <p><strong>{{ __('To delete a voided return, such as one you filed as a test:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Delete any payment recorded against the return, even a voided one.') }}</li>
+            <li>{{ __('Open the voided return and choose Delete from the Actions menu. Type a Reason if you want one kept with the record of the deletion.') }}</li>
+            <li>{{ __('Select Delete tax return. The return, its lines, its adjustments and any journal entry they posted are removed, along with the void’s reversing entry.') }}</li>
+        </ol>
+        <flux:text>
+            {{ __('Keep a voided return that you really sent to the agency: it shows what you filed. The audit log and the Voided/Deleted Transactions report keep a record of a deleted one, with its lines and who filed and voided it, and its Return # is not handed out again. Delete is not offered when an owner has limited deleting to drafts. See') }}
+            <a class="underline" href="{{ route('docs.accounting') }}#deleting-a-transaction" wire:navigate>{{ __('Deleting a transaction') }}</a>{{ __('.') }}
+        </flux:text>
 
         <flux:text>
             {{ __('Tax returns lean on the figures you can see any time on the') }}

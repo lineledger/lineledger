@@ -173,14 +173,14 @@ it('deletes a draft tax return for good, keeping a record and its number', funct
         ->not->toBe($created['tax_return_no']);
 });
 
-it('refuses to delete a filed or voided tax return', function () {
+it('refuses to delete a filed tax return, or a voided one without permanent', function () {
     seedTaxableInvoice(10000);
     $id = $this->postJson('/api/v1/tax-returns', taxReturnPayload(), taxAuthHeader())->json('data.id');
     $this->postJson("/api/v1/tax-returns/{$id}/file", [], taxAuthHeader())->assertStatus(200);
 
     $this->deleteJson("/api/v1/tax-returns/{$id}", [], taxAuthHeader())
         ->assertStatus(409)
-        ->assertJsonPath('message', 'Only draft tax returns can be deleted; file then void instead.');
+        ->assertJsonPath('message', 'A filed tax return can\'t be deleted; void it first.');
 
     $this->postJson("/api/v1/tax-returns/{$id}/void", ['void_reason' => 'Filed in error'], taxAuthHeader())->assertStatus(200);
 

@@ -4,6 +4,7 @@ namespace App\Services\Deletion;
 
 use App\Enums\DeletableDocumentType;
 use App\Enums\DeletedTransactionState;
+use App\Enums\TaxReturnStatus;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
@@ -16,6 +17,7 @@ use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
+use App\Models\TaxReturn;
 use App\Models\User;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
@@ -321,6 +323,12 @@ final class TransactionDeleter
         // Hidden by an earlier release, which only soft-deleted drafts.
         if ($entries->isEmpty() && $document->getAttribute('deleted_at') !== null) {
             return DeletedTransactionState::Legacy;
+        }
+
+        // Most filings post no entry, so a voided return would pass for a
+        // draft, and be deletable where only drafts are.
+        if ($document instanceof TaxReturn && $document->getAttribute('status') === TaxReturnStatus::Void) {
+            return DeletedTransactionState::Voided;
         }
 
         if (DeletableDocumentType::forModel($document)?->postsToLedger() === false) {

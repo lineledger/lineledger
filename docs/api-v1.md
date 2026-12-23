@@ -2125,10 +2125,12 @@ have a posted state, and the HTTP verbs map onto it:
 | `POST /{resource}/{id}/void` | `409` (nothing to reverse; delete it). | **Voids**, returns `200` and the voided document; `409` once voided. |
 
 Tax returns are the exception to the `DELETE` rows. A filed return is a legal filing,
-so `DELETE /tax-returns/{id}` deletes only a draft: `204`, with the same record kept
-in the audit log and on the Voided/Deleted Transactions report, and an optional
-`reason`. A filed or voided return answers `409`, with or without `permanent=true`;
-void a filed return with `POST /tax-returns/{id}/void`.
+so `DELETE /tax-returns/{id}` never voids or deletes one: it answers `409`, with or
+without `permanent=true`. Void it with `POST /tax-returns/{id}/void` first. A draft is
+deleted (`204`), and so is a voided return with `permanent=true`; without it, a voided
+return answers `409`. Either way the same record is kept in the audit log and on the
+Voided/Deleted Transactions report, with an optional `reason`. A return with a payment
+recorded against it, even a voided one, is a `409` until the payment is deleted.
 
 `PATCH`/`PUT`, `DELETE` and `POST /{resource}/{id}/{action}` on an existing record
 return **`423`** while someone has that record open for editing in the web app
