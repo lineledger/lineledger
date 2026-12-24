@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\File;
 const ACCOUNT_AND_OPS_NOTIFICATIONS = [
     'App\Notifications\Admin\QueuedMailTestNotification',
     'App\Notifications\Companies\CompanyInvitation',
+    'App\Notifications\Companies\JoinRequestApproved',
+    'App\Notifications\Companies\JoinRequestReceived',
     'App\Notifications\Companies\RecurringScheduleProblemNotification',
     'App\Notifications\Companies\StripeConnectionBrokenNotification',
     'App\Notifications\Deadlines\DeadlineDigestNotification',

@@ -32,6 +32,8 @@ final readonly class SsoProvider
          * @var list<string>
          */
         public array $requiredGroups = [],
+        /** Whether anyone may set up an organization, or only site admins. */
+        public bool $createOrganizations = true,
     ) {}
 
     /** Whether only some of the provider's people may sign in. */

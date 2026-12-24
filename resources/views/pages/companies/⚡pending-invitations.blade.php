@@ -94,9 +94,11 @@ new #[Layout('layouts.onboarding'), Title('Join an organization')] class extends
         @endforeach
 
         <div class="flex flex-col items-center gap-3 text-sm">
-            <flux:link :href="route('welcome.create-company', ['new' => 1])" data-test="set-up-new-organization">
-                {{ __('Set up a new organization instead') }}
-            </flux:link>
+            @can('create', \App\Models\Company::class)
+                <flux:link :href="route('welcome.create-company', ['new' => 1])" data-test="set-up-new-organization">
+                    {{ __('Set up a new organization instead') }}
+                </flux:link>
+            @endcan
 
             <flux:text class="text-muted-foreground">{{ __('Signed in as :email.', ['email' => auth()->user()->email]) }}</flux:text>
 

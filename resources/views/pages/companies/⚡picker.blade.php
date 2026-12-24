@@ -44,8 +44,10 @@ new #[Title('Select an organization')] class extends Component {
         @endforeach
     </div>
 
+    @can('create', \App\Models\Company::class)
     <div class="mt-6 flex flex-wrap gap-2">
         <flux:button variant="primary" icon="plus" :href="route('companies.setup')" wire:navigate data-test="picker-new-company">{{ __('New organization') }}</flux:button>
         <flux:button variant="ghost" icon="arrow-up-tray" :href="route('companies.restore')" wire:navigate data-test="picker-restore-backup">{{ __('Restore from backup') }}</flux:button>
     </div>
+    @endcan
 </section>

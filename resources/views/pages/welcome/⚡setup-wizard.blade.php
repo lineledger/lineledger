@@ -189,13 +189,21 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
             return;
         }
 
-        // Someone invited to an organization joins it rather than setting one up;
-        // "Set up a new organization instead" on that screen comes back with ?new=1.
+        // Only site admins may, on this installation (CompanyPolicy::create()).
+        if (Auth::user()?->cannot('create', Company::class)) {
+            $this->redirectRoute(Auth::user()->companies()->exists() ? 'companies.picker' : Auth::user()->companylessLandingRoute(), navigate: false);
+
+            return;
+        }
+
+        // Someone invited to an organization, or who may ask to join one, does that
+        // rather than setting one up; "Set up a new organization instead" on those
+        // screens comes back with ?new=1.
         // This catches a stored intended URL of /welcome (signed up directly, then
         // confirmed their email), which skips RedirectsToCurrentCompany.
         if (request()->routeIs('welcome.create-company') && ! request()->boolean('new')
-            && Auth::user()->pendingInvitations()->isNotEmpty()) {
-            $this->redirectRoute('invitations.index', navigate: false);
+            && ($landing = Auth::user()->companylessLandingRoute()) !== 'welcome.create-company') {
+            $this->redirectRoute($landing, navigate: false);
 
             return;
         }
@@ -920,6 +928,8 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
 
     public function createCompany(CreateCompany $createCompany): void
     {
+        $this->authorize('create', Company::class);
+
         // Defense in depth: re-validate every data-bearing step server-side.
         foreach ([1, 2, 3, 4, 5, 6] as $s) {
             $rules = $this->rulesForStep($s);
@@ -1009,6 +1019,8 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
      */
     public function beginImport(CreateCompany $createCompany): void
     {
+        $this->authorize('create', Company::class);
+
         foreach ([1, 2, 3, 4, 5, 6] as $s) {
             $rules = $this->rulesForStep($s);
 

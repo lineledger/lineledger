@@ -81,11 +81,13 @@ new class extends Component {
                 @endif
             @endforeach
 
+            @can('create', \App\Models\Company::class)
             <flux:menu.separator />
 
             <flux:menu.item icon="plus" class="cursor-pointer" :href="route('companies.setup')" wire:navigate data-test="company-switcher-new-company">
                 {{ __('New organization') }}
             </flux:menu.item>
+            @endcan
         </flux:menu>
     </flux:dropdown>
 </div>
