@@ -2,21 +2,24 @@
 
 PDF user manuals built from live LineLedger sessions: real organization, real postings, unretouched screenshots.
 
-> **Captures, prose and the PDF were regenerated 2026-12-22 for LineLedger 1.6.0-rc.1.** Every
-> figure was compared side by side against a fresh run of the scenario. 17 of the 34 were
-> replaced: the v1.6.0-rc.1 footer (01, 06–11), the wizard's new line for people who were
-> invited to an organization (02–10), *Default tax codes* where a single code was offered
-> (13, 15), **Webhooks** in the Settings menu (14–16), the *Amounts include tax* box on the
-> invoice form (19) and the completed stamp (28). The other 17 were identical and kept. The
-> prose now says 1.6.0-rc.1, covers the invitation line and *Amounts include tax*, and says
-> that a role, not only an Admin, can allow taking over an edit or changing a closed period.
-> Seven were retaken the same day, when the interface began to say *organization* wherever it
-> had still said *company*: 06, 08, 10, 14–16 and 34. 28 was retaken too: its heading
-> is now *Bank reconciliation*, where it was *Reconciliation #1*.
-> **For the final 1.6.0** the figures whose footer shows the version were retaken (01, 06–11)
-> and the version in the prose changed. At the next release, do the same and render again.
-> Recapture per *Regenerating* below whenever you next revise a manual, so the images keep pace
-> with the prose.
+> **Captures, prose and the PDF were regenerated 2026-12-24 for the final LineLedger 1.6.0.** All
+> 34 figures were recaptured from a fresh run of the scenario and compared with the committed
+> ones. Four had changed and were replaced: **About** now begins the Settings menu (14–16), and
+> the reconciliation's completed stamp shows the day of this run (28). The other 30 were
+> identical and kept, among them the seven whose footer shows the version (01, 06–11): it
+> already read v1.6.0. Five of the 30 (01, 07, 08, 10, 18) had lost their sRGB tag, so the same
+> picture went in with it. The prose now points to *Settings → About* for the version, names the
+> *Warn and confirm* mode in full, says that closing the books takes your password and also
+> stops deletes, says what *As of* opens at under *Opening balances*, and finds the in-app
+> guides under *Documentation* in the user menu.
+> The version shows in the footer figures and in three places in the prose (the opening line,
+> the *Register* section and the closing line). At the next release, retake those figures,
+> change those lines and render again. Recapture per *Regenerating* below whenever you next
+> revise a manual, so the images keep pace with the prose.
+>
+> History: 1.6.0-rc.1 (2026-12-22) replaced 17 figures, for the wizard's line for people who
+> were invited, *Default tax codes*, **Webhooks** in the Settings menu, *Amounts include tax*
+> and *organization* in place of *company*.
 
 ## getting-started/
 
@@ -39,9 +42,9 @@ PDF user manuals built from live LineLedger sessions: real organization, real po
    File numbers follow capture order, not figure numbers: `34-reports-hub.png` is Figure 29,
    and `29-…` through `33-…` are Figures 30–34. Figures 6, 9, 11, 12 and 17 are full-page
    captures, scaled to fit 2000 px on the long side (1440 px wide CSS, so 1954×2000, 1544×2000,
-   2000×1579, 1428×2000, 2000×1871 in 1.6.0 — a pixel either way is normal). Figures 3, 4
-   and 14 are scrolled 34–40 px so that the last line their text mentions stays in view; 18 is a clip of
-   the member page header (1660×380, cropped from the 2x viewport at about +880+32); every
+   2000×1579, 1428×2000, 2000×1871 in 1.6.0 — a pixel either way is normal). Figures 3 and 4
+   are scrolled 34 px, and 14 is scrolled 74 px, so that the last line their text mentions stays in view; 18 is a clip of
+   the member page header (1660×380, cropped from the 2x viewport at +880+40); every
    other figure is the 1440×900 viewport at 2x, so 2880×1800 with no downscaling.
 4. **Render** with the gstack make-pdf binary (it is not on `PATH`), from
    `docs/manuals/getting-started/`:
@@ -76,8 +79,8 @@ Gotchas learned the hard way:
   `{company}/dashboard`), to land in the wizard. The manual's *Verify your email address*
   section has no figure.
 - **Never type a password into a figure.** Figure 1 shows the registration form with Name,
-  Email and the terms box filled in and both password fields left blank. The 1.2.0 and 1.5.2
-  captures never submitted it: they shot the form while the database had zero users, then
+  Email and the terms box filled in and both password fields left blank. The 1.2.0, 1.5.2
+  and 1.6.0 captures never submitted it: they shot the form while the database had zero users, then
   created Riley Park (riley.park@example.com, random password, `site_admin`, email verified,
   terms recorded via `App\Support\Legal\LegalDocuments::record()`) with `tinker`, and signed
   the capture browser in through a **scratch-only** `php -S` router. That router, kept outside

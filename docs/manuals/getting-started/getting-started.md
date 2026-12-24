@@ -29,7 +29,7 @@ Everything starts at the registration page. If your club is self-hosting LineLed
 
 On the login page, click **Sign up** next to *Don't have an account?* (or browse to `/register`). On *Create an account*, fill in your name, email address, and a password (twice, to confirm it). Tick the box agreeing to the Terms of Service and Privacy Policy and click **Create account**.
 
-Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.6.0 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
+Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.6.0 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running. Once you're logged in, **Settings → About** shows it too, with its release date.
 
 > **Note.** On the hosted LineLedger service, which runs a separate site for each country, a banner along the bottom of the sign-in pages may offer to take you to another country's site. A Canadian club belongs on the Canada site, so accept the offer only if it's pointing you there. A self-hosted server, like the one in these screenshots, never shows the banner.
 
@@ -183,7 +183,7 @@ action menu offers the same *View ledger*). Come back after the reconciliation c
 
 *Figure 12 — The full chart: 28 accounts, all at 0.00. The Equity section holds the net-asset accounts: Opening Balance Net Assets, Unrestricted Net Assets, Restricted Net Assets, and the system Net Assets account.*
 
-> **Note.** The club's chequing account starts at **$0.00** because the club is starting fresh. If your club already has money in the bank, the organization's owner can open **Accounting → Opening balances**, set the as-of date to the day before your LineLedger start date (December 31, 2025, for a club starting on January 1, 2026), and enter the bank balance against 1000 Chequing on the *Trial balance* tab; LineLedger posts the opening entry for you. The in-app *Opening balances* guide walks through it.
+> **Note.** The club's chequing account starts at **$0.00** because the club is starting fresh. If your club already has money in the bank, the organization's owner can open **Accounting → Opening balances**, set *As of* to the day before your LineLedger start date (December 31, 2025, for a club starting on January 1, 2026; the field opens at your last fiscal year-end), and enter the bank balance against 1000 Chequing on the *Trial balance* tab; LineLedger posts the opening entry for you. The in-app *Opening balances* guide walks through it.
 
 ## Adding an account you need
 
@@ -449,7 +449,7 @@ With January reconciled, the reports almost write the treasurer's report for you
 ![Reports hub](images/34-reports-hub.png)
 *Figure 29 — The reports hub. Organization & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
 
-> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it. Amounts follow the *Money format* beside them: left on *Automatic*, a French PDF writes 1 234,56 $ and an English one $1,234.56.
+> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it. Amounts follow the *Money format* beside them: left on *Automatic*, a French PDF writes 1 234,56 $ and an English one $1,234.56.
 
 ## Balance sheet — what the club has
 
@@ -497,17 +497,17 @@ January is closed: invoiced, collected, deposited, reconciled, and reported. A f
   each other's work.
 - **Close the month.** Once January is reconciled, the owner can lock it: open the organization
   under *Settings → Organizations* and click **Close the books**. Set the lock date to
-  January 31 and choose a mode. **Block** refuses any new, edited or voided transaction dated on
-  or before it, though an Owner, or anyone whose role allows changes in a closed period, can override it
-  for a single transaction with their password.
-  **Warn** lets the person entering it go ahead after confirming.
+  January 31, choose a mode and confirm with your password. **Block** refuses any new, edited,
+  voided or deleted transaction dated on or before it, though an Owner, or anyone whose role
+  allows changes in a closed period, can override it for a single transaction with their password.
+  **Warn and confirm** lets the person entering it go ahead after confirming.
 - **Import the bank statement.** *Actions → Import statement* on the bank register accepts
   CSV, Excel, OFX/QFX/QBO and PDF statement files, matches each line against the books, and
   learns your payees, vendors, bills and tax codes as you confirm them, so reconciliation gets
   even faster.
 - **Donations & grants.** When the club starts fundraising, enable the *Donations & grants* feature in settings — the chart already has the accounts waiting.
-- **In-app documentation.** The *Docs* section inside LineLedger covers every module in this
-  guide and the ones you haven't met yet — *Opening balances* for a club that isn't starting
+- **In-app documentation.** *Documentation*, in the menu under your name at the foot of the
+  sidebar, covers every module in this guide and the ones you haven't met yet — *Opening balances* for a club that isn't starting
   from zero, *Insights*, and *Self-hosting & upgrades* for whoever runs your server.
 
 # Appendix A — January at a Glance
@@ -555,6 +555,8 @@ Four documents touched the books in January. Here is each one's journal entry �
 | 1200 — Undeposited Funds | | $10.00 |
 
 *The $10 reached the bank.*
+
+<div style="break-before: page;"></div>
 
 **January 31 — Bank service charge (posted from the reconciliation dialog)**
 
