@@ -99,12 +99,19 @@ class TaxReturnController extends ApiController
     /**
      * Delete a draft for good, as Delete on its page does (TransactionDeleter):
      * the return and its adjustments go, and the audit log keeps the record.
-     * A filed return is voided instead, and a voided one is kept.
+     * A voided return goes only with `permanent`, so that a client repeating
+     * a DELETE doesn't remove a filing. A filed one is voided first.
      */
     public function destroy(Request $request, TaxReturn $taxReturn): JsonResponse
     {
-        if ($taxReturn->status !== TaxReturnStatus::Draft) {
-            $this->conflict('Only draft tax returns can be deleted; file then void instead.');
+        $status = $taxReturn->getAttribute('status');
+
+        if ($status === TaxReturnStatus::Filed) {
+            $this->conflict('A filed tax return can\'t be deleted; void it first.');
+        }
+
+        if ($status === TaxReturnStatus::Void && ! $request->boolean('permanent')) {
+            $this->conflict('This tax return is voided. Send permanent=true to delete it for good.');
         }
 
         return $this->deletePermanently($request, $taxReturn);

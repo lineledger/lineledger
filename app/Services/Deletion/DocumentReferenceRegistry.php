@@ -117,7 +117,7 @@ final class DocumentReferenceRegistry
                 'stock_adjustment_lines.stock_adjustment_id' => self::OWNED,
             ],
             'tax_returns' => [
-                'tax_return_lines.tax_return_id' => self::OWNED, // a draft has none; a filed or voided return refuses
+                'tax_return_lines.tax_return_id' => self::OWNED, // a draft has none; a filed return refuses
                 'tax_return_adjustments.tax_return_id' => self::OWNED,
                 'tax_return_payments.tax_return_id' => self::BLOCKS,
             ],

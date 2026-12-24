@@ -2622,8 +2622,9 @@ paths:
     delete:
       operationId: deleteTaxReturn
       tags: [Tax]
-      summary: "Delete a draft return for good: the audit log and the Voided/Deleted Transactions report keep a record, and its number is not handed out again. An optional reason is kept with the record. 409 for a filed return (void it) or a voided one (it is kept)"
+      summary: "Delete a draft return for good, or a voided one with permanent=true: the audit log and the Voided/Deleted Transactions report keep a record, and its number is not handed out again. An optional reason is kept with the record. 409 for a filed return (void it first), a voided one without permanent, or one with a payment recorded against it"
       parameters:
+        - { $ref: '#/components/parameters/permanent' }
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: Deleted. }

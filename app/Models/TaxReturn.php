@@ -8,6 +8,7 @@ use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
 use App\Enums\TaxReturnStatus;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\Tax\FlatRateFigures;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -43,13 +44,17 @@ class TaxReturn extends Model
     protected static function booted(): void
     {
         // GuardsPostedDeletion sees only that entry, and most filings post
-        // none. A filed return is a legal filing and a voided one the record
-        // of it, so neither is deleted by any path: TransactionDeleter refuses
-        // both as well (TaxReturnDeletionHandler), and gets no way through.
+        // none. A filed return is a legal filing, so no path deletes it: it is
+        // voided first. A voided one goes only through TransactionDeleter,
+        // which keeps a record of the filing.
         static::deleting(function (TaxReturn $return): void {
-            if ($return->getAttribute('status') !== TaxReturnStatus::Draft) {
-                throw new PostedDocumentDeletionException(__('Tax return :no has been filed and cannot be deleted; a filed return is voided, and a voided one is kept.', ['no' => $return->tax_return_no]));
+            $status = $return->getAttribute('status');
+
+            if ($status === TaxReturnStatus::Draft || ($status === TaxReturnStatus::Void && TransactionDeleter::running())) {
+                return;
             }
+
+            throw new PostedDocumentDeletionException(__('Tax return :no has been filed and cannot be deleted this way. Void it, then delete it from its page.', ['no' => $return->tax_return_no]));
         });
     }
 

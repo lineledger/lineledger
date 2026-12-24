@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses the same line numbers. The report uses the regular method, not the net tax
   calculation method for charities or the Quick Method. Organizations outside Québec don't
   see it. No migration.
+- **A voided tax return can be deleted.** A return filed as a test could be voided but
+  stayed on the list for good. Void it, then choose Delete from its Actions menu. Its lines,
+  its adjustments and any journal entry they posted go with it. The audit log and the
+  Voided/Deleted Transactions report keep a record of what was filed, and its number is not
+  handed out again. A filed return still has to be voided first, and a payment recorded
+  against the return has to be deleted first. Delete is not offered where an owner limits
+  deleting to drafts. In the API, `DELETE /tax-returns/{id}?permanent=true` deletes a voided
+  return. No migration.
 
 ### Changed
 
