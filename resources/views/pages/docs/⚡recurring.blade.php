@@ -116,7 +116,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Save as a draft for review — the default. The app creates an unposted draft and leaves it for you to check and post. Nothing hits your books without a look from you.') }}</li>
             <li>{{ __('Issue automatically (post to the books) — the app posts each generated invoice straight to the general ledger, no review step.') }}</li>
-            <li>{{ __('Issue and email each invoice automatically — the app posts the invoice and emails it to the customer in one step, with the PDF attached and a one-click link to view and pay it online (no link if Settings → Invoices is set to send the PDF only).') }}</li>
+            <li>{{ __('Issue and email each invoice automatically — the app posts the invoice and emails it to the customer in one step, with the PDF attached and a one-click link to view and pay it online (no link if Settings → Invoices is set to send the PDF only).') }} {{ __('Your organization’s email addresses get a copy when CC my business email by default is on under Settings → Invoices.') }}</li>
         </ul>
 
         <x-docs.figure

@@ -12,16 +12,17 @@ newest first.
 - **Back up first, every time.** A release can carry a migration that cannot be undone,
   and restoring a backup is the only supported way back. How to take one is under each
   release's *Before you start*.
-- **One release at a time.** Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0 → 1.5.0, running each
+- **One release at a time.** Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0 → 1.5.0 → 1.6.0,
+  running each
   release's steps in turn. Skipping a release skips its backfills and its behaviour notes.
 - **Channels.** Stable gets final releases. The next channel also gets release
-  candidates (`1.6.0-rc.1`, `-rc.2` …), which have a section here like any release.
+  candidates (`1.7.0-rc.1`, `-rc.2` …), which have a section here like any release.
   On next, take each candidate in turn and back up before each one; a candidate's
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.10` is one exact
-  release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.0` is one exact
+  release; `1.6` follows the newest 1.6.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
   linux/amd64 and linux/arm64; `edge` and other `main` builds are amd64 only. Pin
@@ -33,14 +34,14 @@ newest first.
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
   `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.5.9
-  adds `payroll:backfill-accounts`; 1.6.0 replaces that one with
+  adds `payroll:backfill-accounts`; 1.5.10 adds none; 1.6.0 replaces that one with
   `accounts:mark-system-roles`, which covers it, and adds `contacts:recompute-balances`).
   Each backfill is idempotent, so a second run changes nothing. Read what
   `accounts:mark-system-roles` prints: it names any account that pay runs were posted to
   only because it had one of payroll's numbers. `--dry-run` runs the same steps without
   writing anything; `--verify` ends with an `integrity:check` that reports but never
   emails; `--company=<id-or-slug>` limits the backfills to one organization.
-  **If an upgrade to 1.6.0-rc.1 or later is interrupted** (a deploy timeout, a full disk,
+  **If an upgrade to 1.6.0 or later is interrupted** (a deploy timeout, a full disk,
   a restart), fix what stopped it and run `php artisan app:upgrade` again: it goes on from
   where it stopped.
   The Docker entrypoint runs it on every boot of the `app` container unless
@@ -59,24 +60,32 @@ newest first.
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
 
-## 1.5.8 → 1.6.0-rc.1
+## 1.5.10 → 1.6.0
 
-Released 2026-12-20, on the **next channel** only (see How upgrades work → Channels).
-The first release candidate for 1.6.0: payroll for 2027 (Canada only, experimental),
-single sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the
-REST API parts a WooCommerce plug-in needs, which are a **beta**. It also carries many
-corrections, listed below with what to check. Run it on an install you can restore from a
-backup.
+Released 2026-12-24. Payroll for 2027 (Canada only, experimental), pay statements by email,
+single sign-on, webhooks,
+Subtotal, Discount and Payment items on sales forms, the combined GST/HST and QST return for
+Québec, and the REST API parts a WooCommerce plug-in needs, which are a **beta**. It also
+carries many corrections, listed below with what to check. **If you run payroll in Canada,
+upgrade before your first pay date in 2027:** 1.5.10 and earlier refuse it.
 
-PHP `^8.5` is the same as in 1.5.8. Laravel moves from 13.46 to 13.48 and Livewire from
+PHP `^8.5` is the same as in 1.5.10. Laravel moves from 13.46 to 13.48 and Livewire from
 4.4.12 to 4.4.13; `CHANGELOG.md` lists the rest. **No config or env changes are required:** single sign-on stays
 off until you set `SSO_ENABLED=true`, and webhooks do nothing until an organization adds
 an endpoint. `backup.sh` and `restore.sh` are unchanged. `docker-compose.yml` gives
-webhooks a queue of their own, and your 1.5.8 file still works (see Docker below).
-**28 migrations and one new data step**, both run by `app:upgrade`.
+webhooks a queue of their own, and your 1.5.10 file still works (see Docker below).
+**34 migrations and two new data steps**, all run by `app:upgrade`.
 
-**Coming from 1.5.7 or earlier?** 1.6.0-rc.1 contains everything in 1.5.8. Read the
-sections below for each release you skip, then come straight here.
+**Coming from 1.5.9 or earlier?** Read the sections below for each release you skip, then
+come straight here. If you use payroll, don't miss **If you use payroll** under
+1.5.9 → 1.5.10: it clears portal passwords, and the upgrade doesn't do it for you.
+
+**Coming from 1.6.0-rc.1? Upgrade now: it has the security problems 1.5.10 fixes.** The sign-in
+link emailed with an invoice could open the employee portal for a customer who is an employee
+too. Seven migrations and the `accounts:mark-system-roles` step; everything else under *What the
+upgrade does* is already done. Follow the steps for your kind of install, then read **If you use
+payroll** under 1.5.9 → 1.5.10, which applies to you as well, and *What needs new permission*
+below.
 
 Most of these corrections apply from the upgrade on. **No posted document and no filed return
 is changed by the upgrade.** What does change is below, with what to look at yourself.
@@ -84,15 +93,20 @@ is changed by the upgrade.** What does change is below, with what to look at you
 ### Before you start
 
 Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
-`storage/` commands under 1.1.0 → 1.2.0, with `1.6.0-rc.1` in the filenames. Keep it until
+`storage/` commands under 1.1.0 → 1.2.0, with `1.6.0` in the filenames. Keep it until
 you know you're staying on 1.6.
 
 ### What the upgrade does
 
-- **28 migrations** add tables, columns and indexes. They change no posted entry. If the
+- **34 migrations** add tables, columns and indexes. They change no posted entry. If the
   upgrade is interrupted, run `php artisan app:upgrade` again.
-- **One new data step**, `contacts:recompute-balances`, corrects the customer and vendor
-  balances shown in lists. The ledger is not touched.
+- **`accounts:mark-system-roles`** marks the accounts payroll and employee reimbursements post
+  to, so they are found whatever their number and name, and adds any that an organization with
+  Payroll or Employees on is missing. Read what it prints: it names any unrelated account that
+  pay runs were posted to, as 1.5.9 does (see 1.5.8 → 1.5.9 below), and says so when it can't
+  tell which account reimbursements are owed on.
+- **`contacts:recompute-balances`** corrects the customer and vendor balances shown in lists.
+  The ledger is not touched.
 - **The first night creates what stopped schedules missed.** Where one document that couldn't
   be posted had held up an organization's recurring documents, the others are created on the
   first run, with their original dates. Look at **Recurring** before that night if you don't
@@ -119,6 +133,25 @@ sent.
 - **Inventory Valuation** under weighted average: it used to show zero.
 - **On SQLite:** reports include the first and last day of the period.
 
+### What needs new permission
+
+- **Payment lines on an invoice** need the permissions on payments received: Create to add one,
+  Modify to change it, Delete to remove it. The predefined Sales role can't add one.
+- **API keys can now read reports.** `reports:read` opens them all. An existing key opens those
+  of its own domains: `accounting:read` the trial balance, profit and loss, balance sheet, cash
+  flow and general ledger, `sales:read` the A/R aging, `purchases:read` the A/P aging and
+  `tax:read` sales tax. In 1.6.0-rc.1 `accounting:read` opened them all: give a key that relied
+  on that `reports:read`.
+- **API keys that add a Payment line** need `receipts:write` as well as `invoices:write`.
+- **API keys with `sales:write` or full access** can now also record and refund sales receipts,
+  as far as their creator's role allows. A refund pays money out of an account. Look at who
+  holds one under Settings → Security. A key with `invoices:write` alone can't.
+- **Adding scopes to an API key** is for the person who created it, or an owner.
+- **Balances, unit costs and stock value** show only to roles with View balance on that activity,
+  in the customers and vendors lists, statements, the bank register and Stock on hand.
+- **Restoring a backup in the app** gives access only to people who already share an organization
+  with whoever restores it. Invite the others, or restore from the command line.
+
 ### If you use the REST API
 
 - A field you leave out of an update of an invoice, sales receipt, credit memo, sales order or
@@ -133,44 +166,41 @@ sent.
 
 ```bash
 ./backup.sh
-# In .env, set LINELEDGER_VERSION=1.6.0-rc.1, or LINELEDGER_VERSION=next to take each
-# release candidate (and then 1.6.0) as it ships.
+# In .env, set LINELEDGER_VERSION=1.6.0 (or 1.6 to take its patches). A 1.5 pin stays on 1.5.
 docker compose pull && docker compose up -d
 docker compose exec app php artisan app:upgrade --verify
 ```
 
-Your 1.5.8 `docker-compose.yml` works with 1.6.0-rc.1; webhooks then go on the default
-queue. The 1.6.0-rc.1 file gives them a queue of their own, which the queue service takes
+Your 1.5.10 `docker-compose.yml` works with 1.6.0; webhooks then go on the default
+queue. The 1.6.0 file gives them a queue of their own, which the queue service takes
 last, so a receiver that never answers doesn't hold up mail or backups. To use it, fetch it
 before `docker compose up -d`, and carry over any change you made to yours by hand:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/docker-compose.yml
 ```
 
 The new optional settings (`SSO_ENABLED`, `SSO_ONLY`, `CONNECT_LINK_ENABLED` and the
-`WEBHOOKS_*` switches) are in the 1.6.0-rc.1 `.env.example`.
+`WEBHOOKS_*` switches) are in the 1.6.0 `.env.example`.
 
 ### DigitalOcean Droplet
 
-```bash
-lineledger upgrade 1.6.0-rc.1   # backs up, takes the new compose file, runs app:upgrade --verify
-lineledger channel next         # optional: later candidates arrive with lineledger upgrade
-```
+Run `lineledger upgrade`. It backs up, takes the new compose file, moves to 1.6.0 and runs
+`app:upgrade --verify`. If you joined the next channel for the release candidate and don't want
+the next one, run `lineledger channel stable`.
 
 ### DigitalOcean App Platform
 
-In the app's spec (Settings → App Spec, or `doctl apps spec get` and
-`doctl apps update --spec`), change every component's image tag from `latest` to `next`,
-then deploy. The pre-deploy job runs `app:upgrade`. With the spec you have, webhooks go on
-the default queue. To give them their own, as a new app does, also change the queue
-worker's `run_command` to `--queue=default,webhooks` and add `WEBHOOKS_QUEUE=webhooks` to
-the app-level environment, in the same change. A new app: `./deploy.sh --tag next`.
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.6.0 and the pre-deploy job runs `app:upgrade`. With the spec you have, webhooks go on the
+default queue. To give them their own, as a new app does, change the queue worker's
+`run_command` to `--queue=default,webhooks` and add `WEBHOOKS_QUEUE=webhooks` to the app-level
+environment, in the same change (Settings → App Spec, or `doctl apps spec get` and
+`doctl apps update --spec`).
 
 ### Forge / bare metal
 
-Check out `v1.6.0-rc.1`, or point the site at the `next` branch, and deploy with the
-unchanged deploy script. Then run `php artisan app:upgrade --verify` and
+Deploy `v1.6.0` with the unchanged deploy script. Then run `php artisan app:upgrade --verify` and
 `php artisan queue:restart`. Webhooks go on the default queue unless you give them their
 own: change the worker's command to
 `php artisan queue:work --queue=default,webhooks --tries=3 --timeout=120 --sleep=3` first,
@@ -178,7 +208,7 @@ then set `WEBHOOKS_QUEUE=webhooks` (README → Laravel Forge, step 6).
 
 ### Check it worked
 
-- The footer of every page shows `v1.6.0-rc.1`.
+- The footer of every page shows `v1.6.0`.
 - Settings → Lists → Items offers the types Subtotal, Discount and Payment, and
   Settings → Security links to **Webhooks** from the API keys panel.
 - `php artisan integrity:check` reports `Ledger integrity OK.` It may also print the two
@@ -214,13 +244,13 @@ Then, if it applies to you:
 
 ### Rolling back
 
-Going back to 1.5.8 needs no restore if you have only upgraded and looked around: 1.5.8
+Going back to 1.5.10 needs no restore if you have only upgraded and looked around: 1.5.10
 runs on the upgraded database as it is, and no migration needs rolling back. Don't run
 `migrate:rollback`: it drops the new columns, and gives single sign-on users a random
 password.
 
 Once you have done real work in 1.6.0, go back with the backup you took before upgrading.
-On 1.6.0's data, 1.5.8:
+On 1.6.0's data, 1.5.10:
 
 - can't read the new Subtotal, Discount and Payment items, so its items list fails and it
   can't back up that organization;
@@ -231,10 +261,12 @@ On 1.6.0's data, 1.5.8:
 - stops its nightly recurring invoices at one with a Subtotal line or a total of 0.00, and
   resumes the schedules 1.6.0 paused on a restored copy;
 - can void a partly refunded sales receipt, so the refund counts twice;
+- refuses pay dates after December 31, 2026, and can't find a payroll account that has both a
+  new number and a new name;
 - doesn't send webhooks. Let the queue empty before you switch, or the waiting deliveries
   fail.
 
-Single sign-on users have no password on 1.5.8: they need a password reset.
+Single sign-on users have no password on 1.5.10: they need a password reset.
 
 To put everything back exactly as it was, restore the backup you took before upgrading.
 

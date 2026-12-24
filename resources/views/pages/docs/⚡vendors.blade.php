@@ -15,7 +15,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Purchases → Vendors from the sidebar to see the list. Each row shows the vendor’s Open balance — their Accounts Payable balance, the same figure the AP Aging report and their AP statement show. Select the vendor’s Name to open the Vendor Activity report, which lists every posted transaction with them, or select the Open balance to open their AP statement. Both drills live in Reports, so a teammate without Reports access sees plain text instead of links.') }}
+            {{ __('Open Purchases → Vendors from the sidebar to see the list. Each row shows the vendor’s Open balance — their Accounts Payable balance, the same figure the AP Aging report and their AP statement show. Select the vendor’s Name to open the Vendor Activity report, which lists every posted transaction with them, or select the Open balance to open their AP statement. Both drills live in Reports, so a teammate without Reports access sees plain text instead of links.') }} {{ __('The Open balance column shows only to someone whose role has View balance on vendors.') }}
         </flux:text>
 
         <x-docs.figure
@@ -278,7 +278,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Who you paid') }}</flux:heading>
         <flux:text>
-            {{ __('Paid to is one searchable picker over your vendors, customers, employees, and other names, with a badge showing each match’s role. Picking a contact links the expense to them, so it shows up on their Vendor Activity, in the 1099 and T4A totals, and on Purchases by Vendor. The field is required: if nobody matches, the picker offers Add “…” as Other name, which creates a one-time payee without inventing a fake vendor, or Create “…” as a new vendor (or customer, or employee), which opens that page in a new tab with the name already filled in — come back and pick the new record. Other names live under Settings → Lists → Other names; see') }}
+            {{ __('Paid to is one searchable picker over your vendors, customers, employees, and other names, with a badge showing each match’s role. Picking a vendor links the expense to them, so it shows up on their Vendor Activity, in the 1099 and T4A totals, and on Purchases by Vendor. The field is required: if nobody matches, the picker offers Add “…” as Other name, which creates a one-time payee without inventing a fake vendor, or Create “…” as a new vendor (or customer, or employee), which opens that page in a new tab with the name already filled in — come back and pick the new record. Other names live under Settings → Lists → Other names; see') }}
             <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>{{ __('.') }}
         </flux:text>
 
@@ -369,7 +369,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         {{-- ──────────────────────── Related reports ──────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Reports tied to this area') }}</flux:heading>
         <flux:text>
-            {{ __('Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, cheques, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF.') }}
+            {{ __('Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, cheques, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF.') }} {{ __('When a vendor is also an employee, their payroll entries are listed only for members who can open pay runs.') }}
         </flux:text>
 
         <x-docs.figure

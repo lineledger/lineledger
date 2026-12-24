@@ -95,6 +95,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('System accounts can be renamed and recoded') }}">
             {{ __('Built-in system accounts — Accounts Receivable, Accounts Payable, Undeposited Funds, Retained Earnings, and the rest — let you edit the code and the name so you can match Demo Company Inc.’s numbering scheme. Their type is locked from the start (“This is a system account. Its type cannot be changed.”), because it drives every report and every posting rule the app relies on. A system account cannot be merged away, and its row menu offers only View ledger and Edit — no Deactivate, Merge, or Delete. The Edit account dialog still shows the Active switch for a system account, though, and saving with it off does deactivate the account, so leave that switch on: the app’s own postings depend on these accounts.') }}
+            {{ __('The payroll accounts and Employee Reimbursements Payable work the same way: the app finds them by what they are for, whatever number and name you give them.') }}
         </x-docs.callout>
 
         <x-docs.figure

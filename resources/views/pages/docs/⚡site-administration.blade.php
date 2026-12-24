@@ -123,7 +123,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </flux:text>
         <x-docs.figure
             src="{{ asset('docs/screenshots/site-administration/single-sign-on.png') }}"
-            alt="{{ __('The Single sign-on page of Site Admin with the redirect, post-logout and back-channel logout addresses to copy, then Provider name, Issuer address, Client ID, Client secret, the Create accounts and Trust email addresses switches, Allowed groups or roles, Groups claim, and Save, Test connection and Remove provider buttons') }}"
+            alt="{{ __('The Single sign-on page of Site Admin with the redirect, post-logout and back-channel logout addresses to copy, then Provider name, Issuer address, Client ID, Client secret, the Create accounts, Anyone may set up organizations and Trust email addresses switches, Allowed groups or roles, Groups claim, and Save, Test connection and Remove provider buttons') }}"
             caption="{{ __('Site Admin → Single sign-on, filled in with example values. Copy the addresses at the top into your provider, and its details into the fields below.') }}"
         />
 

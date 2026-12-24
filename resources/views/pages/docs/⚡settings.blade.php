@@ -24,6 +24,11 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <flux:text>
             {{ __('Settings → About shows the version you are running, when it was released, and whether a newer one is out on your release channel (Stable, or Next for release candidates too). What’s new in this version opens the changelog on GitHub in a new window. The newest releases are looked up on GitHub, at most every six hours unless a site admin checks again; nothing about you or your organization is sent.') }}
         </flux:text>
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/settings/about.png') }}"
+            alt="{{ __('The Settings → About page with the version, release date and channel, the update steps for Forge, Docker and Droplet, the system details, and the help links') }}"
+            caption="{{ __('Settings → About, as a site admin sees it. Everyone else sees the version, release date and channel, without the update steps and system details.') }}"
+        />
         <flux:text>
             {{ __('Site admins also see how to update each kind of install, and the server’s PHP and database versions to copy into a bug report. Updating itself happens on the server, never from this page.') }}
         </flux:text>
@@ -117,7 +122,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Single sign-on') }}</flux:heading>
         <flux:text>
-            {{ __('If the person who runs your server has set up single sign-on, the Security page also has a Single sign-on section, and the login page a Continue with button for your identity provider. Select Connect, followed by the provider’s name, to link your account and log in that way from then on. Disconnect goes back to your password, so it is offered only when your account has one and the server still accepts passwords. An account created through single sign-on has no password, and the Update password form is left out.') }}
+            {{ __('If the person who runs your server has set up single sign-on, the Security page also has a Single sign-on section, and the login page a Continue with button for your identity provider. Select Connect, followed by the provider’s name, to link your account and log in that way from then on. Disconnect goes back to your password, so it is offered only when your account has one and the server still accepts passwords. An account created through single sign-on has no password, and the Update password form is left out. To add one, log out and choose Forgot your password? on the login page, if the server still accepts passwords.') }}
         </flux:text>
 
         <x-docs.figure
@@ -431,7 +436,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Restoring a backup') }}</flux:heading>
         <flux:text>
-            {{ __('A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members who already share an organization with you on the server are matched by their verified email address and join the new organization, and anything recorded by someone who is not matched is attributed to you.') }}
+            {{ __('A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members who already share an organization with you on the server are matched by their verified email address and join the new organization, and anything recorded by someone who is not matched is attributed to you. Invite anyone else who needs access. When a site admin does the restore, anyone with an account on the server is matched. The person who runs your server can turn matching off for everyone but the person restoring, and can let only site admins restore a backup.') }}
         </flux:text>
         <flux:text>
             {{ __('API keys come back revoked. A backup never holds a key’s secret, so the restored keys only record which integrations you had; create new ones in the API keys panel of Settings → Security and update those integrations.') }}
@@ -540,6 +545,9 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             {{ __('API keys grant programs and integrations access to your organization’s data through the /api/v1 REST API. The Owner, and anyone whose role can manage API keys (Full Access), manage them in the API keys panel near the bottom of Settings → Security, for the organization you are working in. A key can never do more than the person who created it may do now. Select Create API key, give it a Label, choose when it Expires (Never, In 30 days, In 90 days, or In 1 year), and tick Scopes — leave all unchecked for full access, or grant read or write per domain and refine by resource for a narrower key. The key is shown once, at creation; copy it then, because you cannot retrieve it later. Each row shows whether the key is Active, Expires soon, Expired, or Revoked, plus when it was last used, with Edit (label and scopes only; only the key’s creator or the Owner can add scopes, others can only remove them), Rotate (a new value, the old one stops at once, and the key now belongs to whoever rotated it), and Revoke.') }}
         </flux:text>
         <flux:text>
+            {{ __('Two scopes are never part of another one: Reports, which is read-only and opens every report, and Webhook endpoints. The sales, purchases, accounting and tax scopes each open only their own reports.') }}
+        </flux:text>
+        <flux:text>
             {{ __('See the') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API documentation') }}</a>
             {{ __('for the full step-by-step on creating a key and which endpoints accept it.') }}
@@ -602,7 +610,9 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             <li>{{ __('Deliveries lists the latest 50 messages and how the other system answered; Send again repeats one. Deliveries are kept for 30 days.') }}</li>
             <li>{{ __('Send test event sends a harmless message, to check that the address answers.') }}</li>
             <li>{{ __('Pause stops sending until you select Resume. What happens in between is not sent afterwards.') }}</li>
+            <li>{{ __('Edit changes the address, description or events. If you change the address or add events, the endpoint becomes yours: it is sent only what you may view, and anything still waiting to be sent is dropped.') }}</li>
             <li>{{ __('Rotate secret replaces the signing secret; copy the new one into the other system.') }}</li>
+            <li>{{ __('The trash icon deletes the endpoint and its delivery log.') }}</li>
         </ul>
         <flux:text>
             {{ __('A failed delivery is tried again for about a day. An endpoint that has failed 20 times in a row and has been failing for 24 hours is switched off, and whoever set it up and the Owner get an email; select Turn back on once the other system works again. An endpoint is sent only events about records that the person who set it up may view, and it is paused when that person leaves the organization or loses access. Endpoints are not part of a backup. For the message format and how to check the signature, see') }}

@@ -38,29 +38,25 @@ server.
 
 ## Status
 
-This is the `next` branch, at **1.6.0-rc.1**, released December 20, 2026: the first
-release candidate for 1.6.0. It brings payroll for 2027 (Canada only, experimental),
-single sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the
-REST API parts a WooCommerce plug-in needs, which are a beta. It also corrects reports,
-sales tax, payroll slips, stock costing, foreign currency, bank statement reading and
-imports. It carries everything in 1.5.8. Release candidates reach only installs on the
-[next channel](#release-channels). The newest stable release is **1.5.10**, released
-December 24. It is a security release: **upgrade now if you use payroll.** The link
-emailed with an invoice or statement could also open the employee portal, with pay
-statements and tax slips, for someone who is both a customer and an employee. 1.6.0-rc.1
-has the same problem; `next` has the fix, which the next release candidate will carry.
+LineLedger is at **1.6.0**, released December 24, 2026. It brings payroll for 2027
+(Canada only, experimental), pay statements by email, single sign-on, webhooks,
+Subtotal, Discount and Payment items on sales forms, the combined GST/HST and QST return
+for Québec, and the REST API parts a WooCommerce plug-in needs, which are a beta. It
+also corrects reports, sales tax, payroll slips and accounts, stock costing, foreign
+currency, bank statement reading and imports. It carries the security fixes of 1.5.10.
+**If you use payroll and run 1.5.9 or earlier, or 1.6.0-rc.1, upgrade now.**
 
 [`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
 [`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,
 `php artisan app:upgrade` path for both Docker and Forge, and the same material is in
 the in-app docs under **Self-hosting & upgrades** (`/docs/self-hosting`, once signed in).
 
-**Payroll for 2027 is in 1.6.0-rc.1, on the next channel, and will be in 1.6.0. It is for
-Canada only, and it is experimental.** It covers every province and territory, Quebec
-included. There is no payroll for the United States, the United Kingdom or any other
-country. Check each pay run against the CRA's Payroll Deductions Online Calculator (PDOC),
-or Revenu Québec's WebRAS for Quebec, before you pay employees or send a remittance.
-LineLedger 1.5.10 and earlier refuse pay dates after December 31, 2026.
+**Payroll for 2027 is in 1.6.0. It is for Canada only, and it is experimental.** It
+covers every province and territory, Quebec included. There is no payroll for the United
+States, the United Kingdom or any other country. Check each pay run against the CRA's
+Payroll Deductions Online Calculator (PDOC), or Revenu Québec's WebRAS for Quebec,
+before you pay employees or send a remittance. LineLedger 1.5.10 and earlier refuse pay
+dates after December 31, 2026.
 
 The software is provided **as is, used at your own risk, and is not a substitute for
 professional accounting or tax advice**. Please read the
@@ -75,14 +71,7 @@ LineLedger is under active development. Our usual rhythm, though not a guarantee
 - **`next`** holds what is planned for the next minor release. To try it early, see
   [Release channels](#release-channels).
 
-**Planned for 1.6.0.** These are in 1.6.0-rc.1, on the next channel, and may still change:
-
-- Payroll for 2027 (Canada only, experimental)
-- WooCommerce integration (beta): what a plug-in needs to send a store's sales to LineLedger over the REST API
-- Single sign-on (OpenID Connect) for self-hosted installs
-- Subtotal, Discount and Payment items on sales forms
-- REST API: reports, safe retries, conditional writes and incremental sync
-- Webhooks: signed events when a record changes, sent to addresses an organization registers
+What is planned for the next minor release will be listed here once work on it starts.
 
 ## Announcements
 
@@ -131,7 +120,7 @@ Pick the route that fits; each links to its full guide further down.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/digitalocean/droplet/install.sh | bash
    ```
 
 2. A few minutes after it boots, open `http://<droplet-ip>` and register. The first
@@ -177,7 +166,8 @@ database restored without it can't read them. Upgrading later? Read
   customers list or the AR statement report, previewed on their own page with a date
   range and a choice of columns. A customer's overpayment can be refunded straight
   from the invoice, by card or cheque. Sales reps on invoices and credit memos (also
-  via the API).
+  via the API). **Subtotal, Discount and Payment** items add a running subtotal, a
+  discount or a payment received as a line of its own.
 - **Accounts payable** — vendors, purchase orders, bills, bill payments, vendor
   credits, AP aging, 1099 tracking (US), and a **Vendor Activity** report listing
   every posted transaction with a vendor — bills, payments, credits, cheques, expenses
@@ -207,8 +197,8 @@ database restored without it can't read them. Upgrading later? Read
   the period's depreciation entries.
 - **Payroll** *(Canada, experimental)* — employees, pay schedules, and pay runs with CPP / EI /
   income-tax calculation (CRA T4127), full **Quebec** support (QPP / QPP2 / QPIP /
-  EI-QC + federal abatement and Revenu Québec provincial tax), payroll cheques, a
-  PD7A remittance worksheet, and T4 / T4A / RL-1 / ROE filings with CRA- and Revenu
+  EI-QC + federal abatement and Revenu Québec provincial tax), payroll cheques, pay
+  statements by email, a PD7A remittance worksheet, and T4 / T4A / RL-1 / ROE filings with CRA- and Revenu
   Québec-ready XML. Payroll is experimental: check results against the CRA's Payroll
   Deductions Online Calculator (PDOC) before paying employees or filing, and an
   organization confirms it understands this when it turns payroll on. Rates need a
@@ -246,7 +236,8 @@ database restored without it can't read them. Upgrading later? Read
   file; a **VAT Return** *(UK)* that works out HMRC's nine boxes from the books (copy
   them into Making Tax Digital software to submit), under the normal rules or HMRC's
   **Flat Rate Scheme** with your own flat rate, where filing posts the scheme's effect
-  to the ledger; and GIFI Schedule 100/125 statements *(Canada)*.
+  to the ledger; the combined **GST/HST and QST return** (FPZ-500) *(Québec)*; and GIFI
+  Schedule 100/125 statements *(Canada)*.
 - **Documents** — a per-organization document repository (folders + private-by-default
   sharing) plus a unified transaction-attachment index.
 - **Document inbox** — drop receipts and bills in by drag-and-drop or by forwarding
@@ -284,10 +275,15 @@ database restored without it can't read them. Upgrading later? Read
   challenge on the public auth forms, and a per-IP registration throttle. Removing a
   member or downgrading their role immediately tears down their sessions, organization API
   keys, and OAuth tokens (`AccessRevoker`).
+- **Single sign-on** *(off by default)* — log in through your own identity provider
+  (OpenID Connect), with an allowed-groups list and logout at either end. People without
+  an invitation can ask to join an organization whose owner allows their email domain. See
+  [Optional subsystems](#optional-subsystems).
 - **REST API v1** — versioned `/api/v1` endpoints with API-key abilities/scopes
-  and full audit logging (see [`docs/api-v1.md`](docs/api-v1.md)). 1.2.0 adds overpayment
-  refunds (`POST /invoices/{id}/refund`), tax-return adjustments, and a `422` when
-  filing a return that doesn't reconcile.
+  and full audit logging (see [`docs/api-v1.md`](docs/api-v1.md)). 1.6.0 adds reports,
+  sales receipts and their refunds, batches of up to 50 requests, safe retries with
+  `Idempotency-Key`, `updated_since` for syncing, and a connect link that gives an app
+  its key without copying one. The parts a WooCommerce plug-in needs are a **beta**.
 - **Webhooks** — an organization registers addresses (Settings → Webhooks, or
   `/api/v1/webhook-endpoints`) and LineLedger POSTs a small signed event to them when a
   record the API serves is created, updated or deleted, whoever made the change. An
@@ -328,7 +324,7 @@ database restored without it can't read them. Upgrading later? Read
 | Layer | Choice |
 | --- | --- |
 | Runtime | PHP 8.5+ with `intl` |
-| Framework | Laravel 13 (`laravel/framework` 13.45 as of 1.5.1) |
+| Framework | Laravel 13 (`laravel/framework` 13.48 as of 1.6.0) |
 | UI | Livewire 4 + Flux UI Free + Tailwind CSS 4 (Vite) |
 | Charts | Chart.js 4 (`chart.js`) for the dashboard and report chart panels (`resources/js/charts.js`) |
 | Auth | Laravel Fortify + passkeys (WebAuthn, configured in `config/fortify.php`); OAuth2 via Laravel Passport (MCP); optional Cloudflare Turnstile on the auth forms (`config/turnstile.php`) |
@@ -469,27 +465,28 @@ import asks the user for a CSV/OFX export instead.
 A standard Laravel layout; the accounting-specific logic lives in a few places:
 
 - **`resources/views/pages/`** — the UI. Every page is a Livewire 4 **Volt
-  single-file component** (`⚡name.blade.php`, 280+ of them) registered with
+  single-file component** (`⚡name.blade.php`, 310+ of them) registered with
   `Route::livewire()`. Forms, lists, detail pages, and reports all live here.
-  (`app/Livewire/` holds only a dozen support classes, not the pages: the
+  (`app/Livewire/` holds only support classes, not the pages: the
   `BindCurrentCompanyHook`, `Logout`, and the shared form concerns — the edit-lock
   contract every form page honours (`#[GuardsEditLock]`, `HoldsEditLock`,
   `ShowsEditLock`, `GuardsEditLockedForm`), `InteractsWithOpeningBalances`,
   `ManagesPayeeCombo`, `ManagesLineContacts`, and the statement-line concerns.)
 - **`resources/js/`** — the front-end behaviour modules `app.js` imports:
   `escape-back.js`, `date-picker.js`, `edit-lock.js` (lease heartbeat + release),
-  `amount-expression.js` (the in-cell calculator parser), `charts.js`, and
-  `passkeys.js`. The first four each have a suite under `tests/js/`.
+  `amount-expression.js` (the in-cell calculator parser), `account-combo.js`,
+  `resizable-columns.js`, `chart-money.js`, `charts.js`, and `passkeys.js`. All but the
+  last two have a suite under `tests/js/`.
 - **`app/Actions/`** — shared write paths invoked by both Livewire and the API
   (`SaveInvoice`, `SaveBill`, `FulfillSalesOrder`, …). The API controllers and
   the UI call the *same* action so behavior never diverges.
-- **`app/Services/`** — 30 domain engines: `Posting/` (journal-entry posting),
+- **`app/Services/`** — the domain engines: `Posting/` (journal-entry posting),
   `Accounting/`, `OpeningBalances/` (the one-opening-entry synchronizer),
   `EditLocks/` (`EditLockManager`, compare-and-set leases), `Reporting/`,
   `Reconciliation/`, `Inventory/`, `Currency/`, `Tax/`, `Payroll/` (CRA deduction
   engine), `Migration/` (QuickBooks import), `Banking/`, `Inbox/`, `Insights/`,
   `Classification/`, `Recurring/`, `Reminders/`, `Printing/`, `Pdf/`, `Proof/`,
-  `Backup/`, `Restore/`, `Stripe/`, `Security/`, `Audit/`, and more.
+  `Backup/`, `Restore/`, `Stripe/`, `Security/`, `Sso/`, `Webhooks/`, `Audit/`, and more.
 - **`app/Mcp/`** — both MCP servers: `BusinessQaServer` (read-only reporting tools)
   and `BusinessActionsServer` (the opt-in propose→confirm write tools).
 - **`app/Models/`** — Eloquent models. The GL core is `JournalEntry` /
@@ -503,7 +500,7 @@ A standard Laravel layout; the accounting-specific logic lives in a few places:
   `api.php` (`/api/v1`), `ai.php` (MCP servers), `admin.php` (the site-admin portal,
   which is deliberately *not* tenant-scoped), `docs.php` (the in-app docs),
   `settings.php`, `console.php` (the scheduler).
-- **`database/migrations/`** — schema (290+ migrations); `database/seeders/`
+- **`database/migrations/`** — schema (370+ migrations); `database/seeders/`
   has `DemoCompanySeeder`, which builds two sample organizations: a for-profit demo and
   **Demo Community Society**, a registered charity for the non-profit / fundraising docs,
   and `UkDemoCompanySeeder`, which builds a UK and an Isle of Man organization.
@@ -607,7 +604,7 @@ you need the full set of knobs; the keys below are the ones that turn the featur
 | **Per-organization AI switch** | On by default, with no key to set: each organization has **Allow AI features** on its edit page. Turned off, every AI row above does nothing for that organization whatever its own switches say, and both MCP servers (the read-only Business Q&A one and agentic writes) answer it with 403. Its opt-ins, API keys and OAuth connections are kept for when it is turned back on, and the REST API is unaffected | `companies.settings` (`ai.enabled`) |
 | **Connect link** (an app gets its API key without anyone copying it) | On by default; `CONNECT_LINK_ENABLED=false` turns it off for the whole installation once the configuration is reloaded: `/connect/authorize` shows a page that says so, a consent page already open can't be approved, and `POST /api/v1/connect/token` answers 404, also for a code handed out earlier. **Keys that apps already received keep working.** They are ordinary API keys, marked **Connected app**, and an organization revokes them under Settings → Security → API keys; the note under this table revokes all of them at once | `config/api.php` |
 | **REST API batches** (`POST /api/v1/batch`) | On by default. `API_BATCH_MAX_OPERATIONS` (50) is the most operations one batch may carry, and `API_BATCH_MAX_REQUEST_KB` (512) the most kilobytes of JSON it may be sent as: a larger batch is refused whole with a 422 before anything runs. `API_BATCH_OPERATIONS_PER_MINUTE` (600) is how many batch operations one API key may run a minute, on top of its 60 requests a minute. A batch that needs more than is left is refused whole with a 429. `API_BATCH_TIME_BUDGET_SECONDS` (20) is how long a batch may run before it stops starting operations and answers `503 operation-not-run` for the rest, so that it replies in full before anything cuts it off: keep it well below PHP's `max_execution_time` and any proxy's read timeout, since an operation that has started is always finished. `API_BATCH_RESPONSE_BUDGET_MB` (16) is how many megabytes of answers a batch may collect before it stops the same way, and the largest answer one operation may have in it: a read over that is answered `422 response-too-large`, a write keeps its status and shows only the id. A batch needs about four times this much memory to build its reply, so keep it below a sixth of PHP's `memory_limit`. The defaults fit a `memory_limit` of 256M: the worst case measured, the densest 512 KB of JSON with the largest reply, peaked at 215 MB, so raise either size together with `memory_limit` (an operation that needs more than that on its own needs it in a batch too). None of the five is in `.env.example`; add the one you change | `config/api.php` |
-| **Outbound webhooks** | On by default, and idle until an organization adds an endpoint under Settings → Webhooks or `/api/v1/webhook-endpoints`. `WEBHOOKS_ENABLED=false` turns them off for the installation: nothing is sent or recorded, the page and the API answer 404, `webhooks:dispatch` does nothing and says so, and `webhooks:prune` still cleans the log. Restart the queue worker after changing it, either way. Endpoints are kept, and work again once it is back on. What happened while it was off is **not** sent later; a delivery that was already waiting still goes if its retry schedule (about a day from the change it reports) isn't over, and is dropped otherwise. A receiver that keeps a periodic `updated_since` sync, as the API guide tells it to, picks up everything it missed. Deliveries are queued jobs, so they need the queue worker (on a queue of their own with [`WEBHOOKS_QUEUE`](#environment)), and `webhooks:dispatch` on the scheduler for retries. At most `WEBHOOKS_MAX_QUEUED` (3) of one organization's are on the queue at once and the rest follow as those finish, so one organization's backlog never holds up another's, nor other queued work for longer than that many timeouts. While they share the default queue (`WEBHOOKS_QUEUE` empty), at most `WEBHOOKS_MAX_QUEUED_SHARED` (6) of all organizations together are on it, so other work waits for no more than 60 s of them on a single worker; each place that comes free goes to the organization with the fewest there, and the rest wait their turn in the database. That limit doesn't apply to a queue of their own. After `WEBHOOKS_HOLD_AFTER_UNANSWERED` (3) attempts in a row with no answer at all, an endpoint is left alone for 1, then 5, then 15 minutes at a time and tried with one delivery after each, while its others wait without using up an attempt. An endpoint is switched off once it has failed `WEBHOOKS_DISABLE_AFTER_FAILURES` times in a row (20) **and** has been failing for `WEBHOOKS_DISABLE_AFTER_HOURS` (24); both must hold, so a burst of events during a short outage doesn't disable it. Also tunable: `WEBHOOKS_MAX_ENDPOINTS` (endpoints per organization, 10), `WEBHOOKS_RETENTION_DAYS` (how long the delivery log is kept, 30), `WEBHOOKS_MANUAL_SENDS_PER_MINUTE` (test events and re-sends per organization, 6), `WEBHOOKS_TIMEOUT` / `WEBHOOKS_CONNECT_TIMEOUT` (seconds, 10 / 5, the name lookup included; a lookup itself ends when the system's resolver gives up, which `RES_OPTIONS="timeout:2 attempts:2"` in the environment shortens on Linux), and the two address switches in the [Environment](#environment) table. Delivery is retried but not guaranteed: an event waits in memory until the request that caused it ends, so a process killed in between loses it, and receivers are told to keep a periodic `updated_since` sync. Endpoints and their log are left out of organization backups, so a restored copy never calls the original's receivers. `.env.example` has `WEBHOOKS_ENABLED`, `WEBHOOKS_QUEUE` and the two address switches; add the others you change | `config/webhooks.php` |
+| **Outbound webhooks** | On by default, and idle until an organization adds an endpoint under Settings → Webhooks or `/api/v1/webhook-endpoints`. `WEBHOOKS_ENABLED=false` turns them off for the installation: nothing is sent or recorded, the page and the API answer 404, `webhooks:dispatch` does nothing and says so, and `webhooks:prune` still cleans the log. Restart the queue worker after changing it, either way. Endpoints are kept, and work again once it is back on. What happened while it was off is **not** sent later; a delivery that was already waiting still goes if its retry schedule (about a day from the change it reports) isn't over, and is dropped otherwise. A receiver that keeps a periodic `updated_since` sync, as the API guide tells it to, picks up everything it missed. Deliveries are queued jobs, so they need the queue worker (on a queue of their own with [`WEBHOOKS_QUEUE`](#environment)), and `webhooks:dispatch` on the scheduler for retries. At most `WEBHOOKS_MAX_QUEUED` (3) of one organization's are on the queue at once and the rest follow as those finish, so one organization's backlog never holds up another's, nor other queued work for longer than that many timeouts. While they share the default queue (`WEBHOOKS_QUEUE` empty), at most `WEBHOOKS_MAX_QUEUED_SHARED` (6) of all organizations together are on it, so other work waits for no more than 60 s of them on a single worker; each place that comes free goes to the organization with the fewest there, and the rest wait their turn in the database. That limit doesn't apply to a queue of their own. After `WEBHOOKS_HOLD_AFTER_UNANSWERED` (3) attempts in a row with no answer at all, an endpoint is left alone for 1, then 5, then 15 minutes at a time and tried with one delivery after each, while its others wait without using up an attempt. An endpoint is switched off once it has failed `WEBHOOKS_DISABLE_AFTER_FAILURES` times in a row (20) **and** has been failing for `WEBHOOKS_DISABLE_AFTER_HOURS` (24); both must hold, so a burst of events during a short outage doesn't disable it. Also tunable: `WEBHOOKS_MAX_ENDPOINTS` (endpoints per organization, 10), `WEBHOOKS_RETENTION_DAYS` (how long the delivery log is kept, 30), `WEBHOOKS_MANUAL_SENDS_PER_MINUTE` (test events and re-sends per organization, 6), `WEBHOOKS_TIMEOUT` / `WEBHOOKS_CONNECT_TIMEOUT` (seconds, 10 / 5, the name lookup included; a lookup itself ends when the system's resolver gives up, which `RES_OPTIONS="timeout:2 attempts:2"` in the environment shortens on Linux), and the two address switches in the [Environment](#environment) table. Delivery is retried but not guaranteed: an event waits in memory until the request that caused it ends, so a process killed in between loses it, and receivers are told to keep a periodic `updated_since` sync. Endpoints and their log are left out of organization backups, so a restored copy never calls the original's receivers. `.env.example` has `WEBHOOKS_ENABLED`, `WEBHOOKS_QUEUE`, `WEBHOOKS_MAX_QUEUED_SHARED` and the two address switches; add the others you change | `config/webhooks.php` |
 | **Edit locks** (one member edits a record at a time) | On by default; `EDIT_LOCKS_ENABLED=false` switches it off. Tune with `EDIT_LOCKS_TTL_SECONDS` (lease length, 120 — keep it above 60, since hidden tabs renew about once a minute), `EDIT_LOCKS_HEARTBEAT_SECONDS` (30), `EDIT_LOCKS_IDLE_MINUTES` (15) and `EDIT_LOCKS_PRUNE_AFTER_DAYS` (7). None of these are in `.env.example`; add the ones you change | `config/edit_locks.php` |
 | **Deleted-organization grace period** | On by default: an organization its owner deletes is hidden at once and permanently erased by `companies:purge-deleted` after `COMPANY_PURGE_AFTER_DAYS` (30). A site admin can restore it until then. Not in `.env.example`; add it if you change it | `config/companies.php` |
 | **Single sign-on** (OpenID Connect) | `SSO_ENABLED=true`, then **Site Admin → Single sign-on**; `SSO_ONLY=true` turns passwords off. See [Single sign-on](#single-sign-on-openid-connect) | `config/sso.php` |
@@ -692,12 +689,12 @@ decides, whatever their email address becomes. The first time:
 an organization of their own. An owner can let colleagues ask to join theirs instead, under
 **Settings → Users and roles → Who may ask to join**, by allowing the domain of the owner's own
 verified address. People who log in through the provider with a verified address at exactly that
-domain then see the organization's name and can ask; if several match, they choose. A domain where
-anyone can get an address, such as `gmail.com` or an internet provider's, can't be allowed, and one
-allowed earlier no longer counts. Asking
-gives no access: someone who may invite people approves the request and picks the roles.
-Turn off **Anyone may set up organizations** on the single sign-on page to let only site admins
-set up or restore one. Without a match, people are then told to ask for an invitation.
+domain then see the organization's name and can ask; if several match, they choose. A domain
+where anyone can get an address, such as `gmail.com` or an internet provider's, can't be
+allowed, and one allowed earlier no longer counts. Asking gives no access: someone who may
+invite people approves the request and picks the roles. Turn off **Anyone may set up
+organizations** on the single sign-on page to let only site admins set up or restore one.
+Without a match, people are then told to ask for an invitation.
 
 **If an address is later given to a new person, change the address on the old account** under
 **Site Admin → Users** before they log in. Don't disconnect it: an unconnected account is
@@ -769,7 +766,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `payroll:accrue-time-off` | daily 01:00 | Accrue time-off balances per each organization's policies |
 | `recurring:generate` | daily 02:00 | Generate due recurring invoices/bills/journal entries as **drafts** |
 | `depreciation:generate` | daily 02:30 | Draft the period's depreciation entries for due fixed assets |
-| `integrity:check` | daily 04:00 | Checks per organization — audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units a void left behind, and credit memo refunds booked in the wrong currency; email ops on failure. Invoices and bills closed against credit that is gone, and stock on hand that isn't worth what its inventory account holds, are only a warning: they don't fail the check or send an email |
+| `integrity:check` | daily 04:00 | Checks per organization — audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units a void left behind, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency; email ops on failure. Invoices and bills closed against credit that is gone, and stock on hand that isn't worth what its inventory account holds, are only a warning: they don't fail the check or send an email |
 | `insights:generate` | daily 05:00 | Compute each organization's daily "Did you know?" dashboard insight (one queued job per organization; idempotent per day) |
 | `rates:fetch` | daily 06:00 | Pull the day's FX rates (multi-currency) |
 | `reports:send-scheduled` | daily 07:00 | Email memorized reports on their schedules |
@@ -781,7 +778,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `backups:prune-expired` | daily | Delete expired organization backup files, and the uploads that failed or abandoned restores left behind (`RESTORE_UPLOAD_RETENTION_DAYS`). A file the storage refuses to delete is reported and tried again the next day |
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
 | `idempotency:prune` | daily | Delete expired REST API `Idempotency-Key` claims and the responses stored for retries (kept 24 hours) |
-| `webhooks:dispatch` | every minute | Queue the webhook deliveries whose next attempt is due: retries of failed deliveries (after 1, 5 and 15 minutes, 1, 2 and 4 hours, then 8 hours twice), any delivery whose first job never ran, and those waiting for room (at most `WEBHOOKS_MAX_QUEUED` per organization are queued at once). Retries wait in the database for this command instead of being re-queued with a delay, so they work on every queue driver |
+| `webhooks:dispatch` | every minute | Queue the webhook deliveries whose next attempt is due: retries of failed deliveries (after 1, 5 and 15 minutes, 1, 2 and 4 hours, then 8 hours twice), any delivery whose first job never ran, and those waiting for room (at most `WEBHOOKS_MAX_QUEUED` per organization are queued at once, and on a shared queue `WEBHOOKS_MAX_QUEUED_SHARED` for all of them). Retries wait in the database for this command instead of being re-queued with a delay, so they work on every queue driver |
 | `webhooks:prune` | daily | Delete webhook deliveries older than `WEBHOOKS_RETENTION_DAYS` (default 30) from the delivery log |
 | `sso:prune-sessions` | daily | Forget single sign-on logins whose session has expired (kept an hour past `SESSION_LIFETIME`) |
 | `connect:prune` | daily | Delete expired connect codes: the one-time codes an app swaps for an API key after someone approves it on the connect screen (each lasts 10 minutes) |
@@ -810,7 +807,7 @@ Not scheduled — run these by hand when you need them:
 | --- | --- |
 | `app:upgrade [--dry-run] [--verify] [--company=]` | **The upgrade command.** Runs pending migrations, then the post-upgrade data steps a release needs (`banking:backfill-line-memos`, `banking:backfill-reconciliation-stamps`, `backup:repair-encrypted-columns`, `currency:backfill-reversal-memos`, `access:sync-roles`, `deletions:purge-soft-deleted`, `accounts:mark-system-roles` and `contacts:recompute-balances`), and with `--verify` finishes with `integrity:check` (without alert emails). `--dry-run` reports what would run; `--company=` scopes the post-migration steps to one organization. The Docker entrypoint runs it on every boot unless `MIGRATE_ON_BOOT=false`, and the Forge deploy script calls it in place of `migrate --force`. See [`UPGRADING.md`](UPGRADING.md). |
 | `audit:verify {company?} [--full] [--no-alert]` | Verify the accounting audit-log **hash chain**; checks one organization, or all when omitted. A normal run resumes from the last saved checkpoint — pass `--full` to re-verify from genesis when you suspect tampering; `--no-alert` reports without logging or emailing. (Also runs nightly as part of `integrity:check`.) |
-| `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, voids that leave foreign-currency units behind, and credit memo refunds booked in the wrong currency. It also warns, without failing or emailing, about invoices and bills Close settled balance closed against credit that is gone. A difference between the stock on hand and its inventory account is a warning too: older versions could leave one. Count the stock and adjust the quantity if it is wrong, then correct the account with a journal entry for what is left. Voiding or changing a sale from before 1.6.0 later takes back exactly what it posted, so run the check again after that: part of the journal entry may have to be reversed. `--fix` recomputes drifted balance **and** document paid caches in place, marks a voided invoice or bill that shows as open void again, and opens the ones closed against credit that is gone, the newest first (look at them before you run it) (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`; and the refund check: void the refund and record it again); `--no-alert` reports without emailing. |
+| `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, voids that leave foreign-currency units behind, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency. It also warns, without failing or emailing, about invoices and bills Close settled balance closed against credit that is gone. A difference between the stock on hand and its inventory account is a warning too: older versions could leave one. Count the stock and adjust the quantity if it is wrong, then correct the account with a journal entry for what is left. Voiding or changing a sale from before 1.6.0 later takes back exactly what it posted, so run the check again after that: part of the journal entry may have to be reversed. `--fix` recomputes drifted balance **and** document paid caches in place, marks a voided invoice or bill that shows as open void again, and opens the ones closed against credit that is gone, the newest first (look at them before you run it) (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`; and the refund check: void the refund and record it again); `--no-alert` reports without emailing. |
 | `ops:monitor-failed-jobs [--window=] [--no-alert]` | Run the hourly failed-jobs digest by hand over a custom look-back window (minutes). |
 | `backup:export [<id or slug>…] [--all] [--output=<dir> [--keep=<n>]] [--verify] [--sync]` | Back up organizations to ZIP bundles. Without `--output`: an in-app backup on the configured backup disk (listed under Settings → Backup & Export for 7 days), queued unless `--sync`. With `--output`: straight into `<dir>/<slug>/<slug>-<UTC time>Z.zip` plus a `.sha256`, for a nightly cron; `--keep` prunes each organization's oldest. `--verify` runs `backup:verify` on each new backup. `--company=<id>` still works. See [Organization backups](#organization-backups). |
 | `backup:import <file> --owner=<id or email> [--sync] [--verify] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user (also `backup:restore`; `--user` still works). `--verify` restores synchronously, then compares every restored row with the backup. A backup made by an older version also gets the corrections of the `app:upgrade` data steps it predates, for the new organization only, and the output names any that failed. `--dry-run` inspects the bundle without writing. |
@@ -830,15 +827,18 @@ Not scheduled — run these by hand when you need them:
 | `banking:backfill-reconciliation-stamps {company?} [--dry-run]` | Un-clear the service-charge and interest lines a completed reconciliation replaced or left unticked, so the register's cleared balance matches the reconciliation; reconciliations whose ticked lines no longer line up (e.g. after a restore) are skipped and listed. `app:upgrade` runs it. |
 | `backup:repair-encrypted-columns {company?} [--dry-run]` | Encrypt, with this server's key, the employee SINs that a restore made before restores encrypted them stored unencrypted, so they read back exactly as they were stored. Values that are already encrypted are never touched; SINs that none of this server's keys decrypt (a database restored under another `APP_KEY`) are counted and reported per organization, not changed, and have to be entered again. Covers every encrypted column a backup carries, which today is only the SIN. Idempotent. `app:upgrade` runs it. |
 | `currency:backfill-reversal-memos {company?} [--dry-run]` | Copy each original line's foreign-currency amount and rate onto the void and Reverse reversal lines written without it, so a voided foreign document leaves no foreign units for revaluation to find, then re-open the invoices and bills Close settled balance had closed against a since-voided credit. Home amounts untouched; reversals edited since are skipped and listed. Idempotent. `app:upgrade` runs it. |
+| `access:sync-roles {company?} [--dry-run]` | Give every organization its predefined roles, and convert members and invitations that hold no role yet. Nobody's access changes. Idempotent. `app:upgrade` runs it. |
+| `deletions:purge-soft-deleted {company?} [--dry-run]` | Finish deletes that releases before 1.5 only hid: delete hidden drafts and unused list records for good, with a record of each, and bring list records still in use back as inactive. A hidden draft that something still links to, or that holds a journal entry or a Stripe payment, is listed and left alone. Idempotent. `app:upgrade` runs it. |
 | `accounts:mark-system-roles {company?} [--dry-run]` | Mark the accounts payroll and employee reimbursements post to, so they are found whatever their number and name, and add any that an organization with Payroll or Employees on is missing. Existing numbers, names and amounts are untouched. Where the reimbursements account can't be told for certain nothing is changed, and the output says to rename it back to "Employee Reimbursements Payable" under Accounts. Where pay runs were posted to an unrelated account that has one of payroll's numbers, it is listed and left in use. Idempotent. `app:upgrade` runs it. |
 | `contacts:recompute-balances {company?} [--dry-run]` | Bring the customer and vendor balances shown in lists, the contact reports and the MCP tools back to the general ledger, where a manual journal entry, an expense or a change of customer or vendor left them behind before 1.6.0. The ledger itself is untouched. Idempotent. `app:upgrade` runs it. |
 | `payroll:verify-slip-templates {year?}` | Verify the official T4 / T4A / RL-1 PDF templates still import, map, and render. Run it alongside the two `payroll:verify-*` commands after a year-end update. |
 
 Two older one-off data backfills also ship for upgrading data from before 1.0.0 and
-are **not** run by `app:upgrade` — run once if/when relevant:
+are **not** run by `app:upgrade` in 1.6.0 — run once if/when relevant:
 `migration:backfill-contact-links` (backfill `contact_id` onto AR/AP journal lines
 so GL-driven statements match aging) and `payroll:backfill-accounts` (create the
-system payroll GL accounts on existing Canadian organizations).
+system payroll GL accounts on existing Canadian organizations; 1.5.9 ran it, and
+`accounts:mark-system-roles` now does the same for organizations with Payroll on).
 
 ## Operating & maintenance
 
@@ -980,7 +980,7 @@ No clone needed — fetch the compose bundle for the release, configure, and sta
 
 ```bash
 mkdir lineledger && cd lineledger
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker
 curl -fsSLO "$base/docker-compose.yml"
 curl -fsSL  "$base/.env.example" -o .env
 curl -fsSLO "$base/backup.sh"
@@ -997,7 +997,7 @@ docker compose run --rm --no-deps app php artisan key:generate --show
 docker compose up -d
 ```
 
-Fetch from the tag you are deploying (`v1.6.0-rc.1` above), not `main` — the compose
+Fetch from the tag you are deploying (`v1.6.0` above), not `main` — the compose
 file, entrypoint and scripts on `main` may already describe the next release.
 
 **Set up mail before anyone else registers.** Invitations, password resets and alerts
@@ -1112,7 +1112,7 @@ Release notes and anything a specific version needs are in
 
 ```bash
 ./backup.sh                                # 1. DB dump + storage volume + .env into ./backups
-# 2. in .env, pin the release:  LINELEDGER_VERSION=1.6.0-rc.1
+# 2. in .env, pin the release:  LINELEDGER_VERSION=1.6.0
 docker compose pull && docker compose up -d   # 3. new image; app:upgrade runs on boot
 docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and prove the books
 ```
@@ -1127,7 +1127,7 @@ yourself once the backup is confirmed. Step 4 is idempotent: with nothing left t
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.5.10` (exact release), `1.5` (moves with patch releases on the 1.5
+Image tags: `1.6.0` (exact release), `1.6` (moves with patch releases on the 1.6
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -1138,20 +1138,20 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.5.10`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.6.0`), and
 is what every install follows unless you choose otherwise. **Next** gets release
-candidates as well (`1.6.0-rc.1`, then `-rc.2` …): the next minor release, tested
+candidates as well (`1.7.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
-both channels, so a next install moves onto `1.6.0` when it ships.
+both channels, so a next install moves onto `1.7.0` when it ships.
 
 | | Stable (default) | Next |
 | --- | --- | --- |
-| Docker (`LINELEDGER_VERSION`) | an exact release, `1.5`, or `latest` | `next`, or an exact candidate such as `1.6.0-rc.1` |
+| Docker (`LINELEDGER_VERSION`) | an exact release, `1.6`, or `latest` | `next`, or an exact candidate such as `1.7.0-rc.1` |
 | DigitalOcean Droplet | `lineledger channel stable` | `lineledger channel next`, then `lineledger upgrade` |
 | DigitalOcean App Platform | `./deploy.sh` (image tag `latest`) | `./deploy.sh --tag next`, or the image tag in the app's settings |
 | Forge / bare metal | check out a `vX.Y.Z` tag, or deploy `main` | check out a `vX.Y.Z-rc.N` tag, or deploy the `next` branch |
 
-Release candidates never reach stable: `latest` and `1.6` don't move for them,
+Release candidates never reach stable: `latest` and `1.7` don't move for them,
 and GitHub marks them pre-releases, so `lineledger upgrade` and the Droplet
 installer skip them on stable. Run next only on an install you can restore. Back
 up before each candidate, and read its section in [`UPGRADING.md`](UPGRADING.md):
@@ -1327,8 +1327,11 @@ install (under the same `APP_KEY`, or one in `APP_PREVIOUS_KEYS`).
 
 A restore onto another install matches people by email. Only an account whose
 address is verified counts, so a stranger can't register a colleague's address
-and join the copy. Work by someone with no account there, or with an unverified
-one, is attributed to whoever restores, and their personal settings are left out.
+and join the copy. A restore in the app also matches only people who already
+share an organization with whoever restores; one from the command line or by a
+site admin matches any verified account (see `RESTORE_USER_MATCHING` under
+[Environment](#environment)). Everyone else's work is attributed to whoever
+restores, and their personal settings are left out.
 
 ### HTTPS / reverse proxy
 
@@ -1465,7 +1468,7 @@ There is nothing to configure before the first visit.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/digitalocean/droplet/install.sh | bash
    ```
 
    Pick a size with at least 2 GB of memory, and turn on **Backups** while
@@ -1522,7 +1525,7 @@ The only questions are your mail settings. You need [`doctl`](https://docs.digit
 brew install doctl jq        # or your platform's package manager
 doctl auth init              # paste a DigitalOcean API token with write access
 
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/digitalocean
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0/docker/digitalocean
 curl -fsSLO "$base/deploy.sh"
 curl -fsSLO "$base/app.yaml"
 chmod +x deploy.sh
@@ -1809,7 +1812,7 @@ things around it — take a backup before you click, and read
 [`UPGRADING.md`](UPGRADING.md) for anything the release needs beyond what
 `app:upgrade` does on its own. To upgrade by tag rather than by whatever is on
 `main`, swap the `git pull` line for
-`git fetch --tags origin && git checkout v1.6.0-rc.1` (or point the Forge site at a
+`git fetch --tags origin && git checkout v1.6.0` (or point the Forge site at a
 release branch), so a deploy always lands on a version you chose. After the deploy,
 `php artisan app:upgrade --verify` proves the ledger still reconciles, and
 `proof:generate` refreshes `/verification` if you publish it.

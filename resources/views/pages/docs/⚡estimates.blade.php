@@ -117,7 +117,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open the estimate.') }}</li>
             <li>{{ __('Open the Actions menu in the top-right corner and choose Send by email.') }}</li>
-            <li>{{ __('Check To, which starts from the customer’s email address. Separate several addresses with commas, and add CC or BCC if you need them — up to 10 addresses in all.') }}</li>
+            <li>{{ __('Check To, which starts from the customer’s email address. Separate several addresses with commas, and add CC or BCC if you need them — up to 10 addresses in all.') }} {{ __('Tick “CC my business email” to copy your organization’s email addresses, shown under the box.') }}</li>
             <li>{{ __('Change the Subject and Message if you like. The message starts from the customer’s own, on the Payment & billing tab of the customer form, or else from the one in Settings → Invoices.') }}</li>
             <li>{{ __('Select Send. The email is queued, and the estimate lists it under Emails with the date, the sender, and the recipients.') }}</li>
         </ol>

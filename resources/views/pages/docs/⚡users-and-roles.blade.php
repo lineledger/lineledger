@@ -203,12 +203,12 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         </flux:text>
         <p><strong>{{ __('To answer a request:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('The Owner gets an email about each request. Open the Users tab and find the person under Requests to join.') }}</li>
-            <li>{{ __('Select Approve, choose one or more roles, then select Approve again. They can open the organization straight away and get an email saying so.') }}</li>
+            <li>{{ __('The Owner gets an email about each request. The Owner, or anyone whose role lets them invite people, can answer it: open the Users tab and find the person under Requests to join.') }}</li>
+            <li>{{ __('Select Approve, choose one or more roles, then select Approve again. They can open the organization straight away and get an email saying so. You can only give permissions you hold yourself.') }}</li>
             <li>{{ __('Or select Decline. They can’t ask again, but you can still invite them.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Until a request is approved, the person sees nothing in the organization but its name. Removing a domain stops new requests from it; people who have already joined keep their access.') }}
+            {{ __('Until a request is approved, the person sees nothing in the organization but its name, and can take the request back with Withdraw request. Removing a domain stops new requests from it; people who have already joined keep their access.') }}
         </flux:text>
 
         {{-- ─────────────────────── Narrowing access ─────────────────────── --}}

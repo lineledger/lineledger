@@ -49,7 +49,7 @@ new #[Title('Documentation — Self-hosting & upgrades')] class extends Componen
         />
 
         <flux:text>
-            {{ __('An instance backup is what this page is about: a database dump plus the storage volume plus .env, taken outside the app by the operator. It captures every organization at once, every user account, the audit-log triggers, and the site settings, and restoring it puts the whole server back exactly as it was. Organization backups cannot do that — they carry one organization’s records, not user accounts, passkeys, or site settings, and a restore matches users by email and attributes the rest to whoever restores — so keep taking instance backups even if every Owner downloads their own ZIPs. Organization backups land in the storage volume (or on BACKUP_DISK when you use S3), which is one more reason the storage archive belongs in every instance backup. See') }}
+            {{ __('An instance backup is what this page is about: a database dump plus the storage volume plus .env, taken outside the app by the operator. It captures every organization at once, every user account, the audit-log triggers, and the site settings, and restoring it puts the whole server back exactly as it was. Organization backups cannot do that — they carry one organization’s records, not user accounts, passkeys, or site settings, and a restore adds only the people it can match by email, and credits the work of everyone else to whoever restores — so keep taking instance backups even if every Owner downloads their own ZIPs. Organization backups land in the storage volume (or on BACKUP_DISK when you use S3), which is one more reason the storage archive belongs in every instance backup. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Backup & export') }}</a>
             {{ __('for how an Owner creates one, and') }}
             <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Create an organization') }}</a>
@@ -109,18 +109,18 @@ cp .env ~/lineledger-env-$(date +%Y%m%d) &amp;&amp; chmod 600 ~/lineledger-env-$
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Read the release’s notes (see Where to read what changed below) and fetch the release’s docker-compose.yml, backup.sh, and restore.sh if the notes say they changed.') }}</li>
             <li>{{ __('Run ./backup.sh and confirm the three files landed.') }}</li>
-            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.5.10. The line ships commented out, so uncomment it the first time.') }}</li>
+            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.6.0. The line ships commented out, so uncomment it the first time.') }}</li>
             <li>{{ __('Pull the new image and recreate the containers. The app container runs app:upgrade on boot, and the queue and scheduler containers wait until the app is healthy, so the workers never run new code against the old database.') }}</li>
             <li>{{ __('Confirm and prove the books.') }}</li>
         </ol>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>./backup.sh
-# in .env:  LINELEDGER_VERSION=1.5.10
+# in .env:  LINELEDGER_VERSION=1.6.0
 docker compose pull &amp;&amp; docker compose up -d
 docker compose logs -f app        # wait for "LineLedger ready (role: app)"
 docker compose exec app php artisan app:upgrade --verify</code></pre>
 
         <flux:text>
-            {{ __('Pinning matters. The image tag 1.5.10 is one exact release; 1.5 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
+            {{ __('Pinning matters. The image tag 1.6.0 is one exact release; 1.6 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Run the upgrade step yourself') }}">
@@ -138,12 +138,17 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
         </ol>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>php artisan app:upgrade --verify</code></pre>
 
+        <flux:heading size="md" class="mt-6">{{ __('DigitalOcean') }}</flux:heading>
+        <flux:text>
+            {{ __('On a DigitalOcean Droplet set up with the LineLedger installer, run lineledger upgrade. It makes a backup, takes the new compose file, moves to the newest release and runs app:upgrade --verify. On DigitalOcean App Platform, back up the database, then run ./deploy.sh again.') }}
+        </flux:text>
+
         <x-docs.callout type="note" heading="{{ __('What a good result looks like') }}">
             {{ __('app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going.') }}
         </x-docs.callout>
 
-        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.6.0-rc.1') }}">
-            {{ __('Take the backup first. 1.6.0-rc.1 adds 28 migrations and one new data step, which corrects the customer and vendor balances shown in lists; app:upgrade runs them, seven data steps in all. It is a release candidate, so run it on an install you can restore from a backup. No setting has to change: single sign-on and webhooks do nothing until someone sets them up. Your 1.5.8 Docker compose file still works; the new one gives webhooks a queue of their own. No posted document or filed return is changed, but some reports show other figures for past periods, and UPGRADING.md lists which and what to check. Going back to 1.5.8 needs no restore if you have only upgraded and looked around; once you have worked in 1.6.0, restore the backup.') }}
+        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.6.0') }}">
+            {{ __('Take the backup first. 1.6.0 adds 34 migrations and two new data steps: one marks the accounts payroll and reimbursements post to and adds any that are missing, the other corrects the customer and vendor balances shown in lists. app:upgrade runs them, eight data steps in all. No setting has to change: single sign-on and webhooks do nothing until someone sets them up. Your 1.5.10 Docker compose file still works; the new one gives webhooks a queue of their own. No posted document or filed return is changed, but some reports show other figures for past periods, and UPGRADING.md lists which and what to check. Going back to 1.5.10 needs no restore if you have only upgraded and looked around; once you have worked in 1.6.0, restore the backup. If the upgrade is interrupted, fix what stopped it and run php artisan app:upgrade again: it goes on from where it stopped. Some people and API keys need a new permission, for example to add a payment line to an invoice; UPGRADING.md lists them under What needs new permission.') }}
         </x-docs.callout>
 
         <flux:text>
@@ -153,7 +158,7 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
         {{-- ───────────────────────────── Roll back ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Roll back') }}</flux:heading>
         <flux:text>
-            {{ __('A rollback is a restore of the backup you took before the upgrade, onto the previous release’s code. Re-pinning the old version on its own is not enough — that runs old code against a newer database — and you should never use migrate:rollback on a live ledger: its reverse steps drop columns and tables that now hold data, and some changes cannot be reversed at all. Anything entered after the backup was taken is lost either way, so decide quickly.') }}
+            {{ __('A rollback is a restore of the backup you took before the upgrade, onto the previous release’s code, unless that release’s section of UPGRADING.md says no restore is needed. Re-pinning the old version on its own is not enough — that runs old code against a newer database — and you should never use migrate:rollback on a live ledger: its reverse steps drop columns and tables that now hold data, and some changes cannot be reversed at all. Anything entered after the backup was taken is lost either way, so decide quickly.') }}
         </flux:text>
 
         <p><strong>{{ __('To roll back a Docker installation:') }}</strong></p>
@@ -164,7 +169,7 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
             <li>{{ __('Prove the books: run integrity:check (or app:upgrade --verify on a release that has it) and fix nothing until it passes.') }}</li>
         </ol>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>docker compose stop app queue scheduler
-# in .env:  LINELEDGER_VERSION=1.1.0
+# in .env:  LINELEDGER_VERSION=1.5.10
 ./restore.sh backups/lineledger-db-&lt;ts&gt;.sql.gz backups/lineledger-storage-&lt;ts&gt;.tar.gz</code></pre>
 
         <flux:text>
@@ -261,8 +266,8 @@ chmod 700 ~/lineledger-backup.sh
             {{ __('Every backup you cannot restore is a guess. Restore one onto a scratch machine or a second Docker project now and then, run php artisan integrity:check on the result, and you will know the day you need it that the routine works. Set OPS_ALERT_EMAIL in .env to your own inbox, too: the scheduler emails that address within the hour whenever a queued job fails, which is the usual reason an organization backup never reaches Ready.') }}
         </flux:text>
 
-        {{-- ─────────────────── Branding, region, and language ────────────────── --}}
-        <flux:heading size="lg" class="mt-8">{{ __('Branding, region, and language') }}</flux:heading>
+        {{-- ─────────────────── Optional settings ────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Optional settings') }}</flux:heading>
         <flux:text>
             {{ __('A handful of optional .env settings make an installation your own. All of them have safe defaults, and a change takes effect once the configuration is reloaded — recreate the containers on Docker, or redeploy on Forge.') }}
         </flux:text>
@@ -272,8 +277,13 @@ chmod 700 ~/lineledger-backup.sh
             <li>{{ __('BRAND_SHOW_PROJECT_LINKS=false drops the version link and the AGPL-3.0, Source, and Legal links from the footer, leaving the copyright line and a plain version number. Read the note in config/brand.php first: the Source link is how the app offers its source code to the people using it, which section 13 of the AGPL-3.0 requires of anyone running a modified version as a network service. Hiding the link does not remove that obligation.') }}</li>
             <li>{{ __('SUPPORT_ENABLED=false removes Support from the account menus and turns off /support, for an installation whose support runs somewhere else. Tickets already raised are kept and stay readable under Site administration.') }}</li>
             <li>{{ __('WEBHOOKS_ENABLED=false turns outbound webhooks off for everyone on the installation: nothing more is sent, not even what is already on the queue, and Settings → Webhooks and its part of the API stop answering. Restart the queue worker after changing it. Endpoints are kept and work again once it is back on, but what happened in between is not sent.') }}</li>
+            <li>{{ __('WEBHOOKS_QUEUE=webhooks gives webhooks a queue of their own, so a receiver that is slow to answer doesn’t hold up mail or backups. The 1.6.0 Docker compose file already does this. Anywhere else, first change the worker to queue:work --queue=default,webhooks, then set it; the other way round, webhooks are never sent.') }}</li>
+            <li>{{ __('WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true lets webhooks go to an address on your own network. Without it, only addresses on the public internet are called. Leave it off if you host organizations you don’t know.') }}</li>
             <li>{{ __('SSO_ENABLED=true lets people log in through your own identity provider (Microsoft Entra ID, Keycloak, Authentik or another that speaks OpenID Connect). Set the provider up under Site Admin → Single sign-on; SSO_ONLY=true then turns LineLedger’s own passwords off.') }}</li>
             <li>{{ __('CONNECT_LINK_ENABLED=false turns off the connect link, by which an app collects its own API key once someone approves it. The link then shows a page that says so, and a connection already under way can’t be finished. Keys that apps already received keep working until they are revoked under Settings → Security → API keys, where each has a Connected app badge.') }}</li>
+            <li>{{ __('RESTORE_USER_MATCHING=restorer makes a restored organization start with only the person who restored it. Left at instance, the default, people who already share an organization with them join it too; a restore by a site admin or from the command line matches anyone on the server.') }}</li>
+            <li>{{ __('UPDATE_CHECK_ENABLED=false stops LineLedger from asking GitHub for the newest releases, which Settings → About shows. The request says nothing about your installation.') }}</li>
+            <li>{{ __('LINELEDGER_CHANNEL (stable or next) is the channel Settings → About compares your version with. Next includes release candidates. Left blank, a release candidate counts as next and any other release as stable.') }}</li>
             <li>{{ __('APP_LOCALE sets the default language — en or fr — for anyone who has not picked one, and for documents of an organization or customer with no language set. It ships as en.') }}</li>
             <li>{{ __('APP_REGION (CA, US, or GB) picks which LineLedger marketing site the footer’s Legal link points to and, when files are on S3, which bucket region storage:check expects (ca-central-1 for CA, eu-west-2 for GB). Left blank it follows the host name: .ca is Canada, .uk is the United Kingdom, anything else the United States. It has nothing to do with the country of the organizations you host — any installation can hold Canadian, US, and UK organizations side by side.') }}</li>
             <li>{{ __('APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher and the country label under the logo, shown to signed-out visitors, only appear on those hosts, so on your own domain you never need to change them.') }}</li>
@@ -287,7 +297,10 @@ chmod 700 ~/lineledger-backup.sh
         {{-- ──────────────────── Which version am I running ────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Which version am I running') }}</flux:heading>
         <flux:text>
-            {{ __('The footer answers this from inside the app. At the bottom of the dashboard — and of every documentation page, the sign-in page, and the new-organization wizard — the footer reads the copyright line, then the version — v1.6.0-rc.1, say — then AGPL-3.0, Source, and Legal. The version is a link: select it to open that release’s page on GitHub in a new tab. The number comes from the VERSION file shipped with the release itself, so it cannot drift from the code you deployed, and the same number is stamped into every organization backup — the Restore from backup screen shows it as the Bundle app version and warns of an App version mismatch when the ZIP came from a different release.') }}
+            {{ __('The footer answers this from inside the app. At the bottom of the dashboard — and of every documentation page, the sign-in page, and the new-organization wizard — the footer reads the copyright line, then the version — v1.6.0, say — then AGPL-3.0, Source, and Legal. The version is a link: select it to open that release’s page on GitHub in a new tab. The number comes from the VERSION file shipped with the release itself, so it cannot drift from the code you deployed, and the same number is stamped into every organization backup — the Restore from backup screen shows it as the Bundle app version and warns of an App version mismatch when the ZIP came from a different release.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Settings → About says more: your version and its release date, the channel you follow, and the newest release, so you can see whether an upgrade is waiting. Site admins also see the upgrade steps and the system details to include when they report a problem.') }}
         </flux:text>
 
         <x-docs.figure
@@ -317,7 +330,7 @@ chmod 700 ~/lineledger-backup.sh
         </ul>
 
         <x-docs.callout type="warning" heading="{{ __('One release at a time') }}">
-            {{ __('Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0 → 1.5.0, running each release’s steps in turn. Skipping a release skips its behaviour notes and the checks its section asks you to make, and leaves you upgrading two releases’ worth of database changes with one backup to fall back on.') }}
+            {{ __('Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0 → 1.5.0 → 1.6.0, running each release’s steps in turn. Skipping a release skips its behaviour notes and the checks its section asks you to make, and leaves you upgrading two releases’ worth of database changes with one backup to fall back on.') }}
         </x-docs.callout>
 
         <flux:text>
