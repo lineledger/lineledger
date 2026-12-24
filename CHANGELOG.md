@@ -240,26 +240,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **The employee and customer portals now need separate sign-ins.** A link sent with an
-  invoice, statement or reminder opens the customer portal only; pay statements and tax slips
-  need a sign-in made at the employee portal. An employee who is also a customer can still open
-  their invoices from the employee sign-in. Employees who are signed in when you upgrade have
-  to sign in again. Adds a migration (`portal_login_links.audience`).
-- **Changing a contact's email address ends their open portal sessions.**
-- **People who share an email address each get their own portal sign-in link**, in an email
-  that names them, and a portal password signs in the person it belongs to. If two of them
-  chose the same password, they sign in with a link.
-- **An API key needs its own write scope for each portal a contact signs in to**
-  (`customers:write`, `employees:write`) to change that contact's email address, as well as its
-  creator's permissions.
-- **Adding an employee who isn't a customer yet as a member needs permission to modify
-  employees.**
-- The Cheques list shows payroll cheques only to members who can open pay runs.
-- The Vendor Activity report lists vendors only, and shows a vendor's payroll entries only to
-  members who can open pay runs, on screen and in its downloads.
-- Changing the bill, invoice or tax chosen for a line in For Review now needs Modify on
-  Banking, like accepting it. Members without it see these choices as read-only.
-- The bank register's balances can be read only with View balance.
 - **A payment line on an invoice now needs permission on payments.** Adding a Payment item to
   an invoice, on a draft too, needs Create on payments received; changing its item or amount
   needs Modify, and removing it needs Delete. The Sales role can therefore no longer record a
@@ -280,22 +260,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saying so.
 - **API: updating a bank reconciliation with many marked lines is much faster.** The lines are
   checked together instead of one query each.
-- **AI assistant writes are confirmed by whoever proposed them.** An API key confirms only
-  proposals made with that key, and a person signed in with OAuth confirms their own from any
-  app they connected.
-- **Confirming a proposal twice at the same moment saves it once.** The second confirmation
-  returns the first one's result.
-- **A proposal's preview shows everything it will save**: the due date, memo, message to the
-  customer, vendor reference and line memos, each kept on one line.
-- **Disabling an account also ends AI connections still being set up.** A disabled account's
-  connection is refused outright, and approvals not yet collected are cancelled when an account
-  is disabled, a member is removed or a connected app is revoked.
-- **The MCP contact listings follow the Customers and Vendors permissions separately**, and
-  looking up an account's activity by contact no longer finds employees for someone who can't
-  view Employees.
-- **The screen that connects an AI app shows the address you will be sent to**, the
-  organizations the app will reach and what it can do there. Registering a new AI app is now
-  limited per address.
 - **Requests to join an organization compare email domains exactly.** Accented domains are kept
   in their DNS form and never taken for the unaccented one, and the domain is checked again
   when a request is approved.
@@ -2063,6 +2027,58 @@ migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
 
 - **Livewire updated to 4.4.13.** Its release notes list security fixes and recommend
   updating. People with a page open during the upgrade should refresh it.
+
+## [1.5.10] - 2026-12-24
+
+**Highlights.** A security release. **Upgrade now if you use payroll.** The sign-in link
+emailed with an invoice, statement or reminder could also open the employee portal, with that
+person's pay statements and tax slips, when the customer is an employee too. The Cheques list
+and the Vendor Activity report showed net pay to members who can't open pay runs. AI assistant
+connections are tightened, and two dependencies have security updates. One migration, no new
+settings. See `UPGRADING.md`.
+
+### Security
+
+- **The employee and customer portals now need separate sign-ins.** A link sent with an
+  invoice, statement or reminder opens the customer portal only; pay statements and tax slips
+  need a sign-in made at the employee portal. An employee who is also a customer can still open
+  their invoices from the employee sign-in. Employees who are signed in when you upgrade have
+  to sign in again. Adds a migration (`portal_login_links.audience`).
+- **Changing a contact's email address ends their open portal sessions.**
+- **People who share an email address each get their own portal sign-in link**, in an email
+  that names them, and a portal password signs in the person it belongs to. If two of them
+  chose the same password, they sign in with a link.
+- **An API key needs its own write scope for each portal a contact signs in to**
+  (`customers:write`, `employees:write`) to change that contact's email address, as well as its
+  creator's permissions.
+- **Adding an employee who isn't a customer yet as a member needs permission to modify
+  employees.**
+- The Cheques list shows payroll cheques only to members who can open pay runs.
+- The Vendor Activity report lists vendors only, and shows a vendor's payroll entries only to
+  members who can open pay runs, on screen and in its downloads.
+- Changing the bill, invoice or tax chosen for a line in For Review now needs Modify on
+  Banking, like accepting it. Members without it see these choices as read-only.
+- The bank register's balances can be read only with View balance.
+- **AI assistant writes are confirmed by whoever proposed them.** An API key confirms only
+  proposals made with that key, and a person signed in with OAuth confirms their own from any
+  app they connected.
+- **Confirming a proposal twice at the same moment saves it once.** The second confirmation
+  returns the first one's result.
+- **A proposal's preview shows everything it will save**: the due date, memo, message to the
+  customer, vendor reference and line memos, each kept on one line.
+- **Disabling an account also ends AI connections still being set up.** A disabled account's
+  connection is refused outright, and approvals not yet collected are cancelled when an account
+  is disabled, a member is removed or a connected app is revoked.
+- **The MCP contact listings follow the Customers and Vendors permissions separately**, and
+  looking up an account's activity by contact no longer finds employees for someone who can't
+  view Employees.
+- **The screen that connects an AI app shows the address you will be sent to**, the
+  organizations the app will reach and what it can do there. Registering a new AI app is now
+  limited per address.
+- **OpenSpout updated to 5.16.2** for GHSA-84qc-g7hh-cwgg: a crafted XLSX or ODS file could use
+  up the server's memory when it was read, as when a bank statement is imported. Lock file only.
+- **pki-framework updated to 1.6.5** for GHSA-p4fv-3wh4-fgcj: a crafted certificate chain could
+  keep the server busy. Lock file only.
 
 ## [1.5.9] - 2026-12-22
 
@@ -5274,6 +5290,7 @@ general ledger as the single source of truth.
 
 [Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0-rc.1...HEAD
 [1.6.0-rc.1]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.6.0-rc.1
+[1.5.10]: https://github.com/lineledger/lineledger/compare/v1.5.9...v1.5.10
 [1.5.9]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7

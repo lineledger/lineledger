@@ -39,15 +39,16 @@ server.
 ## Status
 
 This is the `next` branch, at **1.6.0-rc.1**, released December 20, 2026: the first
-release candidate for 1.6.0. It brings payroll for 2027 (Canada only, experimental), single
-sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the REST API
-parts a WooCommerce plug-in needs, which are a beta. It also corrects reports, sales tax,
-payroll slips, stock costing, foreign currency, bank statement reading and imports. It
-carries everything in 1.5.8. Release candidates reach only installs on the
-[next channel](#release-channels). The newest stable release is **1.5.9**, released
-December 22. **Upgrade soon if you run payroll:** with most of the setup wizard's industry
-charts, pay runs posted wages, CPP and other deductions to unrelated accounts that had
-payroll's numbers. `next` has the same fix, which the next release candidate will carry.
+release candidate for 1.6.0. It brings payroll for 2027 (Canada only, experimental),
+single sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the
+REST API parts a WooCommerce plug-in needs, which are a beta. It also corrects reports,
+sales tax, payroll slips, stock costing, foreign currency, bank statement reading and
+imports. It carries everything in 1.5.8. Release candidates reach only installs on the
+[next channel](#release-channels). The newest stable release is **1.5.10**, released
+December 24. It is a security release: **upgrade now if you use payroll.** The link
+emailed with an invoice or statement could also open the employee portal, with pay
+statements and tax slips, for someone who is both a customer and an employee. 1.6.0-rc.1
+has the same problem; `next` has the fix, which the next release candidate will carry.
 
 [`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
 [`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,
@@ -59,7 +60,7 @@ Canada only, and it is experimental.** It covers every province and territory, Q
 included. There is no payroll for the United States, the United Kingdom or any other
 country. Check each pay run against the CRA's Payroll Deductions Online Calculator (PDOC),
 or Revenu Québec's WebRAS for Quebec, before you pay employees or send a remittance.
-LineLedger 1.5.9 and earlier refuse pay dates after December 31, 2026.
+LineLedger 1.5.10 and earlier refuse pay dates after December 31, 2026.
 
 The software is provided **as is, used at your own risk, and is not a substitute for
 professional accounting or tax advice**. Please read the
@@ -1119,14 +1120,14 @@ docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and pro
 The app container's entrypoint runs `php artisan app:upgrade` on every boot —
 pending migrations, then the post-upgrade data steps the releases ship (since 1.1.0,
 the two `banking:backfill-*` commands; 1.2.0 through 1.3.1 add none; 1.4.0 adds
-`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none; 1.5.2 adds none; 1.5.3 adds none; 1.5.4 adds none; 1.5.5 adds none; 1.5.6 adds none; 1.5.7 adds none; 1.5.8 adds none; 1.5.9 adds `payroll:backfill-accounts`, which 1.6.0 replaces with `accounts:mark-system-roles`, and 1.6.0 also adds `contacts:recompute-balances`) — and the workers wait for it to become
+`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none; 1.5.2 adds none; 1.5.3 adds none; 1.5.4 adds none; 1.5.5 adds none; 1.5.6 adds none; 1.5.7 adds none; 1.5.8 adds none; 1.5.9 adds `payroll:backfill-accounts`, which 1.6.0 replaces with `accounts:mark-system-roles`; 1.5.10 adds none; 1.6.0 also adds `contacts:recompute-balances`) — and the workers wait for it to become
 healthy. Set `MIGRATE_ON_BOOT=false` in `.env` if you would rather the container
 boot on the old schema and run `docker compose exec app php artisan app:upgrade`
 yourself once the backup is confirmed. Step 4 is idempotent: with nothing left to
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.5.9` (exact release), `1.5` (moves with patch releases on the 1.5
+Image tags: `1.5.10` (exact release), `1.5` (moves with patch releases on the 1.5
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -1137,7 +1138,7 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.5.9`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.5.10`), and
 is what every install follows unless you choose otherwise. **Next** gets release
 candidates as well (`1.6.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
