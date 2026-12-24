@@ -65,7 +65,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/payroll/settings.png') }}"
-            alt="{{ __('The Settings → Payroll page with the CRA payroll program, Revenu Québec source deductions, Defaults, Contact & work location, Workers’ compensation, and Pay statement blocks') }}"
+            alt="{{ __('The Settings → Payroll page with the CRA payroll program, Revenu Québec source deductions, Defaults, Contact & work location, Workers’ compensation, and Pay statement blocks, the last with the Emailed pay statements choices') }}"
             caption="{{ __('Settings → Payroll. The remittance frequency drives the remitting periods and due dates on the PD7A; the workers’ comp table feeds the Workers’ comp report.') }}"
         />
 
@@ -268,7 +268,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/payroll/pay-run.png') }}"
-            alt="{{ __('A posted pay run showing per-employee Gross, CPP, QPP, EI, QPIP, Fed tax, Prov tax, Quebec tax, and Net with a Stub button on each row and a Total row, Gross, Deductions, Net pay, and Employer cost tiles across the top, and the Cheques table beneath') }}"
+            alt="{{ __('A posted pay run showing per-employee Gross, CPP, QPP, EI, QPIP, Fed tax, Prov tax, Quebec tax, and Net with a Stub button and an envelope button on each row and a Total row, an Email pay statements button at the top right, Gross, Deductions, Net pay, and Employer cost tiles across the top, and the Cheques table beneath') }}"
             caption="{{ __('A posted pay run. The tiles total gross, deductions, net pay, and employer cost; each row breaks down one employee’s cheque and opens their pay statement; the Cheques table lists what was written.') }}"
         />
 

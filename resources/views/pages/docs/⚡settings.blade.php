@@ -24,6 +24,11 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <flux:text>
             {{ __('Settings → About shows the version you are running, when it was released, and whether a newer one is out on your release channel (Stable, or Next for release candidates too). What’s new in this version opens the changelog on GitHub in a new window. The newest releases are looked up on GitHub, at most every six hours unless a site admin checks again; nothing about you or your organization is sent.') }}
         </flux:text>
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/settings/about.png') }}"
+            alt="{{ __('The Settings → About page with the version, release date and channel, the update steps for Forge, Docker and Droplet, the system details, and the help links') }}"
+            caption="{{ __('Settings → About, as a site admin sees it. Everyone else sees the version, release date and channel, without the update steps and system details.') }}"
+        />
         <flux:text>
             {{ __('Site admins also see how to update each kind of install, and the server’s PHP and database versions to copy into a bug report. Updating itself happens on the server, never from this page.') }}
         </flux:text>
