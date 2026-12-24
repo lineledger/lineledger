@@ -8,11 +8,13 @@ use App\Support\Desktop\DatabaseCopy;
 use App\Support\Desktop\DesktopSessions;
 use App\Support\Desktop\RecoveryCodes;
 use App\Support\Desktop\UpdateState;
+use App\Support\MailSettings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -346,6 +348,35 @@ it('keeps the key and the caches in the data folder, one cache folder to a build
         ->and("{$this->folder}/bootstrap/cache/older")->not->toBeDirectory()
         ->and($run())->toBe($first);
 })->skipOnWindows();
+
+it('lets a new person in without confirming an email address', function () {
+    // The packaged app's own mail settings.
+    $settings = Dotenv\Dotenv::parse(File::get(base_path('desktop/app.env')));
+    config(['mail.default' => $settings['MAIL_MAILER'], 'mail.mailers.smtp.host' => $settings['MAIL_HOST']]);
+    expect(MailSettings::configured())->toBeFalse();
+    User::query()->delete();
+    Notification::fake();
+
+    $this->post(route('register.store'), [
+        'name' => 'New Person', 'email' => 'new@example.com', 'terms' => '1',
+        'password' => 'a-Long-passphrase-42', 'password_confirmation' => 'a-Long-passphrase-42',
+    ])->assertSessionHasNoErrors();
+
+    $user = User::firstWhere('email', 'new@example.com');
+    $this->assertAuthenticatedAs($user);
+    expect($user->site_admin)->toBeTrue()->and($user->hasVerifiedEmail())->toBeTrue();
+    Notification::assertNothingSent();
+
+    // An account made before this was fixed, or whose address changed, gets in too.
+    $user->forceFill(['email_verified_at' => null])->save();
+    RecoveryCodes::save($user, RecoveryCodes::generate());
+    actAsCompanyOwner($this->company, $user);
+    $this->get(route('profile.edit'))->assertOk();
+    $this->get(route('dashboard', $this->company))->assertOk()
+        ->assertSeeHtml('data-test="mail-banner-set-up"')
+        ->assertDontSeeHtml('data-test="mail-banner-enable-2fa"');
+    $this->withSession(['auth.password_confirmed_at' => time()])->get(route('admin.mail'))->assertOk();
+});
 
 it('exists only on the desktop', function () {
     unset($_ENV['LINELEDGER_DESKTOP'], $_SERVER['LINELEDGER_DESKTOP']);
