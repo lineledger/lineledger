@@ -209,7 +209,7 @@ final class CompanyImporter
 
             // users.json → [oldUserId => newUserId] map.
             $bundleUsers = $this->readBundleUsers($extractedDir);
-            $remap = $this->userRemap->build($bundleUsers, $restore->requestedBy, $trace->matchUsersByEmail);
+            $remap = $this->userRemap->build($bundleUsers, $restore->requestedBy, $trace->matchUsersByEmail, $restore->from_console);
             $userIdMap = $remap['map'];
             $fallbackUserIds = array_values(array_map(
                 static fn (array $match): int => $match['old_id'],

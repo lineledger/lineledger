@@ -3,7 +3,10 @@
 use App\Actions\Banking\BulkCategorizeStatementLines;
 use App\Actions\Banking\BulkSetStatementLineStatus;
 use App\Enums\AccountSubtype;
+use App\Enums\Activity;
+use App\Enums\BankStatementImportStatus;
 use App\Enums\CompanyRole;
+use App\Enums\PermissionAction;
 use App\Enums\StatementLineMatchStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Models\Account;
@@ -13,8 +16,10 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Expense;
 use App\Models\JournalEntry;
+use App\Models\TaxCode;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Support\Access\Grant;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -252,4 +257,46 @@ it('bulk categorize can name a vendor, recording outflows as expenses to them', 
         ->and($out->fresh()->createdJournalEntry->source_type)->toBe(Expense::class)
         ->and($in->fresh()->createdJournalEntry->source_type)->toBe(BankStatementImport::class)
         ->and($in->fresh()->createdJournalEntry->lines()->where('account_id', $this->expense->id)->value('contact_id'))->toBe($vendor->id);
+});
+
+dataset('line choices', [
+    'bill' => ['lineBill', 'suggested_bill_allocations', [['bill_id' => 1, 'amount_cents' => 5000]]],
+    'invoice' => ['lineInvoice', 'suggested_invoice_allocations', [['invoice_id' => 1, 'amount_cents' => 5000]]],
+    'tax' => ['lineTax', 'suggested_tax_code_id', null],
+]);
+
+it('keeps a line\'s bill, invoice and tax choices to members who may modify banking', function (string $property, string $column, ?array $held) {
+    $held ??= TaxCode::query()->usableForPurchases()->firstOrFail()->id;
+    $line = reviewLine(-5000);
+    $line->forceFill([$column => $held])->save();
+    $empty = $property === 'lineTax' ? [] : '';
+
+    $as = fn (PermissionAction ...$actions) => Livewire::actingAs(grantedMember($this->company, [Activity::Banking->value => Grant::partial(...$actions)]))
+        ->test('pages::banking.review', ['company' => $this->company]);
+
+    $as(PermissionAction::View)->assertOk()->set("{$property}.{$line->id}", $empty)->assertForbidden();
+    expect($line->fresh()->{$column})->toBe($held);
+
+    // The whole array at once is the same change.
+    $as(PermissionAction::View)->set($property, [$line->id => $empty])->assertForbidden();
+    expect($line->fresh()->{$column})->toBe($held);
+
+    $as(PermissionAction::View, PermissionAction::Modify)->set("{$property}.{$line->id}", $empty)->assertOk();
+    expect($line->fresh()->{$column})->toBeNull();
+})->with('line choices');
+
+it('lets a member who may only create build an import, but not change its lines once committed', function () {
+    $this->import->forceFill(['status' => BankStatementImportStatus::Ready->value])->save();
+    $line = reviewLine(-5000);
+    $page = Livewire::actingAs(grantedMember($this->company, [Activity::Banking->value => Grant::partial(PermissionAction::View, PermissionAction::Create)]))
+        ->test('pages::banking.import', ['company' => $this->company])
+        ->set('account_id', $this->bank->id)
+        ->set('importId', $this->import->id);
+
+    $page->set("lineCategory.{$line->id}", $this->expense->id)->assertOk();
+    expect($line->fresh()->suggested_account_id)->toBe($this->expense->id);
+
+    $this->import->forceFill(['status' => BankStatementImportStatus::Committed->value])->save();
+    $page->set("lineCategory.{$line->id}", '')->assertForbidden();
+    expect($line->fresh()->suggested_account_id)->toBe($this->expense->id);
 });

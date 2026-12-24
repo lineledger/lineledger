@@ -10,6 +10,7 @@ use App\Enums\PermissionAction;
 use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
 use App\Exceptions\Deletion\DeletionBlockedException;
+use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
 use App\Models\Account;
 use App\Models\AccountingAuditLog;
@@ -36,11 +37,12 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 /*
- * A draft tax return is deleted like any other draft. A filed return is a
- * legal filing and a voided one is the record of it: both refuse, on the page,
- * through the API and in the upgrade's purge, whether or not filing posted an
- * adjustment entry (the engine tells a draft from a posted document by its
- * journal entries, and a return filed with nothing to post has none).
+ * A draft tax return is deleted like any other draft, and a voided one like
+ * any other voided document. A filed return is a legal filing and refuses until
+ * it is voided, on the page, through the API and in the upgrade's purge, whether
+ * or not filing posted an adjustment entry (the engine tells a draft from a
+ * posted document by its journal entries, and a return filed with nothing to
+ * post has none).
  */
 
 beforeEach(function () {
@@ -86,6 +88,14 @@ beforeEach(function () {
     $this->posting = ['kind' => 'collected', 'account_id' => $this->income->id, 'amount_cents' => 250, 'memo' => 'Tax missed on a cash sale'];
 
     $this->file = fn (TaxReturn $return): TaxReturn => app(TaxReturnFiler::class)->file($return);
+
+    /** A return for August 2026, filed and then voided. */
+    $this->void = function (array $data = []): TaxReturn {
+        $return = ($this->file)(($this->draft)($data));
+        app(TaxReturnFiler::class)->void($return, 'Filed in error');
+
+        return $return->fresh();
+    };
 });
 
 afterEach(function () {
@@ -183,7 +193,7 @@ it('refuses a filed return, whether or not filing posted an adjustment entry', f
     $before = deletionLedgerState($this->company);
     $messages = array_map(fn ($blocker) => $blocker->message, $this->deleter->preview($filed)->blockers);
 
-    expect($messages)->toContain(__('A filed return is a legal filing: void it instead.'))
+    expect($messages)->toContain(__('A filed return is a legal filing: void it first, then it can be deleted.'))
         ->and(fn () => $this->deleter->delete($filed))->toThrow(DeletionBlockedException::class)
         ->and($filed->fresh()->status)->toBe(TaxReturnStatus::Filed)
         ->and(TaxReturnLine::query()->where('tax_return_id', $filed->id)->count())->toBe(1)
@@ -205,26 +215,102 @@ it('refuses a return that holds an adjustment entry even if its status reads Dra
 
     $messages = array_map(fn ($blocker) => $blocker->message, $this->deleter->preview($inconsistent)->blockers);
 
-    expect($messages)->toContain(__('A filed return is a legal filing: void it instead.'))
+    expect($messages)->toContain(__('A filed return is a legal filing: void it first, then it can be deleted.'))
         ->and(fn () => $this->deleter->delete($inconsistent))->toThrow(DeletionBlockedException::class)
         ->and(JournalEntry::query()->whereKey($filed->adjustment_journal_entry_id)->exists())->toBeTrue()
         ->and(deletionLedgerState($this->company))->toBe($before);
 });
 
-it('refuses a voided return', function () {
-    $voided = ($this->file)(($this->draft)(['adjustments' => [$this->posting]]));
-    app(TaxReturnFiler::class)->void($voided, 'Filed in error');
-    $voided = $voided->fresh();
+it('deletes a voided return with everything filing left, and keeps a record of the filing', function (bool $withEntry) {
     $before = deletionLedgerState($this->company);
+    $voided = ($this->void)(['adjustments' => $withEntry ? [$this->posting] : []]);
 
-    $messages = array_map(fn ($blocker) => $blocker->message, $this->deleter->preview($voided)->blockers);
+    expect(JournalEntry::query()->where('source_type', TaxReturn::class)->exists())->toBe($withEntry);
 
-    expect($voided->status)->toBe(TaxReturnStatus::Void)
-        ->and($messages)->toContain(__('A voided return is kept as the record of the filing, so it can\'t be deleted.'))
-        ->and(fn () => $this->deleter->delete($voided))->toThrow(DeletionBlockedException::class)
-        ->and(TaxReturn::query()->whereKey($voided->id)->exists())->toBeTrue()
+    $preview = $this->deleter->preview($voided);
+
+    expect($preview->state)->toBe(DeletedTransactionState::Voided)
+        ->and($preview->blockers)->toBe([]);
+
+    $record = $this->deleter->delete($voided, 'Only a test');
+    $document = $record->snapshot['document'];
+
+    expect(TaxReturn::withTrashed()->whereKey($voided->id)->exists())->toBeFalse()
+        ->and(TaxReturnLine::query()->where('tax_return_id', $voided->id)->exists())->toBeFalse()
+        ->and(TaxReturnAdjustment::query()->where('tax_return_id', $voided->id)->exists())->toBeFalse()
         ->and(deletionLedgerState($this->company))->toBe($before)
-        ->and(DeletedTransaction::query()->exists())->toBeFalse();
+        ->and($record->state_at_deletion)->toBe(DeletedTransactionState::Voided)
+        ->and($record->snapshot['journal_entries'])->toHaveCount($withEntry ? 2 : 0)
+        ->and($document['status'])->toBe(TaxReturnStatus::Void->value)
+        ->and($document['net_cents'])->toBe($withEntry ? 750 : 500)
+        ->and($document['filed_at'])->not->toBeNull()
+        ->and($document['filed_by'])->toBe($this->owner->name)
+        ->and($document['voided_by'])->toBe($this->owner->name)
+        ->and($document['void_reason'])->toBe('Filed in error')
+        ->and($document['lines'])->toHaveCount(1)
+        ->and($document['lines'][0]['line_total_cents'])->toBe(500)
+        ->and($document['lines'][0]['entry_date'])->toBe('2026-08-10')
+        ->and(($this->draft)()->tax_return_no)->toBe('TR-000002')
+        ->and(Artisan::call('audit:verify', ['company' => $this->company->id, '--full' => true, '--no-alert' => true]))->toBe(0)
+        ->and(Artisan::call('integrity:check', ['company' => $this->company->id, '--no-alert' => true, '--no-log' => true]))->toBe(0);
+
+    $this->get(route('deleted-transactions.show', ['company' => $this->company->slug, 'deletedTransaction' => $record->id]))
+        ->assertOk()
+        ->assertSee('INV-TAX-1');
+})->with([
+    'no adjustment entry' => [false],
+    'an adjustment entry and its reversal' => [true],
+]);
+
+it('leaves the new filing alone when the voided one it replaced is deleted', function () {
+    $voided = ($this->void)(['adjustments' => [$this->posting]]);
+    $refiled = ($this->file)(($this->draft)(['adjustments' => [$this->posting]]));
+    $before = $refiled->fresh(['lines'])->toArray();
+    $balance = $this->payable->fresh()->current_balance_cents;
+
+    $this->deleter->delete($voided);
+
+    expect($refiled->fresh(['lines'])->toArray())->toBe($before)
+        ->and($this->payable->fresh()->current_balance_cents)->toBe($balance)
+        ->and(JournalEntry::query()->whereKey($refiled->adjustment_journal_entry_id)->exists())->toBeTrue()
+        ->and(Artisan::call('integrity:check', ['company' => $this->company->id, '--no-alert' => true, '--no-log' => true]))->toBe(0);
+});
+
+it('keeps a voided return while the organization only allows deleting drafts', function (bool $withEntry) {
+    $voided = ($this->void)(['adjustments' => $withEntry ? [$this->posting] : []]);
+    $this->company->forceFill(['settings' => array_replace_recursive($this->company->settings ?? [], ['transactions' => ['allow_delete' => false]])])->save();
+
+    expect($this->company->fresh()->allowsTransactionDeletion())->toBeFalse()
+        ->and(fn () => $this->deleter->delete($voided))->toThrow(DeletionBlockedException::class);
+
+    Livewire::actingAs($this->owner)
+        ->test('pages::tax-returns.show', ['company' => $this->company->fresh(), 'tax_return' => $voided])
+        ->assertDontSeeHtml('data-test="delete-transaction-button"');
+})->with(['no adjustment entry' => [false], 'an adjustment entry' => [true]]);
+
+it('refuses a voided return whose adjustment entry is in a closed period', function () {
+    $voided = ($this->void)(['adjustments' => [$this->posting]]);
+    $this->company->forceFill(['lock_date' => '2026-08-31'])->save();
+
+    expect(fn () => $this->deleter->delete($voided))->toThrow(PeriodLockedException::class)
+        ->and(TaxReturn::query()->whereKey($voided->id)->exists())->toBeTrue();
+});
+
+it('refuses a voided return while a payment is recorded against it', function () {
+    $voided = ($this->void)();
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    $payment = TaxReturnPayment::create([
+        'tax_return_id' => $voided->id, 'payment_no' => 'TRP-9', 'payment_date' => '2026-09-15',
+        'direction' => TaxReturnPaymentDirection::Outgoing->value, 'bank_account_id' => $bank->id, 'net_amount_cents' => 500,
+    ]);
+
+    expect(fn () => $this->deleter->delete($voided))->toThrow(DeletionBlockedException::class)
+        ->and(TaxReturnPayment::query()->whereKey($payment->id)->exists())->toBeTrue();
+
+    $this->deleter->delete($payment);
+    $this->deleter->delete($voided->fresh());
+
+    expect(TaxReturn::query()->whereKey($voided->id)->exists())->toBeFalse();
 });
 
 it('refuses a draft that a tax payment points at, rather than let the foreign key take the payment with it', function () {
@@ -279,7 +365,7 @@ it('still lets the model delete a draft, which holds nothing to keep', function 
     expect(TaxReturn::query()->whereKey($draft->id)->exists())->toBeFalse();
 });
 
-it('offers Delete on a draft only, and deletes it from its page', function () {
+it('offers Delete on a draft and a voided return, not a filed one, and deletes them from their page', function () {
     $draft = ($this->draft)(['adjustments' => [$this->onPayable]]);
 
     Livewire::actingAs($this->owner)
@@ -307,7 +393,13 @@ it('offers Delete on a draft only, and deletes it from its page', function () {
 
     Livewire::actingAs($this->owner)
         ->test('pages::tax-returns.show', ['company' => $this->company, 'tax_return' => $filed->fresh()])
-        ->assertDontSeeHtml('data-test="delete-transaction-button"');
+        ->assertSeeHtml('data-test="delete-transaction-button"')
+        ->call('prepareDelete')
+        ->assertSet('deletionPreview.state', DeletedTransactionState::Voided->value)
+        ->call('confirmDelete')
+        ->assertRedirect(route('tax-returns.index', ['company' => $this->company->slug]));
+
+    expect(TaxReturn::withTrashed()->whereKey($filed->id)->exists())->toBeFalse();
 });
 
 it('waits while someone else is editing the draft, and leaves no edit lock behind once deleted', function () {
@@ -343,7 +435,7 @@ it('changes nothing when a crafted request confirms a delete on a filed return',
         ->test('pages::tax-returns.show', ['company' => $this->company, 'tax_return' => $filed])
         ->call('confirmDelete')
         ->assertNoRedirect()
-        ->assertSet('deletionPreview.blockers.0.message', __('A filed return is a legal filing: void it instead.'))
+        ->assertSet('deletionPreview.blockers.0.message', __('A filed return is a legal filing: void it first, then it can be deleted.'))
         ->assertSeeHtml('data-test="delete-transaction-blockers"')
         ->assertDontSeeHtml('data-test="delete-transaction-confirm"');
 
@@ -410,7 +502,7 @@ it('sends an old link to the record kept of the deleted draft, and shows it on t
         ->assertNotFound();
 });
 
-it('deletes a draft for good through the API, and answers 409 for a filed return', function () {
+it('deletes a draft for good through the API, and takes a voided return only with permanent, and answers 409 for a filed one', function () {
     $draft = ($this->draft)(['adjustments' => [$this->onPayable]]);
     $filed = ($this->file)(($this->draft)(['period_start' => '2026-07-01', 'period_end' => '2026-07-31']));
     ['plaintext' => $key] = CompanyApiKey::mint($this->company, 'Test');
@@ -432,13 +524,21 @@ it('deletes a draft for good through the API, and answers 409 for a filed return
 
     $this->deleteJson("/api/v1/tax-returns/{$filed->id}", [], $headers)
         ->assertStatus(409)
-        ->assertJsonPath('message', 'Only draft tax returns can be deleted; file then void instead.');
+        ->assertJsonPath('message', 'A filed tax return can\'t be deleted; void it first.');
 
     // `permanent` deletes posted documents of other types; a filing still refuses.
     $this->deleteJson("/api/v1/tax-returns/{$filed->id}?permanent=true", [], $headers)->assertStatus(409);
 
     expect(DB::table('tax_returns')->where('id', $filed->id)->whereNull('deleted_at')->value('status'))->toBe(TaxReturnStatus::Filed->value)
         ->and(DeletedTransaction::query()->count())->toBe(1);
+
+    app(TaxReturnFiler::class)->void($filed, 'Only a test');
+
+    $this->deleteJson("/api/v1/tax-returns/{$filed->id}", [], $headers)->assertStatus(409);
+    $this->deleteJson("/api/v1/tax-returns/{$filed->id}?permanent=true", [], $headers)->assertStatus(204);
+
+    expect(DB::table('tax_returns')->where('id', $filed->id)->exists())->toBeFalse()
+        ->and(DeletedTransaction::query()->count())->toBe(2);
 });
 
 it('has the upgrade purge a draft an earlier release only hid, and leave a hidden filing alone', function () {
@@ -452,7 +552,8 @@ it('has the upgrade purge a draft an earlier release only hid, and leave a hidde
     $withEntry = ($this->file)(($this->draft)(['adjustments' => [$this->posting]]));
     app(TaxReturnFiler::class)->void($withEntry, 'Refiled');
     $withoutEntry = ($this->file)(($this->draft)());
-    DB::table('tax_returns')->whereIn('id', [$withEntry->id, $withoutEntry->id])->update(['deleted_at' => now()]);
+    $voidedWithoutEntry = ($this->void)(['period_start' => '2026-07-01', 'period_end' => '2026-07-31']);
+    DB::table('tax_returns')->whereIn('id', [$withEntry->id, $withoutEntry->id, $voidedWithoutEntry->id])->update(['deleted_at' => now()]);
 
     $this->artisan('deletions:purge-soft-deleted', ['--dry-run' => true])->assertSuccessful();
 
@@ -460,25 +561,26 @@ it('has the upgrade purge a draft an earlier release only hid, and leave a hidde
 
     $this->artisan('deletions:purge-soft-deleted')
         ->expectsOutputToContain('it holds a journal entry')
-        ->expectsOutputToContain('A filed return is a legal filing: void it instead.')
-        ->expectsOutputToContain('purged 1 soft-deleted transaction(s), kept 2')
+        ->expectsOutputToContain('A filed return is a legal filing: void it first, then it can be deleted.')
+        ->expectsOutputToContain('A hidden return that was filed is kept as the record of the filing.')
+        ->expectsOutputToContain('purged 1 soft-deleted transaction(s), kept 3')
         ->assertSuccessful();
 
     $record = DeletedTransaction::query()->sole();
 
     expect(TaxReturn::withTrashed()->whereKey($hidden->id)->exists())->toBeFalse()
-        ->and(TaxReturn::withTrashed()->whereKey([$withEntry->id, $withoutEntry->id])->count())->toBe(2)
+        ->and(TaxReturn::withTrashed()->whereKey([$withEntry->id, $withoutEntry->id, $voidedWithoutEntry->id])->count())->toBe(3)
         ->and($record->document_type)->toBe(DeletableDocumentType::TaxReturn)
         ->and($record->state_at_deletion)->toBe(DeletedTransactionState::Legacy)
         ->and($record->deleted_via)->toBe('upgrade')
         ->and($record->document_number)->toBe('TR-000001')
         ->and($record->contact_name)->toBe($this->agency->name)
         ->and(AccountingAuditLog::query()->where('action', AuditAction::TaxReturnDeleted->value)->exists())->toBeTrue()
-        ->and(app(DocumentNumberGenerator::class)->next($this->company, TaxReturn::class, 'tax_return_no', 'TR'))->toBe('TR-000004')
+        ->and(app(DocumentNumberGenerator::class)->next($this->company, TaxReturn::class, 'tax_return_no', 'TR'))->toBe('TR-000005')
         ->and(Artisan::call('audit:verify', ['company' => $this->company->id, '--full' => true, '--no-alert' => true]))->toBe(0);
 
     // Idempotent.
-    $this->artisan('deletions:purge-soft-deleted')->expectsOutputToContain('purged 0 soft-deleted transaction(s), kept 2')->assertSuccessful();
+    $this->artisan('deletions:purge-soft-deleted')->expectsOutputToContain('purged 0 soft-deleted transaction(s), kept 3')->assertSuccessful();
 });
 
 it('leaves integrity:check clean with a filed return that posted no entry on the books', function () {

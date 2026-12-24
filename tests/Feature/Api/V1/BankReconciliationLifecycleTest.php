@@ -11,6 +11,7 @@ use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Posting\DepositPoster;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -207,4 +208,23 @@ it('forbids writes with a banking:read key', function () {
 
     $this->postJson('/api/v1/bank-reconciliations', recPayload(), ['Authorization' => "Bearer {$readPlain}"])
         ->assertStatus(403);
+});
+
+it('checks a long list of marked lines in a few queries, naming each one it refuses', function () {
+    $open = array_map(fn (int $amount): int => postBankDeposit($amount)[1], [100, 200]);
+    $offAccount = JournalLine::query()->where('account_id', $this->income->id)->value('id');
+    $id = $this->postJson('/api/v1/bank-reconciliations', recPayload(), recAuthHeader())->json('data.id');
+
+    DB::enableQueryLog();
+    $this->patchJson("/api/v1/bank-reconciliations/{$id}", ['marked_line_ids' => [...$open, $offAccount, 'x', ...range(900000, 906000)]], recAuthHeader())
+        ->assertStatus(422)
+        ->assertJsonMissingValidationErrors(['marked_line_ids.0', 'marked_line_ids.1'])
+        ->assertJsonPath('errors', fn (array $errors): bool => $errors['marked_line_ids.2'] === ['The selected marked_line_ids.2 is invalid.']
+            && $errors['marked_line_ids.3'] === ['The marked_line_ids.3 field must be an integer.']
+            && count($errors) === 6003);
+    expect(count(DB::getQueryLog()))->toBeLessThan(40);
+    DB::disableQueryLog();
+
+    $this->patchJson("/api/v1/bank-reconciliations/{$id}", ['marked_line_ids' => $open], recAuthHeader())
+        ->assertOk()->assertJsonPath('data.marked_line_ids', $open);
 });

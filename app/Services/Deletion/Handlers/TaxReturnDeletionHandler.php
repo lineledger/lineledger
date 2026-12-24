@@ -14,10 +14,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Deleting a draft tax return: a header and its adjustments, which never
- * reached the ledger. A filed return is a legal filing and a voided one is the
- * record of it, so both are refused here and voiding stays the only way to
- * cancel a filing.
+ * Deleting a draft or voided tax return. A draft is a header and its
+ * adjustments, which never reached the ledger. A voided one also takes the
+ * lines filing froze and, when filing posted one, the adjustment entry with
+ * the void's reversal; the deletion record keeps what was filed, and by whom.
+ *
+ * A filed return is a legal filing that locks its period, so it is refused:
+ * void it first, which is the deliberate step that releases the period.
  *
  * The refusal has to come from the status. TransactionDeleter tells a draft
  * from a posted document by its journal entries, and a return filed with no
@@ -72,9 +75,11 @@ final class TaxReturnDeletionHandler extends DocumentDeletionHandler
         // Only filing posts the adjustment entry, so a return that holds one
         // was filed whatever its status says.
         if ($status === TaxReturnStatus::Filed || ($status === TaxReturnStatus::Draft && $document->getAttribute('adjustment_journal_entry_id') !== null)) {
-            $blockers[] = new DeletionBlocker(__('A filed return is a legal filing: void it instead.'));
-        } elseif ($status !== TaxReturnStatus::Draft) {
-            $blockers[] = new DeletionBlocker(__('A voided return is kept as the record of the filing, so it can\'t be deleted.'));
+            $blockers[] = new DeletionBlocker(__('A filed return is a legal filing: void it first, then it can be deleted.'));
+        } elseif ($status !== TaxReturnStatus::Draft && ($status !== TaxReturnStatus::Void || $document->getAttribute('deleted_at') !== null)) {
+            // Nobody asked to delete a voided return that is only hidden, so
+            // the upgrade's purge of hidden drafts must not take it.
+            $blockers[] = new DeletionBlocker(__('A hidden return that was filed is kept as the record of the filing.'));
         }
 
         // Payments are only recorded against a filed return. One found here,
@@ -144,6 +149,43 @@ final class TaxReturnDeletionHandler extends DocumentDeletionHandler
                 ])
                 ->all(),
             'excluded_journal_line_ids' => array_values(array_map('intval', (array) ($document->getAttribute('excluded_journal_line_ids') ?? []))),
+            ...($this->status($document) === TaxReturnStatus::Void ? $this->filing($document) : []),
+        ];
+    }
+
+    /**
+     * What a voided return's filing froze, and who filed and voided it. The
+     * lines take the shape the record page lists.
+     *
+     * @return array<string, mixed>
+     */
+    private function filing(Model $document): array
+    {
+        $users = DB::table('users')
+            ->whereIn('id', array_filter([$document->getAttribute('filed_by_user_id'), $document->getAttribute('voided_by_user_id')]))
+            ->pluck('name', 'id');
+
+        return [
+            'filed_at' => SnapshotValue::stamp($document->getAttribute('filed_at')),
+            'filed_by' => $users->get($document->getAttribute('filed_by_user_id')),
+            'voided_by' => $users->get($document->getAttribute('voided_by_user_id')),
+            'void_reason' => $this->stringOrNull($document->getAttribute('void_reason')),
+            'reconciliation' => $document->getAttribute('reconciliation'),
+            'vat_boxes' => $document->getAttribute('vat_boxes'),
+            'flat_rate' => $document->getAttribute('flat_rate'),
+            'lines' => DB::table('tax_return_lines')
+                ->where('tax_return_id', $document->getKey())
+                ->orderBy('line_order')
+                ->orderBy('id')
+                ->get(['entry_no', 'entry_date', 'doc_label', 'bucket', 'amount_cents'])
+                ->map(fn (object $row): array => [
+                    'description' => (string) $row->doc_label,
+                    'entry_no' => (string) $row->entry_no,
+                    'entry_date' => SnapshotValue::date($row->entry_date),
+                    'bucket' => (string) $row->bucket,
+                    'line_total_cents' => (int) $row->amount_cents,
+                ])
+                ->all(),
         ];
     }
 

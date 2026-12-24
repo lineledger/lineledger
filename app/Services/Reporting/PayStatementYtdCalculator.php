@@ -31,7 +31,7 @@ class PayStatementYtdCalculator
 
     /**
      * @return array{
-     *   earnings: array<string, array{name: string, current_cents: int, ytd_cents: int, add_to_bases_only: bool, add_to_net_pay_only: bool}>,
+     *   earnings: array<string, array{name: string, current_cents: int, ytd_cents: int, hours: float, rate_cents: int|null, add_to_bases_only: bool, add_to_net_pay_only: bool}>,
      *   deductions: array<string, array{name: string, current_cents: int, ytd_cents: int}>,
      *   benefits: array<string, array{name: string, current_cents: int, ytd_cents: int}>,
      *   accruals: array<string, array{name: string, current_cents: int, ytd_cents: int, current_hours: float, ytd_hours: float}>,
@@ -114,26 +114,46 @@ class PayStatementYtdCalculator
     /**
      * Per-code current + YTD for the earning rows, carrying the cash/non-cash
      * flags so the statement can route bases-only benefits to the right section.
+     * Hours and rate are the current period's: regular pay shows the line's own
+     * hourly rate, any other hours-based earning what it paid per hour. A code
+     * that mixes hours with a flat amount has no single rate, so none is given.
      *
-     * @return array<string, array{name: string, current_cents: int, ytd_cents: int, add_to_bases_only: bool, add_to_net_pay_only: bool}>
+     * @return array<string, array{name: string, current_cents: int, ytd_cents: int, hours: float, rate_cents: int|null, add_to_bases_only: bool, add_to_net_pay_only: bool}>
      */
     private function earningsByCode(PayRunLine $line, int $contactId, CarbonImmutable $payDate, int $runId): array
     {
         $priorByCode = $this->priorByCode('pay_run_line_earnings', $contactId, $payDate, $runId);
 
         $rows = [];
+        $flat = [];
 
         foreach ($line->earnings as $earning) {
             $code = (string) $earning->code;
+            $hours = $line->hoursForEarning($earning);
             $rows[$code] ??= [
                 'name' => EarningTypeCatalogue::displayName($code, (string) $earning->name),
                 'current_cents' => 0,
                 'ytd_cents' => (int) ($priorByCode[$code] ?? 0),
+                'hours' => 0.0,
+                'rate_cents' => null,
                 'add_to_bases_only' => (bool) $earning->add_to_bases_only,
                 'add_to_net_pay_only' => (bool) $earning->add_to_net_pay_only,
             ];
             $rows[$code]['current_cents'] += (int) $earning->amount_cents;
             $rows[$code]['ytd_cents'] += (int) $earning->amount_cents;
+            $rows[$code]['hours'] += $hours;
+
+            if ($hours <= 0.0 && (int) $earning->amount_cents !== 0) {
+                $flat[$code] = true;
+            }
+        }
+
+        foreach ($rows as $code => $row) {
+            $rows[$code]['rate_cents'] = match (true) {
+                $code === 'regular' => (int) $line->hourly_rate_cents ?: null,
+                isset($flat[$code]), $row['hours'] <= 0.0, $row['current_cents'] === 0 => null,
+                default => (int) round($row['current_cents'] / $row['hours']),
+            };
         }
 
         return $rows;

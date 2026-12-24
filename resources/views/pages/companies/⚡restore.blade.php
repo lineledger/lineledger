@@ -2,6 +2,7 @@
 
 use App\Enums\CompanyRestoreStatus;
 use App\Jobs\RestoreCompanyDataJob;
+use App\Models\Company;
 use App\Models\CompanyRestore;
 use App\Services\Restore\BundleInspector;
 use App\Services\Restore\Exceptions\BundleValidationException;
@@ -48,6 +49,12 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
     /** Error string surfaced when BundleInspector rejects the bundle. */
     public ?string $uploadError = null;
 
+    /** Only site admins may, on some installations (CompanyPolicy::create()). */
+    public function mount(): void
+    {
+        $this->authorize('create', Company::class);
+    }
+
     /**
      * Validate + inspect the uploaded ZIP, then create the CompanyRestore row
      * in `Ready` state. On BundleValidationException we keep the user on the
@@ -56,6 +63,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
      */
     public function inspect(BundleInspector $inspector): void
     {
+        $this->authorize('create', Company::class);
+
         $this->uploadError = null;
 
         $this->validate([
@@ -121,6 +130,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
      */
     public function confirm(): void
     {
+        $this->authorize('create', Company::class);
+
         abort_if($this->restoreId === null, 422);
 
         $restore = $this->ownRestore();

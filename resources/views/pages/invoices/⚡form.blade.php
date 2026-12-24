@@ -36,6 +36,7 @@ use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePoster;
 use App\Support\Access\CurrentViewer;
+use App\Support\Access\PaymentLineAccess;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Currency;
 use App\Support\Money;
@@ -1027,10 +1028,41 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             ->get(['id', 'display_name']);
     }
 
+    /**
+     * What this person may do with the invoice's payment lines, for what the
+     * form offers; SaveInvoice decides ({@see PaymentLineAccess}).
+     *
+     * @return array{create: bool, modify: bool, delete: bool}
+     */
+    #[Computed]
+    public function paymentLineAccess(): array
+    {
+        return [
+            'create' => PaymentLineAccess::allows(PermissionAction::Create),
+            'modify' => PaymentLineAccess::allows(PermissionAction::Modify),
+            'delete' => PaymentLineAccess::allows(PermissionAction::Delete),
+        ];
+    }
+
+    /**
+     * The names of the Payment items on the form, for lines shown without a picker.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function paymentItemNames(): array
+    {
+        $ids = collect($this->lines)->where('line_type', 'payment')->pluck('item_id')->filter()->all();
+
+        return $ids === [] ? [] : Item::query()->whereKey($ids)->pluck('name', 'id')->all();
+    }
+
     #[Computed]
     public function itemOptions()
     {
-        $items = Item::query()->with('category')->allowedOn(SalesDocumentKind::Invoice)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku', 'item_category_id'])
+        $items = Item::query()->with('category')->allowedOn(SalesDocumentKind::Invoice)
+            ->when(! PaymentLineAccess::allows(PermissionAction::Create), fn ($q) => $q->where('type', '!=', ItemType::Payment->value))
+            ->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku', 'item_category_id'])
             ->map(fn ($i) => ['id' => $i->id, 'name' => $i->name, 'sku' => $i->sku, 'category' => $i->category?->name]);
 
         // Membership levels are pickable too (a "level:{id}" sentinel id) so dues
@@ -1520,21 +1552,26 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                     @endif
                     @foreach ($lines as $i => $line)
                         @php($lineType = $line['line_type'] ?? 'standard')
+                        @php($paymentLocked = $lineType === 'payment' && ! $this->paymentLineAccess['modify'])
                         <tr wire:key="line-{{ $i }}" data-test="invoice-line-row" data-line-type="{{ $lineType }}" @class(['block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0', 'bg-muted/60' => $lineType === 'subtotal'])>
                             @if ($fieldVisibility['item_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
-                                    <x-line-item-combo :index="$i" :items="$this->itemOptions" />
+                                    @if ($lineType === 'payment' && (! $this->paymentLineAccess['create'] || $paymentLocked))
+                                        <span class="block px-1 py-2" data-test="line-payment-item">{{ $this->paymentItemNames[(int) ($line['item_id'] ?? 0)] ?? '' }}</span>
+                                    @else
+                                        <x-line-item-combo :index="$i" :items="$this->itemOptions" />
+                                    @endif
                                 </td>
                             @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Description') }}</span>
-                                <flux:textarea wire:model="lines.{{ $i }}.description" rows="1" :placeholder="__('Description — new lines and -, *, • bullets render on the invoice')" />
+                                <flux:textarea wire:model="lines.{{ $i }}.description" rows="1" :disabled="$paymentLocked" :placeholder="__('Description — new lines and -, *, • bullets render on the invoice')" />
                             </td>
                             @if ($fieldVisibility['service_date_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Service date') }}</span>
-                                    <flux:input type="date" wire:model="lines.{{ $i }}.service_date" data-test="line-service-date" />
+                                    <flux:input type="date" wire:model="lines.{{ $i }}.service_date" :disabled="$paymentLocked" data-test="line-service-date" />
                                 </td>
                             @endif
                             @if ($fieldVisibility['account_column'])
@@ -1556,7 +1593,11 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                             @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
-                                <x-sales-line.rate :index="$i" :line="$line" />
+                                @if ($paymentLocked)
+                                    <span class="block px-1 py-2 font-mono lg:text-right" data-test="line-payment-amount-locked">{{ $line['unit_price'] }}</span>
+                                @else
+                                    <x-sales-line.rate :index="$i" :line="$line" />
+                                @endif
                                 {{-- With the Disc % column switched off, an amount discount still shows. --}}
                                 @if (! $fieldVisibility['discount_column'] && $lineType === 'standard')
                                     <x-sales-line.discount-amount :index="$i" :line="$line" />
@@ -1590,7 +1631,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                             @if ($this->showClassColumn)
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Class') }}</span>
-                                    <flux:select wire:model="lines.{{ $i }}.class_id" data-test="line-class">
+                                    <flux:select wire:model="lines.{{ $i }}.class_id" :disabled="$paymentLocked" data-test="line-class">
                                         <flux:select.option value="">{{ __('—') }}</flux:select.option>
                                         @foreach ($this->classificationOptions as $opt)
                                             <flux:select.option :value="$opt->id">{{ $opt->name }}</flux:select.option>
@@ -1601,7 +1642,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                             @if ($this->showLocationColumn)
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Location') }}</span>
-                                    <flux:select wire:model="lines.{{ $i }}.location_id" data-test="line-location">
+                                    <flux:select wire:model="lines.{{ $i }}.location_id" :disabled="$paymentLocked" data-test="line-location">
                                         <flux:select.option value="">{{ __('—') }}</flux:select.option>
                                         @foreach ($this->locationOptions as $opt)
                                             <flux:select.option :value="$opt->id">{{ $opt->name }}</flux:select.option>
@@ -1614,9 +1655,11 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                                 <x-sales-line.amount :line="$line" />
                             </td>
                             <td class="block px-2 pt-2 text-right lg:table-cell lg:p-2">
-                                <flux:button variant="ghost" size="sm" icon="x-mark" type="button" tabindex="-1" wire:click="removeLine({{ $i }})">
-                                    <span class="lg:hidden">{{ __('Remove line') }}</span>
-                                </flux:button>
+                                @if ($lineType !== 'payment' || $this->paymentLineAccess['delete'])
+                                    <flux:button variant="ghost" size="sm" icon="x-mark" type="button" tabindex="-1" wire:click="removeLine({{ $i }})">
+                                        <span class="lg:hidden">{{ __('Remove line') }}</span>
+                                    </flux:button>
+                                @endif
                             </td>
                         </tr>
                     @endforeach
@@ -1710,6 +1753,12 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                 :fixed="$fxRateFixed"
                 :help="__('Filled in with the rate on file for the date. Type another rate to use it on this transaction only; the rates in Settings stay as they are.')"
             />
+        @endif
+
+        @if (! $this->paymentLineAccess['modify'] && collect($lines)->contains('line_type', 'payment'))
+            <flux:callout icon="lock-closed" data-test="payment-line-locked">
+                <flux:callout.text>{{ __('Your role can’t change payments, so the payment line on this invoice is read-only, and its customer, date and exchange rate must stay as they are. You can still change the rest.') }}</flux:callout.text>
+            </flux:callout>
         @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror

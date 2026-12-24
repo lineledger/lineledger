@@ -11,6 +11,7 @@ use App\Services\Webhooks\WebhookSender;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -296,6 +297,86 @@ it('sends a long backlog on the sync queue without nesting one delivery inside a
     expect($depths)->toHaveCount(40)
         ->and(max($depths) - min($depths))->toBeLessThan(5)
         ->and(WebhookDelivery::query()->withoutGlobalScopes()->where('status', '!=', 'succeeded')->count())->toBe(0);
+});
+
+// ---- every organization together, on a queue shared with other work ---------------------
+
+/** Organizations of one person, each with an endpoint and $events waiting. */
+function webhookOrganizations(int $count, int $events): Collection
+{
+    return Company::factory()->count($count)->create()->each(function (Company $company) use ($events): void {
+        makeWebhookEndpoint($company);
+        webhookBurst($company, $events);
+    });
+}
+
+/** Organization ids of the pushed jobs from the $from-th on, in order. */
+function webhookJobCompanies(int $from = 0): array
+{
+    return Queue::pushed(DeliverWebhook::class)->values()->slice($from)
+        ->map(fn (DeliverWebhook $job): int => WebhookDelivery::query()->withoutGlobalScopes()->findOrFail($job->deliveryId)->company_id)
+        ->values()->all();
+}
+
+it('holds a few deliveries at most on the default queue, however many organizations are sending', function () {
+    Http::fake(['hooks.example.com/*' => Http::response('', 204)]);
+    config(['queue.webhooks' => null]);
+    Queue::fake();
+    webhookOrganizations(10, 6);
+
+    expect(webhookJobsWaiting())->toBe(6);
+    $this->artisan('webhooks:dispatch')->assertSuccessful();
+    expect(webhookJobsWaiting())->toBe(6);
+
+    // Nothing is lost or left behind: the rest follow as those finish.
+    while (runNextWebhookJob()) {
+        expect(webhookJobsWaiting())->toBeLessThanOrEqual(6);
+    }
+
+    Http::assertSentCount(60);
+    expect(WebhookDelivery::query()->withoutGlobalScopes()->where('status', 'succeeded')->count())->toBe(60);
+});
+
+it('gives a place that comes free to the organization with the fewest on the queue', function () {
+    Http::fake(['hooks.example.com/*' => Http::response('', 204)]);
+    config(['queue.webhooks' => null]);
+    Queue::fake();
+    webhookOrganizations(2, 20);
+    expect(webhookJobsWaiting())->toBe(6);
+
+    // It finds no room when it asks, and waits for the next place only.
+    $quiet = webhookOrganizations(1, 1)->first();
+    expect(webhookJobsWaiting())->toBe(6);
+
+    runNextWebhookJob();
+    expect(webhookJobCompanies(6))->toBe([$quiet->id]);
+});
+
+it('takes the shared limit from WEBHOOKS_MAX_QUEUED_SHARED, and never less than one', function (int $setting, int $expected) {
+    config(['queue.webhooks' => null, 'webhooks.max_queued_on_shared_queue' => $setting]);
+    Queue::fake();
+    webhookOrganizations(4, 3);
+
+    expect(webhookJobsWaiting())->toBe($expected);
+})->with([[8, 8], [2, 2], [0, 1]]);
+
+it('has no such limit on a queue of their own', function () {
+    config(['queue.webhooks' => 'webhooks']);
+    Queue::fake();
+    webhookOrganizations(4, 3);
+
+    expect(webhookJobsWaiting())->toBe(12);
+});
+
+it('gives the places back when the jobs that held them were lost', function () {
+    config(['queue.webhooks' => null]);
+    Queue::fake();
+    webhookOrganizations(4, 3);
+    expect(webhookJobsWaiting())->toBe(6);
+
+    $this->travel(WebhookDeliveries::CLAIM_SECONDS + 1)->seconds();
+    $this->artisan('webhooks:dispatch')->expectsOutputToContain('Queued 6')->assertSuccessful();
+    expect(array_unique(webhookJobCompanies(6)))->toHaveCount(4);
 });
 
 // ---- an endpoint that doesn't answer -------------------------------------------------

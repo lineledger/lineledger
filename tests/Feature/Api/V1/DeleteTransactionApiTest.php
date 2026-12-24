@@ -2,14 +2,22 @@
 
 use App\Enums\AccountSubtype;
 use App\Enums\InvoiceStatus;
+use App\Enums\ItemType;
 use App\Models\Account;
+use App\Models\Asset;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\DeletedTransaction;
 use App\Models\Invoice;
+use App\Models\Item;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
+use App\Models\SalesReceipt;
+use App\Models\StockAdjustment;
+use App\Models\TaxCode;
 use App\Models\User;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\EditLocks\EditLockManager;
 
 /*
@@ -147,4 +155,91 @@ it('answers 423 while someone is editing the document in the web app', function 
     app()->forgetInstance('current_company');
 
     $this->deleteJson("/api/v1/invoices/{$id}?permanent=true", [], $this->h)->assertStatus(423);
+});
+
+// ---- what a blocker tells an API caller ------------------------------------------
+
+/**
+ * What the web app's delete dialog says stops this document.
+ */
+function apiDeleteWebReasons(string $model, int $id): string
+{
+    app()->instance('current_company', test()->company);
+    $reasons = implode(' ', array_map(fn ($b): string => $b->message, app(TransactionDeleter::class)->preview($model::query()->findOrFail($id))->blockers));
+    app()->forgetInstance('current_company');
+
+    return $reasons;
+}
+
+it('says a filed tax return stops the delete, naming it only in the web app', function () {
+    app()->instance('current_company', $this->company);
+    $gst = TaxCode::query()->where('code', 'GST')->firstOrFail();
+    $agency = (string) $gst->agency->name;
+    app()->forgetInstance('current_company');
+
+    $id = $this->postJson('/api/v1/invoices', [
+        'contact_id' => $this->customer->id, 'invoice_date' => '2026-02-10',
+        'lines' => [['quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id, 'tax_code_id' => $gst->id]],
+    ], $this->h)->assertCreated()->json('data.id');
+    $return = $this->postJson('/api/v1/tax-returns', ['tax_agency_id' => $gst->agency_id, 'period_start' => '2026-01-01', 'period_end' => '2026-03-31'], $this->h)->assertCreated()->json('data');
+    $this->postJson("/api/v1/tax-returns/{$return['id']}/file", [], $this->h)->assertOk();
+
+    $body = $this->deleteJson("/api/v1/invoices/{$id}?permanent=true", [], $this->h)->assertStatus(409)
+        ->assertJsonFragment(['message' => 'A filed tax return covers this date; void the return before posting.'])
+        ->assertJsonFragment(['message' => 'A filed tax return includes this transaction. Void the return first if it really should not be there.'])
+        ->getContent();
+
+    expect($body)->not->toContain($agency)->not->toContain($return['tax_return_no'])->not->toContain('2026-03-31')
+        ->and(apiDeleteWebReasons(Invoice::class, $id))->toContain($return['tax_return_no'])->toContain($agency);
+});
+
+it('says a reconciliation or a fixed asset stops the delete, naming it only in the web app', function () {
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->first();
+    app()->forgetInstance('current_company');
+
+    $sale = $this->postJson('/api/v1/sales-receipts', [
+        'contact_id' => $this->customer->id, 'receipt_date' => '2026-02-10', 'deposit_to_account_id' => $bank->id,
+        'lines' => [['quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id]],
+    ], $this->h)->assertCreated()->json('data');
+    $line = JournalLine::query()->where('journal_entry_id', $sale['journal_entry_id'])->where('account_id', $bank->id)->value('id');
+    $reconciliation = $this->postJson('/api/v1/bank-reconciliations', ['account_id' => $bank->id, 'statement_date' => '2026-02-28', 'ending_balance_cents' => 5000], $this->h)->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/bank-reconciliations/{$reconciliation}", ['marked_line_ids' => [$line]], $this->h)->assertOk();
+    $this->postJson("/api/v1/bank-reconciliations/{$reconciliation}/complete", [], $this->h)->assertOk();
+
+    app()->instance('current_company', $this->company);
+    Asset::factory()->create(['name' => 'Delivery van', 'source_type' => SalesReceipt::class, 'source_id' => $sale['id']]);
+    app()->forgetInstance('current_company');
+
+    $body = $this->deleteJson("/api/v1/sales-receipts/{$sale['id']}?permanent=true", [], $this->h)->assertStatus(409)
+        ->assertJsonCount(2, 'blockers')
+        ->assertJsonFragment(['message' => 'A fixed asset was created from this transaction. Delete the asset record first.'])
+        ->getContent();
+
+    expect($body)->toContain('reconciled bank line')->not->toContain('2026-02-28')->not->toContain($bank->name)->not->toContain('Delivery van')
+        ->and(apiDeleteWebReasons(SalesReceipt::class, $sale['id']))->toContain('2026-02-28')->toContain('Delivery van');
+});
+
+it('says stock stops the delete, naming the item only in the web app', function () {
+    app()->instance('current_company', $this->company);
+    $item = Item::create([
+        'name' => 'Oak table', 'type' => ItemType::Inventory, 'is_active' => true, 'track_inventory' => true,
+        'income_account_id' => $this->income->id,
+        'asset_account_id' => Account::query()->where('subtype', AccountSubtype::Inventory->value)->value('id'),
+        'cogs_account_id' => Account::query()->where('subtype', AccountSubtype::CostOfGoodsSold->value)->value('id'),
+    ]);
+    app()->forgetInstance('current_company');
+
+    $adjust = fn (string $change): int => $this->postJson('/api/v1/stock-adjustments', [
+        'adjustment_date' => '2026-02-10', 'reason' => 'recount',
+        'lines' => [['item_id' => $item->id, 'qty_change' => $change, 'unit_cost_cents' => 1000]],
+    ], $this->h)->assertCreated()->json('data.id');
+    $received = $adjust('5');
+    $adjust('-2');
+
+    $this->deleteJson("/api/v1/stock-adjustments/{$received}?permanent=true", [], $this->h)->assertStatus(409)
+        ->assertJsonPath('blockers.0.message', fn (string $m): bool => str_contains($m, 'has moved since') && ! str_contains($m, 'Oak table'))
+        ->assertJsonPath('detail', fn (string $m): bool => ! str_contains($m, 'Oak table'));
+
+    expect(apiDeleteWebReasons(StockAdjustment::class, $received))->toContain('Oak table');
 });

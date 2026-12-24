@@ -55,6 +55,7 @@ use Illuminate\Support\Facades\Storage;
  * @property PeriodLockMode|null $lock_mode
  * @property CostingMethod|null $costing_method
  * @property array<string, mixed>|null $settings
+ * @property list<string>|null $additional_emails
  * @property string|null $inbound_email_token
  * @property bool $inbound_email_enabled
  * @property DentalBenefitsCode|null $payroll_dental_benefits_code
@@ -95,6 +96,7 @@ use Illuminate\Support\Facades\Storage;
     'phone',
     'website',
     'email',
+    'additional_emails',
     'address_line1',
     'address_line2',
     'address_city',
@@ -411,18 +413,24 @@ class Company extends Model
 
     /**
      * Where "CC my business email" sends the copy of a customer email: the
-     * organization's own address, else the one customer replies go to, else the
+     * organization's own addresses, else the one customer replies go to, else the
      * sender's, so a ticked box always copies someone.
+     *
+     * @return list<string>
      */
-    public function businessEmailFor(?User $sender): ?string
+    public function businessEmailsFor(?User $sender): array
     {
-        foreach ([$this->email, $this->invoiceSettingsOrNew()->email_from_address, $sender?->email] as $email) {
-            if (filled($email)) {
-                return trim((string) $email);
+        $own = [$this->email, ...($this->additional_emails ?? [])];
+
+        foreach ([$own, [$this->invoiceSettingsOrNew()->email_from_address], [$sender?->email]] as $emails) {
+            $emails = array_values(array_filter(array_map(fn (?string $email): string => trim((string) $email), $emails)));
+
+            if ($emails !== []) {
+                return $emails;
             }
         }
 
-        return null;
+        return [];
     }
 
     /**
@@ -710,6 +718,19 @@ class Company extends Model
     public function payStatementSetting(string $key, bool $default = true): bool
     {
         return (bool) data_get($this->settings, 'pay_statement.'.$key, $default);
+    }
+
+    /**
+     * What a pay statement email carries (Settings → Payroll): the PDF, a link
+     * to the employee portal, or both. Never neither, or it would say nothing.
+     *
+     * @return array{pdf: bool, link: bool}
+     */
+    public function payStatementEmailContents(): array
+    {
+        $link = $this->payStatementSetting('email_link');
+
+        return ['pdf' => $this->payStatementSetting('email_pdf') || ! $link, 'link' => $link];
     }
 
     /**
@@ -1326,6 +1347,7 @@ class Company extends Model
             'payroll_admin_enabled_at' => 'datetime',
             'purge_at' => 'datetime',
             'inbound_email_enabled' => 'boolean',
+            'additional_emails' => 'array',
         ];
     }
 

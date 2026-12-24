@@ -161,6 +161,8 @@ trait AppliesStatementLineInvoices
 
     public function updatedLineInvoice(mixed $value, int|string|null $key = null): void
     {
+        $this->authorizeStatementLineChange();
+
         foreach ($this->updatedKeys('lineInvoice', $key) as $lineId) {
             $this->applyLineInvoice((int) $lineId, $this->lineInvoice[$lineId] ?? '');
         }

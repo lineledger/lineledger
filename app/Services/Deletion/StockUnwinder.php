@@ -59,7 +59,7 @@ final class StockUnwinder
                 $blockers[] = new DeletionBlocker(__('Stock of :item has moved since this :document (a later sale, purchase or adjustment). Deleting it would change what those transactions cost, so void it instead.', [
                     'item' => (string) ($item->name ?? '#'.$itemId),
                     'document' => $noun,
-                ]));
+                ]), clientMessage: __('Stock on this :document has moved since (a later sale, purchase or adjustment). Deleting it would change what those transactions cost, so void it instead.', ['document' => $noun]));
 
                 continue;
             }
@@ -68,7 +68,7 @@ final class StockUnwinder
                 $blockers[] = new DeletionBlocker(__('The inventory account of :item has changed since this :document was posted, and only a void moves the value of its stock to the new one. So it can be voided, but not deleted.', [
                     'item' => $item->name,
                     'document' => $noun,
-                ]));
+                ]), clientMessage: __('The inventory account of an item on this :document has changed since it was posted, so it can be voided, but not deleted.', ['document' => $noun]));
 
                 continue;
             }
@@ -79,7 +79,7 @@ final class StockUnwinder
             $bringsIn = $this->stillBringsIn($moves);
 
             if ($item !== null && $bringsIn > 0.00001 && $bringsIn - (float) $item->qty_on_hand_cached > 0.00001) {
-                $blockers[] = new DeletionBlocker(StockInUseException::notEnoughLeft($item, $bringsIn, (float) $item->qty_on_hand_cached)->getMessage());
+                $blockers[] = DeletionBlocker::fromException(StockInUseException::notEnoughLeft($item, $bringsIn, (float) $item->qty_on_hand_cached));
             }
         }
 

@@ -91,8 +91,8 @@ final class WebhookSender
      * count has moved and does nothing, so each attempt is sent once and the
      * retry schedule is kept.
      *
-     * Once it is over the organization has room on the queue for another, so the
-     * next in line is handed out.
+     * Once it is over there is room on the queue for another, so the next in
+     * line is handed out.
      */
     public function attempt(int $deliveryId, int $attemptsMade): void
     {
@@ -110,7 +110,7 @@ final class WebhookSender
         }
 
         $this->makeAttempt($delivery);
-        $this->deliveries->handOut((int) $delivery->company_id);
+        $this->deliveries->handOutNext((int) $delivery->company_id);
     }
 
     private function makeAttempt(WebhookDelivery $delivery): void

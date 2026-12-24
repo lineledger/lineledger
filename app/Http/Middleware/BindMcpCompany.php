@@ -33,6 +33,10 @@ class BindMcpCompany
 
         abort_if($user === null, 401, 'Unauthenticated.');
 
+        // A token can outlive the account being disabled, or be issued while it
+        // is: EnsureUserIsActive covers the web group only.
+        abort_if($user instanceof User && $user->isDisabled(), 403, 'This account is disabled.');
+
         $slug = $request->route('company');
 
         $company = is_string($slug)

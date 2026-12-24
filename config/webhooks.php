@@ -79,6 +79,14 @@ return [
     // waits for no more than this many: at most this times the timeout above.
     'max_queued_per_organization' => (int) env('WEBHOOKS_MAX_QUEUED', 3),
 
+    // Most deliveries of all organizations together on the queue at once while
+    // webhooks share the default queue (WEBHOOKS_QUEUE empty), so however many
+    // organizations have something to send, mail and backups wait for no more
+    // than this many. Each place that comes free goes to the organization with
+    // the fewest on the queue; the rest wait in the database. A queue of their
+    // own needs no such limit, and this is ignored there.
+    'max_queued_on_shared_queue' => (int) env('WEBHOOKS_MAX_QUEUED_SHARED', 6),
+
     // After this many attempts in a row with no answer at all (a timeout, a
     // refused connection) nothing more is sent to an endpoint for a minute, then
     // one delivery tries it again: five minutes more if that fails too, then

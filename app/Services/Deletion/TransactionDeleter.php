@@ -4,6 +4,7 @@ namespace App\Services\Deletion;
 
 use App\Enums\DeletableDocumentType;
 use App\Enums\DeletedTransactionState;
+use App\Enums\TaxReturnStatus;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
@@ -16,6 +17,7 @@ use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
+use App\Models\TaxReturn;
 use App\Models\User;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
@@ -159,7 +161,7 @@ final class TransactionDeleter
                     try {
                         $this->rowLocks->linesOf($locked, $ahead);
                     } catch (PostingValidationException $e) {
-                        throw new DeletionBlockedException([new DeletionBlocker($e->getMessage())]);
+                        throw new DeletionBlockedException([DeletionBlocker::fromException($e)]);
                     }
                 }
 
@@ -323,6 +325,12 @@ final class TransactionDeleter
             return DeletedTransactionState::Legacy;
         }
 
+        // Most filings post no entry, so a voided return would pass for a
+        // draft, and be deletable where only drafts are.
+        if ($document instanceof TaxReturn && $document->getAttribute('status') === TaxReturnStatus::Void) {
+            return DeletedTransactionState::Voided;
+        }
+
         if (DeletableDocumentType::forModel($document)?->postsToLedger() === false) {
             return DeletedTransactionState::Unposted;
         }
@@ -419,7 +427,7 @@ final class TransactionDeleter
             try {
                 $this->reconciliationGuard->ensureLinesNotReconciled((int) $company->id, $lines);
             } catch (ReconciliationLockedException $e) {
-                $blockers[] = new DeletionBlocker($e->getMessage());
+                $blockers[] = DeletionBlocker::fromException($e);
             }
 
             $taxCodeIds = array_values(array_unique([...$handler->taxCodeIds($document), ...$lines->pluck('tax_code_id')->filter()->map(fn ($id): int => (int) $id)->all()]));
@@ -435,7 +443,7 @@ final class TransactionDeleter
                     $this->taxGuard->ensureEntryNotFiled($entry, CarbonImmutable::parse($entry->entry_date));
                 }
             } catch (TaxPeriodFiledException $e) {
-                $blockers[] = new DeletionBlocker($e->getMessage());
+                $blockers[] = DeletionBlocker::fromException($e);
             }
 
             $blockers = [

@@ -2,6 +2,9 @@
 
 use App\Actions\Access\AssignMemberRoles;
 use App\Actions\Access\DeleteRole;
+use App\Actions\Companies\Joining\ApproveJoinRequest;
+use App\Actions\Companies\Joining\DeclineJoinRequest;
+use App\Actions\Companies\Joining\SaveJoinDomain;
 use App\Actions\Companies\Members\CancelInvitation;
 use App\Actions\Companies\Members\InviteMember;
 use App\Actions\Companies\Members\RemoveMember;
@@ -13,6 +16,8 @@ use App\Exceptions\Access\RoleNarrowingNeedsConfirmation;
 use App\Livewire\Attributes\Requires;
 use App\Models\Company;
 use App\Models\CompanyInvitation;
+use App\Models\CompanyJoinDomain;
+use App\Models\CompanyJoinRequest;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
@@ -20,6 +25,10 @@ use App\Models\User;
 use App\Rules\UniqueCompanyInvitation;
 use App\Support\Security\StepUp;
 use App\Support\Access\PermissionSet;
+use App\Support\Mail\EmailDomain;
+use App\Support\Mail\PublicMailDomains;
+use App\Support\Sso\JoinableCompanies;
+use App\Support\Sso\SsoSettings;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -47,6 +56,12 @@ new #[Title('Users and roles')] class extends Component {
 
     /** @var list<int|string> */
     public array $inviteRoleIds = [];
+
+    #[Locked]
+    public ?int $approvingRequestId = null;
+
+    /** @var list<int|string> */
+    public array $approveRoleIds = [];
 
     #[Locked]
     public ?int $editingUserId = null;
@@ -243,6 +258,131 @@ new #[Title('Users and roles')] class extends Component {
         unset($this->invitations);
     }
 
+    /**
+     * People waiting for an answer to their request to join.
+     *
+     * @return Collection<int, CompanyJoinRequest>
+     */
+    #[Computed]
+    public function joinRequests(): Collection
+    {
+        return CompanyJoinRequest::query()
+            ->where('company_id', $this->company->id)
+            ->pending()
+            ->with('user')
+            ->oldest()
+            ->oldest('id')
+            ->get()
+            ->filter(fn (CompanyJoinRequest $r): bool => $r->user instanceof User && ! $r->user->isDisabled())
+            ->toBase();
+    }
+
+    public function openApprove(int $id): void
+    {
+        $this->approvingRequestId = $this->joinRequest($id)->id;
+        $this->approveRoleIds = [];
+        $this->resetErrorBag();
+        Flux::modal('approve-join-request')->show();
+    }
+
+    #[Requires(Activity::Invitations, PermissionAction::Create)]
+    public function approveJoinRequest(ApproveJoinRequest $approve): void
+    {
+        if (! $this->steppedUp() || $this->approvingRequestId === null) {
+            return;
+        }
+
+        $this->validate(['approveRoleIds' => ['required', 'array', 'min:1']], [], ['approveRoleIds' => __('roles')]);
+
+        $approve->handle($this->company, Auth::user(), $this->joinRequest($this->approvingRequestId), array_map('intval', $this->approveRoleIds));
+
+        $this->approvingRequestId = null;
+        Flux::modal('approve-join-request')->close();
+        Flux::toast(variant: 'success', text: __('Request approved.'));
+        unset($this->joinRequests, $this->users, $this->roles);
+    }
+
+    #[Requires(Activity::Invitations, PermissionAction::Create)]
+    public function declineJoinRequest(int $id, DeclineJoinRequest $decline): void
+    {
+        if (! $this->steppedUp()) {
+            return;
+        }
+
+        $decline->handle($this->company, Auth::user(), $this->joinRequest($id));
+
+        Flux::toast(variant: 'success', text: __('Request declined.'));
+        unset($this->joinRequests);
+    }
+
+    private function joinRequest(int $id): CompanyJoinRequest
+    {
+        return CompanyJoinRequest::query()->where('company_id', $this->company->id)->findOrFail($id);
+    }
+
+    /**
+     * The email domains whose people may ask to join.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function joinDomains(): array
+    {
+        return CompanyJoinDomain::query()->where('company_id', $this->company->id)->orderBy('domain')->pluck('domain')->all();
+    }
+
+    /** The owner's own domain, when it can still be added. */
+    #[Computed]
+    public function addableDomain(): ?string
+    {
+        $domain = JoinableCompanies::domainOf(Auth::user());
+
+        return $domain === null || PublicMailDomains::includes($domain) || in_array($domain, array_map(EmailDomain::normalize(...), $this->joinDomains), true)
+            ? null
+            : $domain;
+    }
+
+    /**
+     * The owner's own domain and those saved earlier that count for nothing,
+     * because anyone can get an address there.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function publicDomains(): array
+    {
+        return collect([...$this->joinDomains, JoinableCompanies::domainOf(Auth::user())])
+            ->filter(fn (?string $domain): bool => $domain !== null && PublicMailDomains::includes($domain))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /** Only the Owner, whose own domain it is (SaveJoinDomain). */
+    #[Requires(Activity::Invitations, PermissionAction::Create)]
+    public function addJoinDomain(SaveJoinDomain $domains): void
+    {
+        if (! $this->steppedUp()) {
+            return;
+        }
+
+        $domains->add($this->company, Auth::user());
+
+        unset($this->joinDomains, $this->addableDomain, $this->publicDomains);
+    }
+
+    #[Requires(Activity::Invitations, PermissionAction::Delete)]
+    public function removeJoinDomain(string $domain, SaveJoinDomain $domains): void
+    {
+        if (! $this->steppedUp()) {
+            return;
+        }
+
+        $domains->remove($this->company, Auth::user(), $domain);
+
+        unset($this->joinDomains, $this->addableDomain, $this->publicDomains);
+    }
+
     public function editRoles(int $userId): void
     {
         $membership = Membership::query()->where('company_id', $this->company->id)->where('user_id', $userId)->firstOrFail();
@@ -426,6 +566,35 @@ new #[Title('Users and roles')] class extends Component {
                 </flux:table.rows>
             </flux:table>
 
+            @if ($this->can(Activity::Invitations) && $this->joinRequests->isNotEmpty())
+                <flux:heading class="mt-8 mb-2">{{ __('Requests to join') }}</flux:heading>
+                <flux:table data-test="join-request-list">
+                    <flux:table.rows>
+                        @foreach ($this->joinRequests as $request)
+                            <flux:table.row :key="'join-request-'.$request->id">
+                                <flux:table.cell>
+                                    <div class="font-medium">{{ $request->user->name }}</div>
+                                    <div class="text-sm text-muted-foreground">{{ $request->user->email }}</div>
+                                </flux:table.cell>
+                                <flux:table.cell class="text-sm text-muted-foreground">{{ __('Asked :when', ['when' => $request->created_at->diffForHumans()]) }}</flux:table.cell>
+                                <flux:table.cell class="text-end">
+                                    @if ($this->can(Activity::Invitations, PermissionAction::Create))
+                                        <flux:button
+                                            size="sm"
+                                            variant="primary"
+                                            wire:click="openApprove({{ $request->id }})"
+                                            :disabled="! app(\App\Support\Security\SensitiveFeatureGate::class)->allows(\App\Enums\SensitiveFeature::Invitations, $company, auth()->user())"
+                                            data-test="approve-join-request"
+                                        >{{ __('Approve') }}</flux:button>
+                                        <flux:button size="sm" variant="ghost" wire:click="declineJoinRequest({{ $request->id }})" wire:confirm="{{ __('Decline this request? They can’t ask again, but you can still invite them.') }}" data-test="decline-join-request">{{ __('Decline') }}</flux:button>
+                                    @endif
+                                </flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    </flux:table.rows>
+                </flux:table>
+            @endif
+
             @if ($this->invitations !== [] && $this->can(Activity::Invitations))
                 <flux:heading class="mt-8 mb-2">{{ __('Pending invitations') }}</flux:heading>
                 <flux:table data-test="invitation-list">
@@ -454,6 +623,27 @@ new #[Title('Users and roles')] class extends Component {
                         @endforeach
                     </flux:table.rows>
                 </flux:table>
+            @endif
+
+            @if ($this->permissions->isOwner() && SsoSettings::active())
+                <div class="mt-8 rounded-lg border border-border p-4" data-test="join-domains">
+                    <flux:heading>{{ __('Who may ask to join') }}</flux:heading>
+                    <flux:text class="mt-1">{{ __('Someone who logs in with :provider and has an email address at one of these domains sees this organization’s name and can ask to join. They see nothing else until the request is approved.', ['provider' => SsoSettings::label()]) }}</flux:text>
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                        @foreach ($this->joinDomains as $domain)
+                            <flux:badge wire:key="domain-{{ $domain }}">
+                                {{ '@'.$domain }}
+                                <flux:badge.close wire:click="removeJoinDomain({{ \Illuminate\Support\Js::from($domain) }})" :aria-label="__('Remove :domain', ['domain' => $domain])" data-test="remove-join-domain" />
+                            </flux:badge>
+                        @endforeach
+                        @if ($this->addableDomain !== null)
+                            <flux:button size="sm" icon="plus" wire:click="addJoinDomain" data-test="add-join-domain">{{ __('Allow :domain', ['domain' => '@'.$this->addableDomain]) }}</flux:button>
+                        @endif
+                    </div>
+                    @foreach ($this->publicDomains as $domain)
+                        <flux:text class="mt-2" wire:key="public-domain-{{ $domain }}" data-test="public-join-domain">{{ PublicMailDomains::refusal($domain) }}</flux:text>
+                    @endforeach
+                </div>
             @endif
         @else
             <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
@@ -521,6 +711,22 @@ new #[Title('Users and roles')] class extends Component {
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="filled">{{ __('Cancel') }}</flux:button></flux:modal.close>
                 <flux:button variant="primary" type="submit" data-test="invite-submit">{{ __('Send invitation') }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
+    <flux:modal name="approve-join-request" class="max-w-lg">
+        <form wire:submit="approveJoinRequest" class="space-y-6">
+            <flux:heading size="lg">{{ __('Approve this request') }}</flux:heading>
+            <flux:checkbox.group wire:model="approveRoleIds" :label="__('Roles')" :description="__('Choose one or more. They can open the organization as soon as you approve.')">
+                @foreach ($this->roles as $role)
+                    <flux:checkbox :value="$role->id" :label="$role->displayName()" :description="$role->displayDescription()" />
+                @endforeach
+            </flux:checkbox.group>
+            <flux:error name="roles" />
+            <div class="flex justify-end gap-2">
+                <flux:modal.close><flux:button variant="filled">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                <flux:button variant="primary" type="submit" data-test="approve-join-request-submit">{{ __('Approve') }}</flux:button>
             </div>
         </form>
     </flux:modal>

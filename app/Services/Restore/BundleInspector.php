@@ -53,7 +53,7 @@ final class BundleInspector
      *
      * @throws BundleValidationException When the bundle is unreadable or rejected.
      */
-    public function inspect(string $zipPath, User $importingUser): array
+    public function inspect(string $zipPath, User $importingUser, bool $fromConsole = false): array
     {
         $zip = new ZipArchive;
         $openResult = $zip->open($zipPath);
@@ -119,7 +119,7 @@ final class BundleInspector
 
             // Users + remap preview.
             $bundleUsers = $this->readUsers($zip, $prefix);
-            $remap = $this->userRemap->build($bundleUsers, $importingUser);
+            $remap = $this->userRemap->build($bundleUsers, $importingUser, fromConsole: $fromConsole);
 
             $matched = 0;
             $fallback = 0;

@@ -321,6 +321,9 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             {{ __('Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, cheques, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by cheque or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead).') }}
         </flux:text>
         <flux:text>
+            {{ __('When a vendor is also an employee, their payroll entries are listed only for members who can open pay runs.') }}
+        </flux:text>
+        <flux:text>
             {{ __('It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a cheque, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range.') }}
         </flux:text>
 

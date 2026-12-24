@@ -22,6 +22,8 @@ const UNLIMITED_QUERY_GUARD_SKIPS = ['app/Console/', 'resources/views/pages/admi
 
 /** Reviewed queries: file, what it reads => how many there are, and why that's right. */
 const UNLIMITED_QUERY_GUARD_REVIEWED = [
+    'app/Actions/Companies/Joining/RequestToJoin.php, CompanyJoinRequest' => [1, 'createOrFirst() names the organization and the person.'],
+    'app/Actions/Companies/Joining/SaveJoinDomain.php, CompanyJoinDomain' => [1, 'createOrFirst() names the organization.'],
     'app/Actions/Connect/ExchangeConnectCode.php, ApiConnectCode without its scope' => [1, 'Looks up a one-time code by its hash, before there is an organization to bind.'],
     'app/Actions/Lists/DeleteListRecord.php, table $sourceTable' => [1, 'Limited inside when() for each table with a company_id; in the others it only looks for the id of the record being deleted.'],
     'app/Concerns/HasCompanies.php, CompanyInvitation' => [1, 'The signed-in person\'s own invitations, by their email address.'],
@@ -44,8 +46,10 @@ const UNLIMITED_QUERY_GUARD_REVIEWED = [
     'app/Services/Reporting/PayStatementYtdCalculator.php, table pay_run_lines' => [1, 'earlierInYear() limits it to the employee on the pay run line.'],
     'app/Services/Security/AccessRevoker.php, CompanyInvitation' => [1, 'The invitations one person sent, in every organization when their account is disabled.'],
     'app/Services/Security/SecurityAnomalyScanner.php, SecurityLog' => [5, 'The operator\'s check of the installation\'s security log, for security:monitor.'],
-    'app/Services/Webhooks/WebhookDeliveries.php, WebhookDelivery without its scope' => [2, 'The deliveries waiting for a worker, which sends each to its own endpoint, and a count of them for the log.'],
+    'app/Services/Webhooks/WebhookDeliveries.php, WebhookDelivery without its scope' => [3, 'The deliveries waiting for a worker, which sends each to its own endpoint, a count of them for the log, and those on the queue, counted for the limit every organization shares.'],
+    'app/Services/Webhooks/WebhookDeliveries.php, WebhookEndpoint without its scope' => [1, 'The endpoints on hold, left out when choosing whose delivery is next on a shared queue.'],
     'app/Support/Accounting/ControlAccountBalances.php, table journal_entries' => [1, 'Follows the reversals of entries read from the organization\'s own control accounts.'],
+    'app/Support/Sso/JoinableCompanies.php, CompanyJoinDomain' => [1, 'Which organizations accept the person\'s own email domain, before they belong to any.'],
     'resources/views/pages/report-groups/⚡index.blade.php, ReportGroup' => [1, 'The combined reports the signed-in person made, or may see as a member of every organization in them.'],
     'resources/views/pages/settings/⚡currencies.blade.php, ExchangeRate' => [1, 'The organization\'s rates and the shared ones, together in one group.'],
 ];

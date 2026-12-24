@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Enums\PayRunStatus;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
+ * @property CarbonInterface $pay_date
  * @property PayRunStatus $status
  */
 #[Fillable([

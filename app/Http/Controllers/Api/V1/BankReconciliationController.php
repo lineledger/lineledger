@@ -10,6 +10,7 @@ use App\Http\Resources\Api\V1\BankReconciliationResource;
 use App\Models\Account;
 use App\Models\BankReconciliation;
 use App\Services\Reconciliation\BankReconciliationService;
+use App\Support\Api\SingleValueParameters;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,8 @@ class BankReconciliationController extends ApiController
         $query = BankReconciliation::query();
 
         $this->applyApiListFilters($query, $request, ListConfig::for('bank-reconciliations'));
+
+        SingleValueParameters::refuseArrays($request, 'account_id');
 
         if ($request->filled('account_id')) {
             $query->where('account_id', $request->integer('account_id'));

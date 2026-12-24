@@ -103,7 +103,7 @@ new class extends Component {
     }
 
     /**
-     * Resources no domain scope covers (webhook endpoints), each offered on its
+     * Resources no domain scope covers (webhook endpoints, reports), each offered on its
      * own.
      *
      * @return array<int, ApiResource>
@@ -659,8 +659,14 @@ new class extends Component {
                             <div class="space-y-1" data-test="api-key-scope-{{ $resource->value }}">
                                 <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ $resource->value }}</p>
                                 <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:read" :label="__('read')" />
-                                <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:write" :label="__('write')" />
-                                <p class="text-xs text-muted-foreground">{{ __('Not part of any other scope, settings included.') }}</p>
+                                @unless ($resource->isReadOnly())
+                                    <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:write" :label="__('write')" />
+                                @endunless
+                                <p class="text-xs text-muted-foreground">
+                                    {{ $resource === \App\Enums\ApiResource::Reports
+                                        ? __('Every report. The sales, purchases, accounting and tax scopes each open only their own reports.')
+                                        : __('Not part of any other scope, settings included.') }}
+                                </p>
                             </div>
                         @endforeach
                     </div>

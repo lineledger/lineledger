@@ -34,6 +34,8 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
 
     public bool $createAccounts = true;
 
+    public bool $createOrganizations = true;
+
     public string $groupsClaim = SsoProvider::DEFAULT_GROUPS_CLAIM;
 
     /** One group or role per line. */
@@ -65,6 +67,7 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
         $this->nameClaim = $saved->nameClaim;
         $this->trustEmail = $saved->trustEmail;
         $this->createAccounts = $saved->createAccounts;
+        $this->createOrganizations = $saved->createOrganizations;
         $this->groupsClaim = $saved->groupsClaim;
         $this->requiredGroups = implode("\n", $saved->requiredGroups);
     }
@@ -135,6 +138,7 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             createAccounts: $this->createAccounts,
             groupsClaim: trim($this->groupsClaim),
             requiredGroups: $groups,
+            createOrganizations: $this->createOrganizations,
         );
 
         SsoSettings::save($provider);
@@ -148,6 +152,7 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             'secret_changed' => $saved?->clientSecret !== $provider->clientSecret,
             'trust_email' => $provider->trustEmail,
             'create_accounts' => $provider->createAccounts,
+            'create_organizations' => $provider->createOrganizations,
             'groups_claim' => $provider->groupsClaim,
             'required_groups' => $provider->requiredGroups,
         ]);
@@ -341,8 +346,15 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             <flux:switch
                 wire:model="createAccounts"
                 :label="__('Create accounts')"
-                :description="__('Someone new gets a LineLedger account the first time they log in. They see no organization\'s books until an owner invites them. This works even while registrations are closed.')"
+                :description="__('Someone new gets a LineLedger account the first time they log in. They see no organization\'s books until they are invited or a request to join is approved. This works even while registrations are closed.')"
                 data-test="sso-create-accounts"
+            />
+
+            <flux:switch
+                wire:model="createOrganizations"
+                :label="__('Anyone may set up organizations')"
+                :description="__('Turn this off to let only site admins set up or restore an organization. Everyone else joins one: by invitation, or by asking to join where the owner allows their email domain under Settings → Users and roles.')"
+                data-test="sso-create-organizations"
             />
 
             <flux:switch

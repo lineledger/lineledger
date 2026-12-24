@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Portal;
 
+use App\Enums\PortalAudience;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\PortalLoginLink;
+use App\Support\Portal\PortalSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,7 +30,7 @@ class SessionController extends Controller
             ->where('token_hash', PortalLoginLink::hashToken($token))
             ->first();
 
-        if ($link === null || ! $link->isUsable()) {
+        if ($link === null || ! $link->isUsable() || ! $link->isFor(PortalAudience::Customer) || $link->contact === null) {
             return redirect()
                 ->route('portal.login', ['company' => $company->slug])
                 ->withErrors(['email' => __('That sign-in link is invalid or has expired. Please request a new one.')]);
@@ -36,8 +38,7 @@ class SessionController extends Controller
 
         $link->forceFill(['used_at' => now()])->save();
 
-        Auth::guard('customer')->login($link->contact);
-        $request->session()->regenerate();
+        PortalSession::signIn($link->contact, PortalAudience::Customer);
 
         // Deep-link to the document the link was issued for (e.g. a specific
         // invoice). The path is always server-generated, never user input.

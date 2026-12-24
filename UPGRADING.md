@@ -34,7 +34,7 @@ newest first.
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
   `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.5.9
-  adds `payroll:backfill-accounts`; 1.6.0 replaces that one with
+  adds `payroll:backfill-accounts`; 1.5.10 adds none; 1.6.0 replaces that one with
   `accounts:mark-system-roles`, which covers it, and adds `contacts:recompute-balances`).
   Each backfill is idempotent, so a second run changes nothing. Read what
   `accounts:mark-system-roles` prints: it names any account that pay runs were posted to
@@ -60,27 +60,32 @@ newest first.
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
 
-## 1.5.9 → 1.6.0
+## 1.5.10 → 1.6.0
 
-Released 2026-12-24. Payroll for 2027 (Canada only, experimental), single sign-on, webhooks,
+Released 2026-12-24. Payroll for 2027 (Canada only, experimental), pay statements by email,
+single sign-on, webhooks,
 Subtotal, Discount and Payment items on sales forms, the combined GST/HST and QST return for
 Québec, and the REST API parts a WooCommerce plug-in needs, which are a **beta**. It also
 carries many corrections, listed below with what to check. **If you run payroll in Canada,
-upgrade before your first pay date in 2027:** 1.5.9 and earlier refuse it.
+upgrade before your first pay date in 2027:** 1.5.10 and earlier refuse it.
 
-PHP `^8.5` is the same as in 1.5.9. Laravel moves from 13.46 to 13.48 and Livewire from
+PHP `^8.5` is the same as in 1.5.10. Laravel moves from 13.46 to 13.48 and Livewire from
 4.4.12 to 4.4.13; `CHANGELOG.md` lists the rest. **No config or env changes are required:** single sign-on stays
 off until you set `SSO_ENABLED=true`, and webhooks do nothing until an organization adds
 an endpoint. `backup.sh` and `restore.sh` are unchanged. `docker-compose.yml` gives
-webhooks a queue of their own, and your 1.5.9 file still works (see Docker below).
-**29 migrations and two new data steps**, all run by `app:upgrade`.
+webhooks a queue of their own, and your 1.5.10 file still works (see Docker below).
+**34 migrations and two new data steps**, all run by `app:upgrade`.
 
-**Coming from 1.5.8 or earlier?** Read the sections below for each release you skip, then
-come straight here.
+**Coming from 1.5.9 or earlier?** Read the sections below for each release you skip, then
+come straight here. If you use payroll, don't miss **If you use payroll** under
+1.5.9 → 1.5.10: it clears portal passwords, and the upgrade doesn't do it for you.
 
-**Coming from 1.6.0-rc.1?** One migration, which marks accounts by what they are for, and the
-`accounts:mark-system-roles` step. Everything else below is already done. Follow the steps for
-your kind of install.
+**Coming from 1.6.0-rc.1? Upgrade now: it has the security problems 1.5.10 fixes.** The sign-in
+link emailed with an invoice could open the employee portal for a customer who is an employee
+too. Seven migrations and the `accounts:mark-system-roles` step; everything else under *What the
+upgrade does* is already done. Follow the steps for your kind of install, then read **If you use
+payroll** under 1.5.9 → 1.5.10, which applies to you as well, and *What needs new permission*
+below.
 
 Most of these corrections apply from the upgrade on. **No posted document and no filed return
 is changed by the upgrade.** What does change is below, with what to look at yourself.
@@ -93,7 +98,7 @@ you know you're staying on 1.6.
 
 ### What the upgrade does
 
-- **29 migrations** add tables, columns and indexes. They change no posted entry. If the
+- **34 migrations** add tables, columns and indexes. They change no posted entry. If the
   upgrade is interrupted, run `php artisan app:upgrade` again.
 - **`accounts:mark-system-roles`** marks the accounts payroll and employee reimbursements post
   to, so they are found whatever their number and name, and adds any that an organization with
@@ -128,6 +133,19 @@ sent.
 - **Inventory Valuation** under weighted average: it used to show zero.
 - **On SQLite:** reports include the first and last day of the period.
 
+### What needs new permission
+
+- **Payment lines on an invoice** need the permissions on payments received: Create to add one,
+  Modify to change it, Delete to remove it. The predefined Sales role can no longer add one.
+- **API keys that read reports** through `accounting:read` still open the trial balance, profit
+  and loss, balance sheet, cash flow and general ledger. For the agings, sales tax and the other
+  reports, give the key `reports:read` or that report's own scope.
+- **API keys that add a Payment line** need `receipts:write` as well as `invoices:write`.
+- **API keys with a sales write scope** can now also record and refund sales receipts, which
+  pays money out of an account. Look at who holds one under Settings → Security.
+- **Restoring a backup in the app** gives access only to people who already share an organization
+  with whoever restores it. Invite the others, or restore from the command line.
+
 ### If you use the REST API
 
 - A field you leave out of an update of an invoice, sales receipt, credit memo, sales order or
@@ -147,7 +165,7 @@ docker compose pull && docker compose up -d
 docker compose exec app php artisan app:upgrade --verify
 ```
 
-Your 1.5.9 `docker-compose.yml` works with 1.6.0; webhooks then go on the default
+Your 1.5.10 `docker-compose.yml` works with 1.6.0; webhooks then go on the default
 queue. The 1.6.0 file gives them a queue of their own, which the queue service takes
 last, so a receiver that never answers doesn't hold up mail or backups. To use it, fetch it
 before `docker compose up -d`, and carry over any change you made to yours by hand:
@@ -220,13 +238,13 @@ Then, if it applies to you:
 
 ### Rolling back
 
-Going back to 1.5.9 needs no restore if you have only upgraded and looked around: 1.5.9
+Going back to 1.5.10 needs no restore if you have only upgraded and looked around: 1.5.10
 runs on the upgraded database as it is, and no migration needs rolling back. Don't run
 `migrate:rollback`: it drops the new columns, and gives single sign-on users a random
 password.
 
 Once you have done real work in 1.6.0, go back with the backup you took before upgrading.
-On 1.6.0's data, 1.5.9:
+On 1.6.0's data, 1.5.10:
 
 - can't read the new Subtotal, Discount and Payment items, so its items list fails and it
   can't back up that organization;
@@ -242,9 +260,83 @@ On 1.6.0's data, 1.5.9:
 - doesn't send webhooks. Let the queue empty before you switch, or the waiting deliveries
   fail.
 
-Single sign-on users have no password on 1.5.9: they need a password reset.
+Single sign-on users have no password on 1.5.10: they need a password reset.
 
 To put everything back exactly as it was, restore the backup you took before upgrading.
+
+## 1.5.9 → 1.5.10
+
+Released 2026-12-24. **A security release: upgrade now if you use payroll.** The sign-in link
+emailed with an invoice, statement or reminder could also open the employee portal for a
+customer who is an employee too. The portal has pay statements and tax slips, with the full
+SIN. The Cheques list and the Vendor Activity report also showed net pay to members who can't
+open pay runs. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel are the same as in 1.5.9. `openspout/openspout` moves to 5.16.2 and
+`spomky-labs/pki-framework` to 1.6.5, both for security advisories. `docker-compose.yml`,
+`backup.sh` and `restore.sh` are unchanged. **One migration, no new `app:upgrade` step, and no
+new settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.10` in the filenames.
+
+### What changes
+
+- **The migration** adds one column, `audience`, to `portal_login_links`.
+- **Employees signed in to the employee portal have to sign in again**, and an employee
+  sign-in link sent before the upgrade has to be requested again.
+- **API keys** need `employees:write` as well as `customers:write` to change the email address
+  of a contact who is both a customer and an employee.
+- **AI assistant proposals** can be confirmed only by the key or person that made them.
+
+### If you use payroll
+
+A portal password set by someone who shouldn't have had access still works after the
+upgrade, and can't be told apart from the employee's own. **Clear the portal passwords of
+everyone who is both a customer and an employee.** They can still sign in with an emailed link,
+and set a new password there. On Docker, put `docker compose exec app` in front:
+
+```bash
+php artisan tinker --execute="echo App\Models\Contact::withoutGlobalScopes()->where('is_customer', true)->where('is_employee', true)->whereNotNull('portal_password')->update(['portal_password' => null]);"
+```
+
+It prints how many it cleared. Members added under Memberships are customers too, so they are
+included.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.10 (or stay on 1.5, which moves to 1.5.10 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.9 `docker-compose.yml` is the 1.5.10 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.10 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.10 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.10`, and `integrity:check` reports no issues.
+
+### Rolling back
+
+1.5.9 ignores the new column, so you can deploy it again without a restore. **It brings the
+security problems back**, so do it only if you must.
 
 ## 1.5.8 → 1.5.9
 

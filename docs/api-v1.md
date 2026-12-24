@@ -140,7 +140,10 @@ The spec also got stricter and more complete. Everything that changed:
   (`?status[]=posted`), for `bill_type` on bills or for `since` on `/deletions`, or
   a `from` / `to` that isn't a date, used to end in a server error. Each is now a
   `validation-failed` problem naming the parameter, and so is an array `per_page`
-  on a list, which was read as 1. A single value behaves as before.
+  on a list, which was read as 1. A single value behaves as before. A `page` too large
+  for any list, an array as `page`, `cursor` or a `bank-reconciliations` `account_id`,
+  and a `cursor` that isn't a `next_cursor` or `prev_cursor` a list returned are a `422`
+  too.
 - **A list over its limit is refused at once.** `lines` and `applications` take at
   most 1,000 items, and a longer list is a `422` on that field, as before. The items
   are no longer checked as well, so `errors` has the one message instead of one or
@@ -219,6 +222,12 @@ The spec also got stricter and more complete. Everything that changed:
   keep your `updated_since` sync as well. A key needs the `webhook-endpoints:write`
   scope by name (no domain scope covers it) and reaches only the endpoints it
   registered itself. See [§2.6](#26-webhooks).
+- **Changing the email of someone who signs in to a portal needs each portal's scope.**
+  A contact's email signs them in to the customer portal (a customer) or the employee
+  one (an employee), whichever endpoint the change comes through. For a contact who is
+  both, the key needs `customers:write` **and** `employees:write`; otherwise a changed
+  or left-out `email` is a `422` on `email`. Send the saved address back and the rest of
+  the contact still updates.
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
 - **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
@@ -302,8 +311,9 @@ The spec also got stricter and more complete. Everything that changed:
 - **Subtotal, Discount and Payment items.** Three new item `type` values shape the lines
   around them on sales documents: a `subtotal` line adds up the lines above it and posts
   nothing, a `discount` line takes an amount or a percentage off the line just above, and
-  a `payment` line, on invoices only, records money paid at the time of sale. They can't
-  go on a purchase. Items accept and return `default_rate_pct`, `deposit_account_id`
+  a `payment` line, on invoices only, records money paid at the time of sale, so the key
+  needs `receipts:write` as well as `invoices:write` to add, change or remove one. They
+  can't go on a purchase. Items accept and return `default_rate_pct`, `deposit_account_id`
   (required on a Payment item) and `payment_method_id`; `income_account_id` isn't needed
   on a Subtotal or Payment item. Sales lines return `line_type` and `rate_pct`, and a
   Subtotal line's `account_id` is `null`, so a client that expects an account on every
@@ -719,12 +729,16 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
   given `webhook-endpoints:read` or `webhook-endpoints:write` by name: `settings:write`
   doesn't include it, so a settings key made before 1.6.0 can't start registering
   addresses.
+- **`reports` is under no domain either.** `reports:read` opens every report. Without
+  it, each report accepts only the scope of its own domain ([§3.1](#31-reports)):
+  `accounting:read` opens the trial balance, profit and loss, balance sheet, cash flow
+  and general ledger, but not the A/R aging (`sales:read`), the A/P aging
+  (`purchases:read`) or sales tax (`tax:read`).
 
 Every read endpoint requires `{resource}:read`; every write and every action
 endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
-the key must also be allowed to manage API keys in the organization. `reports` is a read-only resource under
-`accounting`: there is no `reports:write`. Each report also accepts the scope of
-its own domain ([§3.1](#31-reports)).
+the key must also be allowed to manage API keys in the organization. `reports` is
+read-only: there is no `reports:write`.
 
 A resource's `:write` covers its actions, and some actions write more than that
 resource. **A key with `sales-receipts:write` can refund**: `POST
@@ -733,6 +747,16 @@ it names, which can be a bank account, without `credit-memos:write` or
 `receipts:write`. In the same way `invoices:write` and `credit-memos:write` cover their
 own `refund`, and `sales-orders:write` covers `fulfill`, which creates an invoice. Give
 those scopes only to a key that should be able to.
+
+**A payment line on an invoice needs `receipts:write` too**, because posting the invoice
+records a customer payment. With only `invoices:write`, adding, changing or removing a line
+with a Payment item is a `403` `insufficient-scope`, on a draft as well. The person who
+created the key also needs the matching permission on payments received (Create to add a
+line, Modify to change its item or amount, Delete to remove it), or the answer is a `403`
+`insufficient-permission`. Send a saved payment line back with the same item and amount and
+the rest of the invoice can still be updated, except its customer, date and exchange rate:
+those are the payment's too, so changing them needs Modify. Voiding or deleting the whole
+invoice needs `invoices:write` only.
 
 A key without the scope gets a `403` `insufficient-scope` problem:
 
@@ -1163,7 +1187,7 @@ description names the searched columns after "Searches:".
 | Exact-match filters | A parameter named after the field it matches: `contact_id`, `invoice_no`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
-| `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
+| `cursor` | With `updated_since`: the previous page's `meta.next_cursor`, unchanged. Anything else is a `422` naming `cursor`. |
 
 ```http
 GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_date&direction=desc&per_page=50
@@ -2121,14 +2145,16 @@ have a posted state, and the HTTP verbs map onto it:
 | `PATCH /{resource}/{id}` | Edits the draft. | **Reposts in place** where supported; `409` where not. |
 | `POST /{resource}/{id}/post` | Posts it. | Reposts invoices, sales receipts, bills, receipts, credit memos and bill payments. `409` for cheques, deposits and journal entries (edit those with `PATCH`) and for the types that never repost. |
 | `DELETE /{resource}/{id}` | **Deletes**, returns `204`; the audit log and the Voided/Deleted Transactions report keep a record. | **Voids** with a reversing journal entry, returns `200` and the voided document, with a `Deprecation: true` header and a `Link` to `POST /{resource}/{id}/void` (API v2 makes `DELETE` delete). |
-| `DELETE /{resource}/{id}?permanent=true` | Deletes, `204`. | **Deletes** it as if never entered (posted or voided): the document, its lines and its journal entries leave the books and every report; the audit log keeps the record. `204`, or `409` with a `blockers` array when something still depends on it (a payment applied, a deposit holding it, …), or `422` for a closed period or a filed tax return. An optional `reason` is kept with the record. |
+| `DELETE /{resource}/{id}?permanent=true` | Deletes, `204`. | **Deletes** it as if never entered (posted or voided): the document, its lines and its journal entries leave the books and every report; the audit log keeps the record. `204`, or `409` with a `blockers` array when something still depends on it (a payment applied, a deposit holding it, a reconciled bank line, a filed tax return, stock that has moved since, …), or `422` for a closed period. A blocker about a reconciliation, tax return, stock item or fixed asset says what kind of record it is without naming it. An optional `reason` is kept with the record. |
 | `POST /{resource}/{id}/void` | `409` (nothing to reverse; delete it). | **Voids**, returns `200` and the voided document; `409` once voided. |
 
 Tax returns are the exception to the `DELETE` rows. A filed return is a legal filing,
-so `DELETE /tax-returns/{id}` deletes only a draft: `204`, with the same record kept
-in the audit log and on the Voided/Deleted Transactions report, and an optional
-`reason`. A filed or voided return answers `409`, with or without `permanent=true`;
-void a filed return with `POST /tax-returns/{id}/void`.
+so `DELETE /tax-returns/{id}` never voids or deletes one: it answers `409`, with or
+without `permanent=true`. Void it with `POST /tax-returns/{id}/void` first. A draft is
+deleted (`204`), and so is a voided return with `permanent=true`; without it, a voided
+return answers `409`. Either way the same record is kept in the audit log and on the
+Voided/Deleted Transactions report, with an optional `reason`. A return with a payment
+recorded against it, even a voided one, is a `409` until the payment is deleted.
 
 `PATCH`/`PUT`, `DELETE` and `POST /{resource}/{id}/{action}` on an existing record
 return **`423`** while someone has that record open for editing in the web app

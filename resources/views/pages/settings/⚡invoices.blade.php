@@ -376,7 +376,7 @@ new #[Title('Invoice settings')] class extends Component {
                     <flux:radio value="link" :label="__('PDF and a link to view and pay online')" />
                     <flux:radio value="pdf" :label="__('PDF only, with no links')" />
                 </flux:radio.group>
-                @php($businessEmail = $company->businessEmailFor(null))
+                @php($businessEmail = implode(', ', $company->businessEmailsFor(null)))
                 <flux:switch wire:model="emailCcSelf" :label="__('CC my business email by default')" :description="$businessEmail ? __('Ticks the box when you send an invoice or estimate, and copies :email on reminders and automatic invoice emails.', ['email' => $businessEmail]) : __('Ticks the box when you send an invoice or estimate. Reminders and automatic invoice emails are copied once your organization has an email address.')" data-test="invoice-email-cc-self" />
                 <flux:textarea wire:model="emailDefaultMessage" :label="__('Default message to customer')" rows="4" :description="__('Pre-fills the message when you email an invoice to a customer with no message of their own. You can edit it per invoice before sending.')" data-test="invoice-email-default-message" />
                 @if ($company->features_estimates)

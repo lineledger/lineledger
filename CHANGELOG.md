@@ -9,19 +9,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.6.0] - 2026-12-24
 
-**Highlights.** Payroll for 2027 (Canada only, experimental), single sign-on through your
-own identity provider, webhooks, Subtotal, Discount and Payment items on sales forms, and
-Revenu Québec's combined GST/HST and QST return (FPZ-500). The REST API gains what a
+**Highlights.** Payroll for 2027 (Canada only, experimental), pay statements by email,
+single sign-on through your own identity provider, webhooks, Subtotal, Discount and Payment
+items on sales forms, and Revenu Québec's combined GST/HST and QST return (FPZ-500).
+Settings → About shows your version and whether an update is out. The REST API gains what a
 WooCommerce plug-in needs to send a store's sales to LineLedger; that integration is a
 **beta**. Many corrections to reports, sales tax, T4 and RL-1 slips, payroll accounts,
 reimbursements, stock costing, foreign currency, bank statement reading and imports apply
-from the upgrade on, and an upgrade that is interrupted can now be run again. 29 migrations
+from the upgrade on, and an upgrade that is interrupted can now be run again. 34 migrations
 and two new `app:upgrade` steps, `accounts:mark-system-roles` and
 `contacts:recompute-balances`. See `UPGRADING.md`.
 
-This release includes everything in 1.6.0-rc.1, its release candidate of 2026-12-20.
+This release includes everything in 1.5.10, the security release of the same day, and in
+1.6.0-rc.1, its release candidate of 2026-12-20. **If you run 1.6.0-rc.1, upgrade now:** it
+has the problems 1.5.10 fixes.
 
 ### Added
+
+- **Email pay statements to employees.** A posted pay run has Email pay statements, for
+  everyone or the employees you tick, and an envelope on each row. Each employee gets only their
+  own statement, in their language, at the address on their record; the row then shows when
+  it was queued and to which address. Settings → Payroll sets whether the email attaches the
+  PDF, links to the employee portal, or both, which is the default. Nothing is sent when a
+  run is posted. It takes the Print permission on pay runs, and follows the two-factor rule
+  for customer email where the installation has one. One migration, adding two columns to pay
+  run lines. (#510)
+
+- **Settings → About shows your version and whether an update is out.** It is the first entry in
+  the Settings menu: the version, its release date and channel, a link to its changelog on
+  GitHub, and the newest Stable and Next releases. Site admins also get the update steps for
+  Forge, Docker and a Droplet, and the PHP and database versions to copy into a bug report.
+  Updating still happens on the server. The newest releases come from GitHub's public API, at
+  most every six hours unless a site admin checks again, and the request carries nothing about
+  the install; `UPDATE_CHECK_ENABLED=false` turns it off. An install on the `next` channel can
+  set `LINELEDGER_CHANNEL=next`, or it counts as Stable while it runs a final release. No
+  migration.
+
+- **People can ask to join an organization (#343).** Someone who logs in with single sign-on
+  and has no invitation can ask to join their organization, instead of being asked to set
+  one up. An owner turns it on under Settings → Users and roles → Who may ask to join, by
+  allowing the domain of their own verified email address. Asking gives no access: someone
+  who may invite people approves the request and picks the roles, or declines it, and the
+  person is emailed. Anyone may set up organizations, a new switch under Site Admin → Single
+  sign-on, is on by default; turned off, only site admins can set up or restore one.
+  Installations without single sign-on see no change. One migration, adding two tables.
+
+- **An organization can have several email addresses.** Organization settings has Additional
+  email addresses, up to four beside the main one. CC my business email copies all of them on
+  invoices, estimates and customer statements, and on payment reminders and invoices emailed
+  automatically when it is on by default. An address already on the message isn't copied
+  twice, and only the main address prints on documents. One migration, adding a column to
+  companies. (#510)
+
+- **A voided tax return can be deleted.** A return filed as a test could be voided but
+  stayed on the list for good. Void it, then choose Delete from its Actions menu. Its lines,
+  its adjustments and any journal entry they posted go with it. The audit log and the
+  Voided/Deleted Transactions report keep a record of what was filed, and its number is not
+  handed out again. A filed return still has to be voided first, and a payment recorded
+  against the return has to be deleted first. Delete is not offered where an owner limits
+  deleting to drafts. In the API, `DELETE /tax-returns/{id}?permanent=true` deletes a voided
+  return. No migration.
 
 - **Single sign-on for self-hosted installs (#343).** People can log in through your own
   identity provider: Microsoft Entra ID, Keycloak, Authentik or any other that speaks
@@ -783,6 +830,13 @@ This release includes everything in 1.6.0-rc.1, its release candidate of 2026-12
   retaken, and the manual's January was run again on 1.6.0. No migration.
 
 ### Fixed
+
+- **Pay statements break down hours and rate for each earning.** The statement printed only
+  the regular hours, in small text at the top, and left out overtime, stat holiday and
+  time-off hours altogether. Earnings now have Hours and Rate columns, and a payroll cheque's
+  stub shows the hours too. Statements already issued show them when printed again, here or
+  from the employee portal. The Hours and Pay rate options in Settings → Payroll still apply
+  where the province lets you leave them out. No migration. (#510)
 
 - **For Review: typing a decimal point in a split amount no longer shows an error.**
   Typing an amount such as "12." in the Split dialog showed an "Invalid money string"
@@ -1945,6 +1999,50 @@ This release includes everything in 1.6.0-rc.1, its release candidate of 2026-12
 
 ### Security
 
+- **A payment line on an invoice now needs permission on payments.** Adding a Payment item to
+  an invoice, on a draft too, needs Create on payments received; changing its item or amount
+  needs Modify, and removing it needs Delete. The Sales role can therefore no longer record a
+  payment that way, but can still edit the rest of such an invoice, except its customer, date
+  and exchange rate, which belong to the payment too. An API key needs `receipts:write` as well
+  as `invoices:write`. Voiding or deleting the whole invoice is unchanged.
+
+- **API: `accounting:read` no longer opens every report.** Reports are now a scope of their
+  own, `reports:read`, which no domain scope covers. Each report still accepts its own domain's
+  scope, as the API guide says: `accounting:read` opens the trial balance, profit and loss,
+  balance sheet, cash flow and general ledger, but not the agings or sales tax. The API keys
+  page lists Reports on its own.
+
+- **API: a refused permanent delete gives the kind of record in the way, not its details.** A
+  reconciliation, tax return, stock item or fixed asset that stops `DELETE …?permanent=true` is
+  no longer named in the answer. The web app still names it.
+
+- **API: malformed paging and filter parameters are a `422`, not a `500`.** This covers a page
+  number too large for any list, an array where one value is expected, and a `cursor` that no
+  list returned. Text that wasn't a cursor used to restart the list from its first page without
+  saying so.
+
+- **API: updating a bank reconciliation with many marked lines is much faster.** The lines are
+  checked together instead of one query each.
+
+- **Requests to join an organization compare email domains exactly.** Accented domains are kept
+  in their DNS form and never taken for the unaccented one, and the domain is checked again
+  when a request is approved.
+
+- **Public mail domains can't be opened to requests.** Domains where anyone can get an address
+  (gmail.com, outlook.com, yahoo.*, internet providers such as shaw.ca or comcast.net) are
+  refused under Who may ask to join, and one allowed earlier no longer counts.
+
+- **Webhooks can't crowd out other work on a shared queue.** Without `WEBHOOKS_QUEUE`, at most
+  `WEBHOOKS_MAX_QUEUED_SHARED` (6) webhooks of all organizations together are on the default
+  queue; the rest wait and are sent in turn. A queue of their own is unaffected. New migration:
+  an index on `webhook_deliveries.queued_at`.
+
+- **A restore adds only people you already work with.** With `RESTORE_USER_MATCHING=instance`
+  (the default), a restore in the app matches the backup's users only to people who already
+  share an organization with whoever restores it; the rest of the work is attributed to that
+  person. Restores from the command line or by a site admin still match any verified user. New
+  migration: `company_restores.from_console`.
+
 - **Only a key's creator or an owner can add scopes to it.** A key acts with the
   permissions of the person who created it, so letting one do more, by adding scopes or
   by clearing them for full access, is now for that person or an owner of the
@@ -1969,6 +2067,58 @@ This release includes everything in 1.6.0-rc.1, its release candidate of 2026-12
 
 - **Livewire updated to 4.4.13.** Its release notes list security fixes and recommend
   updating. People with a page open during the upgrade should refresh it.
+
+## [1.5.10] - 2026-12-24
+
+**Highlights.** A security release. **Upgrade now if you use payroll.** The sign-in link
+emailed with an invoice, statement or reminder could also open the employee portal, with that
+person's pay statements and tax slips, when the customer is an employee too. The Cheques list
+and the Vendor Activity report showed net pay to members who can't open pay runs. AI assistant
+connections are tightened, and two dependencies have security updates. One migration, no new
+settings. See `UPGRADING.md`.
+
+### Security
+
+- **The employee and customer portals now need separate sign-ins.** A link sent with an
+  invoice, statement or reminder opens the customer portal only; pay statements and tax slips
+  need a sign-in made at the employee portal. An employee who is also a customer can still open
+  their invoices from the employee sign-in. Employees who are signed in when you upgrade have
+  to sign in again. Adds a migration (`portal_login_links.audience`).
+- **Changing a contact's email address ends their open portal sessions.**
+- **People who share an email address each get their own portal sign-in link**, in an email
+  that names them, and a portal password signs in the person it belongs to. If two of them
+  chose the same password, they sign in with a link.
+- **An API key needs its own write scope for each portal a contact signs in to**
+  (`customers:write`, `employees:write`) to change that contact's email address, as well as its
+  creator's permissions.
+- **Adding an employee who isn't a customer yet as a member needs permission to modify
+  employees.**
+- The Cheques list shows payroll cheques only to members who can open pay runs.
+- The Vendor Activity report lists vendors only, and shows a vendor's payroll entries only to
+  members who can open pay runs, on screen and in its downloads.
+- Changing the bill, invoice or tax chosen for a line in For Review now needs Modify on
+  Banking, like accepting it. Members without it see these choices as read-only.
+- The bank register's balances can be read only with View balance.
+- **AI assistant writes are confirmed by whoever proposed them.** An API key confirms only
+  proposals made with that key, and a person signed in with OAuth confirms their own from any
+  app they connected.
+- **Confirming a proposal twice at the same moment saves it once.** The second confirmation
+  returns the first one's result.
+- **A proposal's preview shows everything it will save**: the due date, memo, message to the
+  customer, vendor reference and line memos, each kept on one line.
+- **Disabling an account also ends AI connections still being set up.** A disabled account's
+  connection is refused outright, and approvals not yet collected are cancelled when an account
+  is disabled, a member is removed or a connected app is revoked.
+- **The MCP contact listings follow the Customers and Vendors permissions separately**, and
+  looking up an account's activity by contact no longer finds employees for someone who can't
+  view Employees.
+- **The screen that connects an AI app shows the address you will be sent to**, the
+  organizations the app will reach and what it can do there. Registering a new AI app is now
+  limited per address.
+- **OpenSpout updated to 5.16.2** for GHSA-84qc-g7hh-cwgg: a crafted XLSX or ODS file could use
+  up the server's memory when it was read, as when a bank statement is imported. Lock file only.
+- **pki-framework updated to 1.6.5** for GHSA-p4fv-3wh4-fgcj: a crafted certificate chain could
+  keep the server busy. Lock file only.
 
 ## [1.5.9] - 2026-12-22
 
@@ -5179,7 +5329,8 @@ general ledger as the single source of truth.
   `php artisan storage:check`. See the README's **Object storage** section.
 
 [Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0...HEAD
-[1.6.0]: https://github.com/lineledger/lineledger/compare/v1.5.9...v1.6.0
+[1.6.0]: https://github.com/lineledger/lineledger/compare/v1.5.10...v1.6.0
+[1.5.10]: https://github.com/lineledger/lineledger/compare/v1.5.9...v1.5.10
 [1.5.9]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7

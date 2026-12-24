@@ -83,7 +83,7 @@ class ProposeInvoiceTool extends Tool
 
             $dataLines[] = [
                 'account_id' => $account?->id,
-                'description' => $line['description'] ?? null,
+                'description' => $this->textArgument($line['description'] ?? null),
                 'quantity' => (string) ($line['quantity'] ?? 1),
                 'unit_price_cents' => $unitCents,
                 'tax_code_id' => $taxCode?->id,
@@ -101,15 +101,20 @@ class ProposeInvoiceTool extends Tool
             'tax_cents' => (int) $row['line_tax_cents'] + (int) $row['secondary_tax_cents'],
         ], $computed);
 
+        $dueDate = $this->dueDateArgument($request->get('due_date'), CarbonImmutable::parse($invoiceDate));
+        if ($dueDate instanceof Response) {
+            return $dueDate;
+        }
+
         $post = $request->get('post', true) !== false;
 
         $payload = [
             'contact_id' => $contact->id,
             'currency_code' => $currency,
             'invoice_date' => CarbonImmutable::parse($invoiceDate)->toDateString(),
-            'due_date' => $request->get('due_date') ?: null,
-            'memo' => $request->get('memo') ?: null,
-            'customer_message' => $request->get('customer_message') ?: null,
+            'due_date' => $dueDate,
+            'memo' => $this->textArgument($request->get('memo')),
+            'customer_message' => $this->textArgument($request->get('customer_message')),
             'lines' => $dataLines,
             '_post' => $post,
             '_total_cents' => array_sum(array_column($amounts, 'subtotal_cents')) + array_sum(array_column($amounts, 'tax_cents')),
@@ -120,6 +125,8 @@ class ProposeInvoiceTool extends Tool
             'PROPOSED INVOICE'.($post ? ' (will be posted on confirm)' : ' (draft only)'),
             "Customer: {$contact->display_name}",
             "Invoice date: {$payload['invoice_date']}",
+            "Due date: {$payload['due_date']}",
+            ...$this->previewTexts(['Memo' => $payload['memo'], 'Message to customer' => $payload['customer_message']]),
             ...$this->previewAmounts(array_map(
                 fn (array $line, array $amount, ?Account $account): array => [...$line, ...$amount, 'account' => $account],
                 $dataLines, $amounts, $accounts,

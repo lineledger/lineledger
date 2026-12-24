@@ -73,6 +73,10 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
         </x-docs.callout>
 
         <flux:text>
+            {{ __('When two employees share an email address, each gets an email of their own that names them, and a password signs in the person it belongs to.') }}
+        </flux:text>
+
+        <flux:text>
             {{ __('The portal appears in the organization’s document language unless a language has already been chosen in that browser — see') }}
             <a class="underline" href="{{ route('docs.languages') }}" wire:navigate>{{ __('Languages') }}</a>{{ __('.') }}
         </flux:text>
@@ -80,6 +84,10 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
         <flux:heading size="md" class="mt-6">{{ __('Ending someone’s access') }}</flux:heading>
         <flux:text>
             {{ __('There is no separate “revoke portal access” switch, because access follows the employee’s status. Switch off Active in the employee’s edit dialog under Employees, switch off Active for payroll on their payroll profile, or run Terminate & issue ROE (which deactivates the profile for you), and from that moment no new sign-in link can be requested for them and their password no longer signs them in. A sign-in link already in their inbox is different: only switching off Active under Employees stops it, so if you deactivate just the payroll profile, a link sent in the previous 15 minutes still signs them in. To close every door, switch off Active under Employees as well. None of these ends a session that is already open — it lasts until they select Sign out or it times out on its own.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('Changing an employee’s email address does end their open sessions, and clears their portal password: they sign in again with a link sent to the new address.') }}
         </flux:text>
 
         {{-- ───────────────────────── For employees ───────────────────────── --}}
@@ -96,7 +104,7 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Pay statements') }}</flux:heading>
         <flux:text>
-            {{ __('Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.') }}
+            {{ __('Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Earnings paid by the hour also show their Hours and Rate. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.') }}
         </flux:text>
 
         <x-docs.figure

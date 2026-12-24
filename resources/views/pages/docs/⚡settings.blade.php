@@ -15,8 +15,17 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a group named This organization for the one you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
+            {{ __('The menu on the left of every Settings page lists your personal pages first — About, Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a group named This organization for the one you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.payroll') }}" wire:navigate>{{ __('Payroll') }}</a>{{ __(', and') }} <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>{{ __('.') }}
+        </flux:text>
+
+        {{-- ────────────────────────────── About ───────────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('About') }}</flux:heading>
+        <flux:text>
+            {{ __('Settings → About shows the version you are running, when it was released, and whether a newer one is out on your release channel (Stable, or Next for release candidates too). What’s new in this version opens the changelog on GitHub in a new window. The newest releases are looked up on GitHub, at most every six hours unless a site admin checks again; nothing about you or your organization is sent.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Site admins also see how to update each kind of install, and the server’s PHP and database versions to copy into a bug report. Updating itself happens on the server, never from this page.') }}
         </flux:text>
 
         {{-- ───────────────────────────── Profile ──────────────────────────── --}}
@@ -130,7 +139,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             {{ __('for the full setup wizard and for restoring an organization from a backup.') }}
         </flux:text>
         <flux:text>
-            {{ __('The top of the edit page holds the details that print on documents and drive the books: Organization name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.') }}
+            {{ __('The top of the edit page holds the details that print on documents and drive the books: Organization name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Additional email addresses (up to four more, which “CC my business email” also copies; they don’t print), Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.') }}
         </flux:text>
         <flux:text>
             {{ __('The same block holds the Document language: the language of the organization’s invoices, reports, invoice emails, and customer payment portal for every customer who has no language of their own (see') }}
@@ -422,7 +431,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Restoring a backup') }}</flux:heading>
         <flux:text>
-            {{ __('A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members are matched by email address where they already have an account on the server and that address is verified, and anything recorded by someone who is not matched is attributed to you.') }}
+            {{ __('A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members who already share an organization with you on the server are matched by their verified email address and join the new organization, and anything recorded by someone who is not matched is attributed to you.') }}
         </flux:text>
         <flux:text>
             {{ __('API keys come back revoked. A backup never holds a key’s secret, so the restored keys only record which integrations you had; create new ones in the API keys panel of Settings → Security and update those integrations.') }}

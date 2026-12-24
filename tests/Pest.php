@@ -12,6 +12,7 @@ use App\Enums\AccountType;
 use App\Enums\Activity;
 use App\Enums\BillType;
 use App\Enums\CompanyRole;
+use App\Enums\PortalAudience;
 use App\Enums\PredefinedRole;
 use App\Enums\Section;
 use App\Http\Middleware\RequireTwoFactorConfirmation;
@@ -49,6 +50,7 @@ use App\Support\Access\Grant;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
+use App\Support\Portal\PortalSession;
 use App\Support\Sso\OidcUser;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1047,6 +1049,17 @@ function emailableEstimate(Company $company, array $customer = [], array $data =
         ]],
         ...$data,
     ]);
+}
+
+/**
+ * Sign a contact in to one of the portals, as its sign-in page or emailed link
+ * does. A bare actingAs($contact, 'customer') is a session from before the
+ * portal was recorded: it opens the customer pages only.
+ */
+function actingAsPortalContact(Contact $contact, PortalAudience $audience = PortalAudience::Employee): TestCase
+{
+    return test()->actingAs($contact, 'customer')
+        ->withSession([PortalSession::KEY => PortalSession::record($contact, $audience)]);
 }
 
 /**

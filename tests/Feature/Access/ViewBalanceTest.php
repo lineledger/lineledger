@@ -162,6 +162,22 @@ it('shows the bank register without its balances to a member without View balanc
         ->assertDontSee('Ledger balance')->assertDontSee('Cleared balance')->assertDontSee('register-balance', false);
 });
 
+it('answers a request for a register balance only with View balance', function (string $method) {
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+    postEntry($this->company, '2026-01-05', [['account' => $bank, 'debit' => 123456], ['account' => $income, 'credit' => 123456]]);
+    $bank->journalLines()->update(['cleared_at' => '2026-01-06']);
+    app()->instance('current_company', $this->company);
+
+    $register = fn (bool $balances) => Livewire::actingAs(($this->viewer)($balances, Activity::Banking))
+        ->test('pages::banking.register', ['company' => $this->company])
+        ->set('account_id', $bank->id)
+        ->call($method);
+
+    $register(true)->assertOk()->assertReturned(123456);
+    $register(false)->assertForbidden();
+})->with(['clearedBalanceCents', 'ledgerBalanceCents', 'homeLedgerBalanceCents']);
+
 it('shows stock quantities without costs or value to a member without View balance', function () {
     $item = Item::factory()->tracked()->create(['name' => 'Mug', 'qty_on_hand_cached' => 7, 'unit_cost_cents_cached' => 4321]);
     StockMovement::query()->create([

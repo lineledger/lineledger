@@ -48,12 +48,20 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
             <a class="underline" href="{{ route('docs.languages') }}" wire:navigate>{{ __('Languages') }}</a>{{ __('.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('Customers who share an email address each get an email of their own that names them. Changing a customer’s email address ends their open portal sessions.') }}
+        </flux:text>
+
         <flux:heading size="md" class="mt-6">{{ __('The links customers receive') }}</flux:heading>
         <flux:text>
             {{ __('Three staff-side actions email a customer a one-click portal link. Each link is minted fresh for that send, works once, and expires after 15 minutes — after that, the customer simply signs in from the portal address instead.') }}
         </flux:text>
+
+        <flux:text>
+            {{ __('A link you email a customer opens the customer portal only. Someone who is also an employee still has to sign in at the /my-pay address to see their pay.') }}
+        </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and your organization’s email address if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal. If Settings → Invoices is set to send the PDF only, the email has no button or link, and customers sign in from the portal address instead.') }}</li>
+            <li>{{ __('Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and your organization’s email addresses if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal. If Settings → Invoices is set to send the PDF only, the email has no button or link, and customers sign in from the portal address instead.') }}</li>
             <li>{{ __('Payment reminders — the automated morning run and the Reminders worklist’s Send now button both email the same View & pay invoice link (or only the PDF, if Settings → Invoices says so). The automated run only writes to customers with Send payment reminders switched on.') }}</li>
             <li>{{ __('Statement… on the Customers list — the email attaches the statement PDF, and its View statement online button lands the customer on their live portal statement.') }}</li>
         </ul>

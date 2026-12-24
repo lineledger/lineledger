@@ -143,7 +143,7 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.6.0') }}">
-            {{ __('Take the backup first. 1.6.0 adds 29 migrations and two new data steps: one marks the accounts payroll and reimbursements post to and adds any that are missing, the other corrects the customer and vendor balances shown in lists. app:upgrade runs them, eight data steps in all. No setting has to change: single sign-on and webhooks do nothing until someone sets them up. Your 1.5.9 Docker compose file still works; the new one gives webhooks a queue of their own. No posted document or filed return is changed, but some reports show other figures for past periods, and UPGRADING.md lists which and what to check. Going back to 1.5.9 needs no restore if you have only upgraded and looked around; once you have worked in 1.6.0, restore the backup.') }}
+            {{ __('Take the backup first. 1.6.0 adds 34 migrations and two new data steps: one marks the accounts payroll and reimbursements post to and adds any that are missing, the other corrects the customer and vendor balances shown in lists. app:upgrade runs them, eight data steps in all. No setting has to change: single sign-on and webhooks do nothing until someone sets them up. Your 1.5.10 Docker compose file still works; the new one gives webhooks a queue of their own. No posted document or filed return is changed, but some reports show other figures for past periods, and UPGRADING.md lists which and what to check. Going back to 1.5.10 needs no restore if you have only upgraded and looked around; once you have worked in 1.6.0, restore the backup.') }}
         </x-docs.callout>
 
         <flux:text>

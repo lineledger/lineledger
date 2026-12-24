@@ -4,6 +4,7 @@ namespace App\Http\Concerns;
 
 use App\Http\Api\ListFilter;
 use App\Support\Api\IsoTimestamp;
+use App\Support\Api\ListPaging;
 use App\Support\Api\SingleValueParameters;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\CursorPaginator;
@@ -180,10 +181,14 @@ trait AppliesApiListFilters
      */
     protected function paginateApi(Builder $query, Request $request, int $default = 25, int $max = 100): LengthAwarePaginator|CursorPaginator
     {
+        ListPaging::check($request);
+
         $perPage = (int) $request->integer('per_page', $default);
         $perPage = max(1, min($perPage, $max));
 
         if ($request->attributes->get(self::SYNC_ATTRIBUTE) === true) {
+            ListPaging::checkCursor($request, $query->qualifyColumn('updated_at'), $query->qualifyColumn('id'));
+
             return $query->cursorPaginate($perPage)->withQueryString();
         }
 

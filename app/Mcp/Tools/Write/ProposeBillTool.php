@@ -85,7 +85,7 @@ class ProposeBillTool extends Tool
 
             $dataLines[] = [
                 'account_id' => $account?->id,
-                'description' => $line['description'] ?? null,
+                'description' => $this->textArgument($line['description'] ?? null),
                 'quantity' => (string) ($line['quantity'] ?? 1),
                 'unit_price_cents' => $unitCents,
                 'tax_code_id' => $taxCode?->id,
@@ -102,6 +102,11 @@ class ProposeBillTool extends Tool
             ['subtotal_cents', 'tax_cents'],
         ), $dataLines, $taxCodes);
 
+        $dueDate = $this->dueDateArgument($request->get('due_date'), CarbonImmutable::parse($billDate));
+        if ($dueDate instanceof Response) {
+            return $dueDate;
+        }
+
         $post = $request->get('post', true) !== false;
 
         $payload = [
@@ -109,9 +114,9 @@ class ProposeBillTool extends Tool
             'currency_code' => $currency,
             'bill_type' => 'vendor',
             'bill_date' => CarbonImmutable::parse($billDate)->toDateString(),
-            'vendor_reference' => $request->get('vendor_reference') ?: null,
-            'due_date' => $request->get('due_date') ?: null,
-            'memo' => $request->get('memo') ?: null,
+            'vendor_reference' => $this->textArgument($request->get('vendor_reference')),
+            'due_date' => $dueDate,
+            'memo' => $this->textArgument($request->get('memo')),
             'lines' => $dataLines,
             '_post' => $post,
             '_total_cents' => array_sum(array_column($amounts, 'subtotal_cents')) + array_sum(array_column($amounts, 'tax_cents')),
@@ -122,6 +127,8 @@ class ProposeBillTool extends Tool
             'PROPOSED BILL'.($post ? ' (will be posted on confirm)' : ' (draft only)'),
             "Vendor: {$contact->display_name}",
             "Bill date: {$payload['bill_date']}",
+            "Due date: {$payload['due_date']}",
+            ...$this->previewTexts(['Vendor reference' => $payload['vendor_reference'], 'Memo' => $payload['memo']]),
             ...$this->previewAmounts(array_map(
                 fn (array $line, array $amount, ?Account $account): array => [...$line, ...$amount, 'account' => $account],
                 $dataLines, $amounts, $accounts,

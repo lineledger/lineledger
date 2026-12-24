@@ -84,6 +84,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::livewire('companies/new', 'pages::welcome.setup-wizard')->name('companies.setup');
 
+    // Where someone with no organization asks to join one that accepts their
+    // email domain, and waits for the answer (EnsureUserHasCompany).
+    Route::livewire('companies/join', 'pages::companies.join')->name('companies.join');
+
     Route::livewire('companies/restore', 'pages::companies.restore')->name('companies.restore');
 
     // Where an invited person who belongs to no organization yet lands, so they

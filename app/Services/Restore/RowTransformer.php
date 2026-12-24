@@ -867,6 +867,7 @@ final class RowTransformer
      * @var array<string, array<string, 'none'|'snapshot'>>
      */
     public const JSON_WITHOUT_IDS = [
+        'companies' => ['additional_emails' => 'none'], // email addresses
         'company_api_keys' => ['abilities' => 'none'],
         'company_members' => ['sections' => 'none'],
         'company_invitations' => ['sections' => 'none'],
@@ -967,7 +968,7 @@ final class RowTransformer
     public const COMPANY_COLUMNS = [
         'name', 'is_personal', 'legal_name', 'industry', 'organization_type', 'legal_structure',
         'charity_registration_number', 'company_registration_number', 'contribution_method', 'setup_completed_at',
-        'phone', 'website', 'email', 'tax_number',
+        'phone', 'website', 'email', 'additional_emails', 'tax_number',
         'address_line1', 'address_line2', 'address_city', 'address_region', 'address_postal_code', 'address_country',
         'currency_code', 'multicurrency_enabled', 'exchange_gain_loss_account_id', 'unrealized_gain_loss_account_id',
         'fiscal_year_start_month', 'lock_date', 'lock_mode', 'timezone', 'locale', 'paper_size', 'money_format',

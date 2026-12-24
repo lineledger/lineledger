@@ -91,7 +91,7 @@ it('shows the team calendar in the portal with approved absences only, honouring
     app(DecideTimeOffRequest::class)->approve($approved, $this->user, generateEntries: false);
     scRequest('2025-06-05', '2025-06-05'); // pending — must NOT show
 
-    $this->actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $page = Livewire::test('pages::employee-portal.time-off', ['company' => $this->company])
         ->set('month', '2025-06');

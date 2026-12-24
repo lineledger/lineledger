@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\InvoiceStatus;
 use App\Models\InvoiceLine;
 use App\Services\Reporting\Reports\InvoiceLineSearch;
+use App\Support\Api\ListPaging;
+use App\Support\Api\SingleValueParameters;
 use App\Support\Mcp\DocumentLinePresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +22,9 @@ class InvoiceLineController extends ApiController
 {
     public function index(Request $request, InvoiceLineSearch $search): JsonResponse
     {
+        ListPaging::check($request);
+        SingleValueParameters::refuseArrays($request, 'customer', 'item', 'description', 'account');
+
         $request->validate([
             'status' => ['sometimes', Rule::in([...array_column(InvoiceStatus::cases(), 'value'), 'all'])],
             'start' => ['sometimes', 'date_format:Y-m-d'],
