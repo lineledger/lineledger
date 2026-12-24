@@ -1,10 +1,13 @@
 <?php
 
 use App\Actions\Contacts\MergeContacts;
+use App\Actions\Membership\SaveMember;
 use App\Enums\PredefinedRole;
 use App\Models\Company;
+use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\EmployeePayrollProfile;
+use App\Models\Member;
 use App\Models\PayrollSchedule;
 use App\Models\PortalLoginLink;
 use App\Notifications\Portal\PortalEmailChangedNotification;
@@ -41,6 +44,7 @@ beforeEach(function () {
 afterEach(function () {
     app()->forgetInstance('current_company');
     app()->forgetInstance(ApiViewer::BINDING);
+    app()->forgetInstance('current_api_key');
 });
 
 it('does not open another kind of contact on a list page', function (string $page, PredefinedRole $role) {
@@ -145,4 +149,68 @@ it('names neither the new address nor who changed it in the notice', function ()
 
     expect((string) $mail->render())->toContain($this->company->brand_name ?: $this->company->name)
         ->not->toContain('@new.test');
+});
+
+it('needs an API key\'s own scope for every portal the contact signs in through', function (array $scopes, string $path, bool $allowed) {
+    $this->employee->update(['is_customer' => true, 'is_vendor' => true]);
+    $owner = actAsCompanyOwner($this->company);
+    $headers = ['Authorization' => 'Bearer '.CompanyApiKey::mint($this->company, 'Shop', $owner->id, $scopes)['plaintext']];
+    Auth::logout();
+
+    $response = $this->patchJson("/api/v1/{$path}/{$this->employee->id}", ['display_name' => 'Alice', 'email' => 'new@emp.test'], $headers);
+    $allowed ? $response->assertOk() : $response->assertUnprocessable()->assertJsonValidationErrors('email');
+
+    // Anything but the address still saves.
+    $this->patchJson("/api/v1/{$path}/{$this->employee->id}", ['display_name' => 'Alice B', 'email' => $allowed ? 'new@emp.test' : 'alice@emp.test'], $headers)->assertOk();
+
+    app()->instance('current_company', $this->company);
+    expect($this->employee->refresh()->email)->toBe($allowed ? 'new@emp.test' : 'alice@emp.test')
+        ->and($this->employee->display_name)->toBe('Alice B');
+})->with([
+    'customers only' => [['customers:write'], 'customers', false],
+    'employees only' => [['employees:write'], 'employees', false],
+    'vendors only' => [['vendors:write'], 'vendors', false],
+    'vendors and customers' => [['vendors:write', 'customers:write'], 'vendors', false],
+    'both portals' => [['customers:write', 'employees:write'], 'customers', true],
+    'both portals, as a vendor' => [['vendors:write', 'customers:write', 'employees:write'], 'vendors', true],
+    'full access' => [[], 'customers', true],
+]);
+
+it('holds a merge to the key\'s scopes too', function (array $scopes, bool $allowed) {
+    $target = Contact::create(['display_name' => 'Alice (customer)', 'is_customer' => true, 'is_active' => true]);
+    app()->instance('current_api_key', CompanyApiKey::mint($this->company, 'Shop', null, $scopes)['key']);
+
+    $merge = fn () => app(MergeContacts::class)->handle($this->employee, $target);
+    $allowed ? $merge() : expect($merge)->toThrow(ValidationException::class);
+
+    expect((bool) $target->refresh()->is_employee)->toBe($allowed);
+})->with([
+    [['customers:write'], false],
+    [['customers:write', 'employees:write'], true],
+]);
+
+it('makes an employee a customer through a membership only for someone who may edit employees', function (PredefinedRole $role) {
+    $this->company->update(['features_membership' => true]);
+    $save = fn (Contact $contact) => Livewire::test('pages::members.form', ['company' => $this->company])
+        ->set('contact_mode', 'existing')->set('contact_id', $contact->id)->call('save');
+
+    $this->actingAs(predefinedRoleMember($this->company, $role));
+    $save($this->employee)->assertHasErrors('contact_id');
+    expect((bool) $this->employee->refresh()->is_customer)->toBeFalse()
+        ->and(Member::query()->count())->toBe(0);
+
+    // Someone who isn't an employee, and an employee who is a customer already.
+    $save(Contact::create(['display_name' => 'Neighbour', 'is_active' => true]))->assertHasNoErrors();
+    $already = Contact::create(['display_name' => 'Both', 'is_employee' => true, 'is_customer' => true, 'is_active' => true]);
+    $save($already)->assertHasNoErrors();
+
+    $this->actingAs(actAsCompanyOwner($this->company));
+    $save($this->employee)->assertHasNoErrors();
+    expect($this->employee->refresh()->is_customer)->toBeTrue();
+})->with([PredefinedRole::Bookkeeper, PredefinedRole::AccountsReceivable]);
+
+it('lets work nobody is signed in for add an employee as a member', function () {
+    app(SaveMember::class)->handle(['contact_id' => $this->employee->id]);
+
+    expect($this->employee->refresh()->is_customer)->toBeTrue();
 });

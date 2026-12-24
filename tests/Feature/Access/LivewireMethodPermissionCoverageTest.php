@@ -55,23 +55,32 @@ $pages = function (): array {
     return $pages;
 };
 
-it('declares what every writing method on a company page needs', function () use ($pages, $writes, $crossActivity, $lifecycle) {
+/**
+ * @return array<string, string> the source of every method the class has, by name
+ */
+$methodBodies = function (ReflectionClass $class): array {
+    $bodies = [];
+
+    foreach ($class->getMethods() as $method) {
+        $file = $method->getFileName();
+
+        if ($file !== false) {
+            $lines = file($file);
+            $bodies[$method->getName()] = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
+        }
+    }
+
+    return $bodies;
+};
+
+it('declares what every writing method on a company page needs', function () use ($pages, $methodBodies, $writes, $crossActivity, $lifecycle) {
     $undeclared = [];
 
     foreach ($pages() as $page) {
         $class = app('livewire.factory')->resolveComponentClass($page['component']);
         $reflection = new ReflectionClass($class);
 
-        $bodies = [];
-
-        foreach ($reflection->getMethods() as $method) {
-            $file = $method->getFileName();
-
-            if ($file !== false) {
-                $lines = file($file);
-                $bodies[$method->getName()] = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
-            }
-        }
+        $bodies = $methodBodies($reflection);
 
         $isWriting = function (string $name, array $seen = []) use (&$isWriting, $bodies, $reflection, $writes): bool {
             if (isset($seen[$name]) || ! isset($bodies[$name])) {
@@ -134,10 +143,11 @@ it('declares what every writing method on a company page needs', function () use
     expect(array_values(array_unique($undeclared)))->toBe([]);
 });
 
-it('checks a permission in every property hook that writes on a view-level page', function () use ($pages, $writes) {
+it('checks a permission in every property hook that writes on a view-level page', function () use ($pages, $methodBodies, $writes) {
     // A property update runs its updated*() hook without passing the method
-    // gate, so a hook that saves has to ask for itself.
-    $checks = '/(CurrentViewer::|Gate::authorize\(|->authorize\(|->permissions\(|abort_unless\(|canEdit)/';
+    // gate, so a hook that saves, itself or through its own helpers, has to
+    // ask for itself: before the write, in the hook or in the helper it calls.
+    $checks = '/(CurrentViewer::|Gate::authorize\(|->authorize\(|->permissions\(|abort_unless\(|canEdit|->authorizeStatementLineChange\()/';
 
     $exempt = [
         'pages::opening-balances.', // an owner-only route
@@ -154,15 +164,35 @@ it('checks a permission in every property hook that writes on a view-level page'
 
         $class = app('livewire.factory')->resolveComponentClass($page['component']);
 
-        foreach ((new ReflectionClass($class))->getMethods() as $method) {
-            if (! preg_match('/^(updated|updating)/', $method->getName()) || $method->getFileName() === false) {
+        $reflection = new ReflectionClass($class);
+        // The application's own methods: Livewire's validate() and the like save nothing.
+        $bodies = array_filter(
+            $methodBodies($reflection),
+            fn (string $name): bool => ! str_starts_with((string) $reflection->getMethod($name)->getFileName(), base_path('vendor')),
+            ARRAY_FILTER_USE_KEY,
+        );
+
+        // Whether a write can be reached with no check on the way to it.
+        $writesUnchecked = function (string $name, array $seen = []) use (&$writesUnchecked, $bodies, $writes, $checks): bool {
+            if (isset($seen[$name]) || ! isset($bodies[$name]) || preg_match($checks, $bodies[$name])) {
+                return false;
+            }
+
+            if (preg_match($writes, $bodies[$name])) {
+                return true;
+            }
+
+            preg_match_all('/\$this->([a-zA-Z_]+)\(/', $bodies[$name], $calls);
+
+            return array_filter($calls[1], fn (string $callee): bool => $writesUnchecked($callee, [...$seen, $name => true])) !== [];
+        };
+
+        foreach ($reflection->getMethods() as $method) {
+            if (! preg_match('/^(updated|updating)/', $method->getName())) {
                 continue;
             }
 
-            $lines = file($method->getFileName());
-            $body = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
-
-            if (preg_match($writes, $body) && ! preg_match($checks, $body)
+            if ($writesUnchecked($method->getName())
                 && array_filter($exempt, fn (string $prefix): bool => str_starts_with($page['component'].'::'.$method->getName(), $prefix)) === []) {
                 $unchecked[] = $page['component'].'::'.$method->getName();
             }

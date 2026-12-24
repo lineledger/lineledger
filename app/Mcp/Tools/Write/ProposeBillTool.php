@@ -70,7 +70,7 @@ class ProposeBillTool extends Tool
 
             $dataLines[] = [
                 'account_id' => $account?->id,
-                'description' => $line['description'] ?? null,
+                'description' => $this->textArgument($line['description'] ?? null),
                 'quantity' => $qty,
                 'unit_price_cents' => $unitCents,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
@@ -87,15 +87,20 @@ class ProposeBillTool extends Tool
             return $denied;
         }
 
+        $dueDate = $this->dueDateArgument($request->get('due_date'), CarbonImmutable::parse($billDate));
+        if ($dueDate instanceof Response) {
+            return $dueDate;
+        }
+
         $post = $request->get('post', true) !== false;
 
         $payload = [
             'contact_id' => $contact->id,
             'bill_type' => 'vendor',
             'bill_date' => CarbonImmutable::parse($billDate)->toDateString(),
-            'vendor_reference' => $request->get('vendor_reference') ?: null,
-            'due_date' => $request->get('due_date') ?: null,
-            'memo' => $request->get('memo') ?: null,
+            'vendor_reference' => $this->textArgument($request->get('vendor_reference')),
+            'due_date' => $dueDate,
+            'memo' => $this->textArgument($request->get('memo')),
             'lines' => $dataLines,
             '_post' => $post,
         ];
@@ -104,6 +109,8 @@ class ProposeBillTool extends Tool
             'PROPOSED BILL'.($post ? ' (will be posted on confirm)' : ' (draft only)'),
             "Vendor: {$contact->display_name}",
             "Bill date: {$payload['bill_date']}",
+            "Due date: {$payload['due_date']}",
+            ...$this->previewTexts(['Vendor reference' => $payload['vendor_reference'], 'Memo' => $payload['memo']]),
             'Lines:',
             ...$previewRows,
             'Subtotal (before tax): '.$this->money($subtotal),

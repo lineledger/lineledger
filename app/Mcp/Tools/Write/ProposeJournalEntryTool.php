@@ -68,11 +68,13 @@ class ProposeJournalEntryTool extends Tool
                 return Response::error("Line {$lineNo}: a line cannot have both a debit and a credit.");
             }
 
+            $memo = $this->textArgument($line['memo'] ?? null);
+
             $dataLines[] = [
                 'account_id' => $account?->id,
                 'debit_cents' => $debit,
                 'credit_cents' => $credit,
-                'memo' => $line['memo'] ?? null,
+                'memo' => $memo,
             ];
 
             $totalDebit += $debit;
@@ -80,7 +82,7 @@ class ProposeJournalEntryTool extends Tool
 
             $side = $debit !== 0 ? 'DR '.$this->money($debit) : 'CR '.$this->money($credit);
             $previewRows[] = '  - '.($account !== null ? "{$account->code} {$account->name}" : 'UNKNOWN')." {$side}"
-                .(! empty($line['memo']) ? " — {$line['memo']}" : '');
+                .($memo !== null ? " — {$memo}" : '');
         }
 
         if ($denied = $this->rejectSystemAccounts($accounts)) {
@@ -98,7 +100,7 @@ class ProposeJournalEntryTool extends Tool
 
         $payload = [
             'entry_date' => CarbonImmutable::parse($entryDate)->toDateString(),
-            'memo' => $request->get('memo') ?: null,
+            'memo' => $this->textArgument($request->get('memo')),
             'lines' => $dataLines,
             '_post' => $post,
         ];
@@ -106,6 +108,7 @@ class ProposeJournalEntryTool extends Tool
         $preview = [
             'PROPOSED JOURNAL ENTRY'.($post ? ' (will be posted on confirm)' : ' (draft only)'),
             "Entry date: {$payload['entry_date']}",
+            ...$this->previewTexts(['Memo' => $payload['memo']]),
             'Lines:',
             ...$previewRows,
             'Total debits = total credits = '.$this->money($totalDebit),

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Portal;
 
+use App\Enums\PortalAudience;
 use App\Enums\SensitiveFeature;
 use App\Models\Company;
 use App\Models\Contact;
@@ -31,19 +32,24 @@ final class RequestPortalLoginLink
             return;
         }
 
-        $contact = Contact::query()
+        // People can share an address: each gets a link of their own, in an email
+        // that names them.
+        $contacts = Contact::query()
             ->where('company_id', $company->id)
             ->portalEligible()
             ->whereRaw('LOWER(email) = ?', [Str::lower(trim($email))])
-            ->first();
+            ->orderBy('id')
+            ->get();
 
-        // Over the limit answers as an unknown address does.
-        if ($contact === null || ! PortalLinkThrottle::attempt($contact)) {
-            return;
+        foreach ($contacts as $contact) {
+            // Over the limit answers as an unknown address does.
+            if (! PortalLinkThrottle::attempt($contact)) {
+                continue;
+            }
+
+            $url = $this->tokens->handle($company, $contact, audience: PortalAudience::Customer);
+
+            $contact->notify(new PortalLoginLinkNotification($url, $company, IssuePortalLoginToken::TTL_MINUTES));
         }
-
-        $url = $this->tokens->handle($company, $contact);
-
-        $contact->notify(new PortalLoginLinkNotification($url, $company, IssuePortalLoginToken::TTL_MINUTES));
     }
 }

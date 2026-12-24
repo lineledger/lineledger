@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Portal;
 
+use App\Enums\PortalAudience;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\PortalLoginLink;
+use App\Support\Portal\PortalSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,10 +26,11 @@ class EmployeePortalSessionController extends Controller
             ->where('token_hash', PortalLoginLink::hashToken($token))
             ->first();
 
-        // Re-assert the employee audience at the auth boundary: a token issued to
-        // a customer-only contact can never mint an employee session here, even if
-        // the customer/employee consume endpoints were ever confused.
-        if ($link === null || ! $link->isUsable() || ! $link->contact->is_employee || ! $link->contact->is_active) {
+        // Only a link issued for this portal signs in to it. A customer link goes
+        // to whatever address staff type, so it is refused here even when the
+        // contact is an employee too.
+        if ($link === null || ! $link->isUsable() || ! $link->isFor(PortalAudience::Employee)
+            || ! $link->contact?->is_employee || ! $link->contact->is_active) {
             return redirect()
                 ->route('employee-portal.login', ['company' => $company->slug])
                 ->withErrors(['email' => __('That sign-in link is invalid or has expired. Please request a new one.')]);
@@ -35,8 +38,7 @@ class EmployeePortalSessionController extends Controller
 
         $link->forceFill(['used_at' => now()])->save();
 
-        Auth::guard('customer')->login($link->contact);
-        $request->session()->regenerate();
+        PortalSession::signIn($link->contact, PortalAudience::Employee);
 
         // Deep-link only to a server-generated my-pay path (never user input).
         if ($link->intended_path !== null && str_starts_with($link->intended_path, '/my-pay/'.$company->slug.'/')) {

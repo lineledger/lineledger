@@ -74,6 +74,43 @@
                     <p class="font-medium">{{ $user->email }}</p>
                 </div>
 
+                <!-- Where the person, and the access, go -->
+                @php
+                    $redirectUri = (string) ($request->query('redirect_uri') ?: ($client->redirect_uris[0] ?? ''));
+                    $redirect = parse_url($redirectUri) ?: [];
+                    $destination = ($redirect['host'] ?? '').(isset($redirect['port']) ? ':'.$redirect['port'] : '');
+
+                    if (! in_array($redirect['scheme'] ?? '', ['http', 'https'], true)) {
+                        $destination = ($redirect['scheme'] ?? '').'://'.$destination;
+                    }
+
+                    $organizations = $user->companies()->orderBy('name')->pluck('name');
+                @endphp
+                <div class="rounded-lg border p-4 bg-muted/50">
+                    <p class="text-sm text-muted-foreground mb-2">{{ __('You will be sent to:') }}</p>
+                    <p class="font-medium break-all" data-test="oauth-destination">{{ $destination }}</p>
+                    <p class="text-sm text-muted-foreground mt-2">{{ __('The application chose its own name. Authorize it only if you recognize this address and started this connection yourself.') }}</p>
+                </div>
+
+                <!-- What it reaches -->
+                <div class="space-y-2">
+                    <p class="text-sm font-medium">{{ __('Access you are giving:') }}</p>
+                    <p class="text-sm text-muted-foreground">
+                        {{ __('It can read the books of every organization you belong to, including any you join later, as far as your role in each allows.') }}
+                        @if (config('mcp.write_enabled'))
+                            {{ __('In an organization that turns on AI assistant writes, it can also create invoices, bills, expenses and journal entries your role allows.') }}
+                        @endif
+                    </p>
+                    @if ($organizations->isNotEmpty())
+                        <p class="text-sm text-muted-foreground">{{ __('Your organizations now:') }}</p>
+                        <ul class="list-disc ps-5 text-sm max-h-40 overflow-y-auto" data-test="oauth-organizations">
+                            @foreach ($organizations as $organization)
+                                <li class="break-words">{{ $organization }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+
                 <!-- Scopes / Permissions -->
                 @if(count($scopes) > 0)
                     <div class="space-y-2">

@@ -1,6 +1,9 @@
 <?php
 
 use App\Enums\AccountSubtype;
+use App\Enums\Activity;
+use App\Enums\PermissionAction;
+use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\JournalEntry;
@@ -303,6 +306,7 @@ new #[Title('Bank register')] class extends Component {
     /**
      * What has cleared the bank so far, in the account's own currency.
      */
+    #[Requires(null, PermissionAction::ViewBalance)]
     public function clearedBalanceCents(): int
     {
         return $this->amounts?->sum($this->linesQuery()->whereNotNull('cleared_at')) ?? 0;
@@ -311,6 +315,7 @@ new #[Title('Bank register')] class extends Component {
     /**
      * Every posted line, in the account's own currency.
      */
+    #[Requires(null, PermissionAction::ViewBalance)]
     public function ledgerBalanceCents(): int
     {
         return $this->amounts?->sum($this->linesQuery()) ?? 0;
@@ -320,6 +325,7 @@ new #[Title('Bank register')] class extends Component {
      * Every posted line in home cents: the account's general-ledger balance.
      * The same as {@see ledgerBalanceCents()} on a home-currency account.
      */
+    #[Requires(null, PermissionAction::ViewBalance)]
     public function homeLedgerBalanceCents(): int
     {
         return (int) $this->linesQuery()

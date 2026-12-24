@@ -2,6 +2,10 @@
 
 namespace App\Livewire\Concerns;
 
+use App\Enums\Activity;
+use App\Enums\PermissionAction;
+use App\Support\Access\CurrentViewer;
+
 /**
  * For a public array keyed by record id and bound per row
  * (`wire:model.live="lineTax.{{ $line->id }}"`).
@@ -21,6 +25,16 @@ trait TracksKeyedArrayUpdates
 {
     /** @var array<string, list<int|string>> property => keys whose value changed in a whole-array update */
     private array $changedArrayKeys = [];
+
+    /**
+     * A property hook runs outside the method permission gate, so an updated
+     * hook that saves a bank line's choice asks here first. The import wizard
+     * overrides this for the import still being built.
+     */
+    protected function authorizeStatementLineChange(): void
+    {
+        abort_unless(CurrentViewer::permits(Activity::Banking, PermissionAction::Modify), 403);
+    }
 
     protected function rememberChangedKeys(string $property, mixed $new): void
     {

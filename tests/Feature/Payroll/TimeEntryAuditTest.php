@@ -231,7 +231,7 @@ it('shows the audit history in the staff edit modal', function () {
 // --- Portal create / edit / delete ---------------------------------------
 
 it('writes a created audit row with a payload actor for a portal self-entry', function () {
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $entry = app(SaveOwnTimeEntry::class)->handle($this->employee, [
         'date_worked' => '2026-06-02',
@@ -254,7 +254,7 @@ it('writes a created audit row with a payload actor for a portal self-entry', fu
 });
 
 it('writes an updated audit row with changes and a payload actor for a portal edit', function () {
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $entry = app(SaveOwnTimeEntry::class)->handle($this->employee, [
         'date_worked' => '2026-06-02',
@@ -279,7 +279,7 @@ it('writes an updated audit row with changes and a payload actor for a portal ed
 });
 
 it('writes a deleted audit row with a snapshot before a portal delete', function () {
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $entry = app(SaveOwnTimeEntry::class)->handle($this->employee, [
         'date_worked' => '2026-06-02',
