@@ -4,13 +4,12 @@ namespace App\Http\Controllers\Portal;
 
 use App\Enums\SlipType;
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Payroll\PrintPayStubController;
 use App\Models\Company;
 use App\Models\PayrollSlipFilingLine;
 use App\Models\PayRunLine;
 use App\Services\Pdf\PdfMerger;
 use App\Services\Pdf\Slips\T4SlipPdfAdapter;
-use App\Services\Reporting\PayStatementYtdCalculator;
+use App\Services\Reporting\PayStatementRenderer;
 use App\Services\Reporting\PdfExporter;
 use Illuminate\Http\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -32,9 +31,8 @@ class EmployeePortalDocumentController extends Controller
     public function payStub(
         Company $company,
         PayRunLine $payRunLine,
-        PrintPayStubController $printer,
+        PayStatementRenderer $statements,
         PdfExporter $pdf,
-        PayStatementYtdCalculator $ytdCalc,
     ): Response {
         abort_unless($payRunLine->company_id === $company->id, 404);
         abort_unless($payRunLine->contact_id === (int) auth('customer')->id(), 404);
@@ -45,11 +43,8 @@ class EmployeePortalDocumentController extends Controller
         // calculated-but-unposted run is still in progress.
         abort_unless($payRunLine->payRun->isPosted(), 404);
 
-        $data = $printer->viewData($company, $payRunLine, $ytdCalc);
-
-        $filename = 'pay-statement-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $payRunLine->payRun->run_no).'-'.$payRunLine->contact_id.'.pdf';
-
-        return $pdf->inline('pdf.reports.pay-stub', $data, $filename);
+        // In the language the employee is reading the portal in.
+        return $pdf->inline('pdf.reports.pay-stub', $statements->viewData($company, $payRunLine), $statements->filename($payRunLine));
     }
 
     public function t4(Company $company, int $year, PdfExporter $pdf): BinaryFileResponse

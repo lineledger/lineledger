@@ -4,7 +4,6 @@ use App\Actions\Payroll\AdjustPayRunLine;
 use App\Actions\Payroll\IssuePayrollCheques;
 use App\Actions\Payroll\SavePayRun;
 use App\Enums\PayBasis;
-use App\Http\Controllers\Payroll\PrintPayStubController;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
@@ -16,7 +15,7 @@ use App\Models\PayRunLine;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Printing\ChequePdfRenderer;
-use App\Services\Reporting\PayStatementYtdCalculator;
+use App\Services\Reporting\PayStatementRenderer;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\QuebecRemittanceCalculator;
 use App\Services\Reporting\Rl1SlipCalculator;
@@ -184,7 +183,7 @@ it('carries adjusted Quebec amounts to the ledger, pay statement, cheque, remitt
         ->and($credit('Quebec income tax payable'))->toBe(30004)
         ->and($credit('Net pay'))->toBe($line->net_cents);
 
-    $statement = app(PrintPayStubController::class)->viewData($this->company, $line->fresh(), app(PayStatementYtdCalculator::class));
+    $statement = app(PayStatementRenderer::class)->viewData($this->company, $line->fresh());
     $rows = array_column($statement['statutory'], 'current', 'label');
     expect($rows['QPP'])->toBe(10203)
         ->and($rows['QPIP'])->toBe(1003)

@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Payroll\AdjustPayRunLine;
+use App\Actions\Payroll\EmailPayStatements;
 use App\Enums\AccountSubtype;
 use App\Enums\PayrollChequeStatus;
 use App\Enums\PayRunStatus;
@@ -55,6 +56,9 @@ new #[Title('Pay run')] class extends Component {
         'quebec_tax' => 'adj_quebec',
         'additional_tax' => 'adj_additional',
     ];
+
+    /** @var array<int, int|string> The pay run lines ticked in the Email pay statements dialog. */
+    public array $emailLineIds = [];
 
     // Adjustment modal state.
     public ?int $adjustLineId = null;
@@ -384,6 +388,66 @@ new #[Title('Pay run')] class extends Component {
     }
 
     /**
+     * Each employee on the run for the Email pay statements dialog: the address
+     * their statement would go to, or why it can't.
+     *
+     * @return list<array{line: PayRunLine, problem: ?string}>
+     */
+    #[Computed]
+    public function statementRecipients(): array
+    {
+        if (! $this->payRun->isPosted()) {
+            return [];
+        }
+
+        $emailer = app(EmailPayStatements::class);
+        $lines = $this->payRun->lines()->with('contact.payrollProfile')->get();
+
+        return $lines->map(fn (PayRunLine $line): array => [
+            'line' => $line,
+            'problem' => $emailer->problemWith($this->company, $line),
+        ])->values()->all();
+    }
+
+    /**
+     * Open the dialog with one employee ticked, or everyone who can be emailed
+     * and hasn't been yet.
+     */
+    #[Requires(null, PermissionAction::Print)]
+    public function openEmailStatements(?int $lineId = null): void
+    {
+        abort_unless($this->payRun->isPosted(), 403);
+        $this->resetErrorBag('emailLineIds');
+
+        $this->emailLineIds = collect($this->statementRecipients)
+            ->filter(fn (array $row): bool => $row['problem'] === null
+                && ($lineId === null ? $row['line']->statement_emailed_at === null : $row['line']->id === $lineId))
+            ->map(fn (array $row): string => (string) $row['line']->id)
+            ->values()
+            ->all();
+
+        Flux::modal('email-statements')->show();
+    }
+
+    #[Requires(null, PermissionAction::Print)]
+    public function emailStatements(EmailPayStatements $emailer): void
+    {
+        $this->validate([
+            'emailLineIds' => ['required', 'array'],
+            'emailLineIds.*' => ['integer'],
+        ], ['emailLineIds.required' => __('Choose at least one employee.')]);
+
+        $count = $emailer->handle($this->company, $this->payRun, array_map(intval(...), $this->emailLineIds));
+
+        $this->payRun->refresh()->load(['lines.contact', 'cheques.payee']);
+        unset($this->statementRecipients);
+        $this->emailLineIds = [];
+
+        Flux::modal('email-statements')->close();
+        Flux::toast(variant: 'success', text: trans_choice(':count pay statement queued for delivery.|:count pay statements queued for delivery.', $count, ['count' => $count]));
+    }
+
+    /**
      * Open the Delete dialog for the pay run.
      */
     #[Requires(null, PermissionAction::Delete)]
@@ -469,6 +533,11 @@ new #[Title('Pay run')] class extends Component {
             @if ($payRun->status === \App\Enums\PayRunStatus::Posted)
                 <flux:button variant="primary" icon="banknotes" wire:click="$set('startingChequeNumber', ''); $flux.modal('write-cheques').show()">{{ __('Write cheques') }}</flux:button>
             @endif
+            @if ($payRun->isPosted())
+                @callable($this, 'openEmailStatements')
+                <flux:button variant="ghost" icon="envelope" wire:click="openEmailStatements" data-test="email-statements-button">{{ __('Email pay statements') }}</flux:button>
+                @endcallable
+            @endif
             @if (in_array($payRun->status, [\App\Enums\PayRunStatus::Posted, \App\Enums\PayRunStatus::Paid], true))
                 @callable($this, 'voidRun')
                 <flux:button variant="ghost" icon="x-mark" wire:click="voidRun" wire:confirm="{{ __('Void this pay run? Its journal entry will be reversed.') }}">{{ __('Void') }}</flux:button>
@@ -525,7 +594,12 @@ new #[Title('Pay run')] class extends Component {
             <tbody class="divide-y divide-border">
                 @forelse ($payRun->lines as $line)
                     <tr>
-                        <td class="px-3 py-2 font-medium">{{ $line->contact->display_name }}</td>
+                        <td class="px-3 py-2 font-medium">
+                            {{ $line->contact->display_name }}
+                            @if ($line->statement_emailed_at)
+                                <div class="text-xs font-normal text-muted-foreground" data-test="statement-emailed-{{ $line->id }}">{{ __('Email queued :date to :email', ['date' => $line->statement_emailed_at->timezone($company->timezone)->toDateString(), 'email' => $line->statement_emailed_to]) }}</div>
+                            @endif
+                        </td>
                         <td class="px-3 py-2 text-right font-mono">{{ $this->money($line->gross_cents) }}</td>
                         @foreach ($this->deductionColumns as $column)
                             <td class="px-3 py-2 text-right font-mono">{{ $this->money($column['amounts'][$line->id]) }}</td>
@@ -538,6 +612,11 @@ new #[Title('Pay run')] class extends Component {
                                 @endif
                                 @if ($payRun->status !== PayRunStatus::Draft)
                                     <flux:button size="xs" variant="ghost" icon="document-text" :href="route('payroll.pay-stub.preview', $line)" target="_blank">{{ __('Stub') }}</flux:button>
+                                @endif
+                                @if ($payRun->isPosted())
+                                    @callable($this, 'openEmailStatements')
+                                    <flux:button size="xs" variant="ghost" icon="envelope" wire:click="openEmailStatements({{ $line->id }})" :aria-label="__('Email the pay statement')" :title="__('Email the pay statement')" data-test="email-statement-{{ $line->id }}" />
+                                    @endcallable
                                 @endif
                             </div>
                         </td>
@@ -630,6 +709,52 @@ new #[Title('Pay run')] class extends Component {
             </div>
         </form>
     </flux:modal>
+
+    {{-- Email pay statements modal --}}
+    @if ($payRun->isPosted())
+        @callable($this, 'emailStatements')
+        <flux:modal name="email-statements" class="max-w-lg">
+            <form wire:submit="emailStatements" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Email pay statements') }}</flux:heading>
+                    @php($emailContents = $company->payStatementEmailContents())
+                    <flux:text class="mt-1 text-sm text-muted-foreground">
+                        {{ match (true) {
+                            $emailContents['pdf'] && $emailContents['link'] => __('Each employee gets their own statement as a PDF, with a link to the employee portal.'),
+                            $emailContents['pdf'] => __('Each employee gets their own statement as a PDF.'),
+                            default => __('Each employee gets a link to the employee portal, where they sign in to see their statement.'),
+                        } }}
+                        @reaches('settings.payroll')
+                            {{ __('Change this under') }} <flux:link :href="route('settings.payroll', ['company' => $company])" wire:navigate>{{ __('Payroll settings') }}</flux:link>.
+                        @endreaches
+                    </flux:text>
+                </div>
+
+                <x-two-factor-required :feature="\App\Enums\SensitiveFeature::CustomerEmail" :company="$company" />
+
+                <flux:checkbox.group wire:model="emailLineIds" class="max-h-80 overflow-y-auto">
+                    @foreach ($this->statementRecipients as $row)
+                        <flux:checkbox
+                            wire:key="email-line-{{ $row['line']->id }}"
+                            value="{{ $row['line']->id }}"
+                            :label="$row['line']->contact->display_name"
+                            :description="$row['problem'] ?? ($row['line']->statement_emailed_at
+                                ? __(':email, last queued :date', ['email' => $row['line']->contact->email, 'date' => $row['line']->statement_emailed_at->timezone($company->timezone)->toDateString()])
+                                : $row['line']->contact->email)"
+                            :disabled="$row['problem'] !== null"
+                        />
+                    @endforeach
+                </flux:checkbox.group>
+                <flux:error name="emailLineIds" />
+
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close><flux:button variant="filled">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                    <flux:button variant="primary" type="submit" icon="paper-airplane" data-test="email-statements-submit">{{ __('Send') }}</flux:button>
+                </div>
+            </form>
+        </flux:modal>
+        @endcallable
+    @endif
 
     {{-- Adjust modal --}}
     <flux:modal name="adjust-line" class="max-w-md">

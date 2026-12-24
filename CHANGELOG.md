@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the install; `UPDATE_CHECK_ENABLED=false` turns it off. An install on the `next` channel can
   set `LINELEDGER_CHANNEL=next`, or it counts as Stable while it runs a final release. No
   migration.
+- **Email pay statements to employees.** A posted pay run has Email pay statements, for
+  everyone or the employees you tick, and an envelope on each row. Each employee gets only their
+  own statement, in their language, at the address on their record; the row then shows when
+  it was queued and to which address. Settings → Payroll sets whether the email attaches the
+  PDF, links to the employee portal, or both, which is the default. Nothing is sent when a
+  run is posted. It takes the Print permission on pay runs, and follows the two-factor rule
+  for customer email where the installation has one. One migration, adding two columns to pay
+  run lines. (#510)
 - **GST/HST and QST return (FPZ-500) for Québec.** An organization in Québec has a new
   report under Reports → Sales Tax: Revenu Québec's combined GST/HST and QST return for a
   period, line by line, from your books. It shows the business number (RT) and the QST
