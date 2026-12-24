@@ -22,6 +22,7 @@ use App\Enums\Section;
 use App\Services\Posting\PeriodLockOverride;
 use App\Services\Restore\CopiedSchedules;
 use App\Support\Currency;
+use App\Support\Desktop\Desktop;
 use App\Support\Jurisdiction\JurisdictionProfile;
 use App\Support\Locales;
 use App\Support\Payroll\PayrollAccountNumber;
@@ -507,7 +508,10 @@ class Company extends Model
      */
     public function awaitsTwoFactorFrom(User $user): bool
     {
+        // An organization restored into the desktop edition may ask for what it
+        // doesn't have.
         return $this->require_two_factor
+            && ! Desktop::enabled()
             && ! $user->hasEnabledTwoFactorAuthentication()
             && ($user->permissions($this)->requiresTwoFactor() || $user->ownsCompany($this));
     }

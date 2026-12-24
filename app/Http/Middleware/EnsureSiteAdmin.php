@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Support\Desktop\Desktop;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,7 +30,8 @@ class EnsureSiteAdmin
 
         abort_unless($user !== null && $user->site_admin, 404);
 
-        if (! $user->hasEnabledTwoFactorAuthentication()) {
+        // The desktop edition has no two-factor authentication to turn on.
+        if (! Desktop::enabled() && ! $user->hasEnabledTwoFactorAuthentication()) {
             return redirect()
                 ->route('security.edit')
                 ->with('two_factor_required', __('Enable two-factor authentication to access the site admin area.'));
