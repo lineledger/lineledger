@@ -60,6 +60,17 @@ class PayRunLine extends Model
     public const REST_OF_CANADA_COMPONENTS = ['cpp_employee', 'cpp2_employee', 'provincial_tax'];
 
     /**
+     * The hours behind one of this line's earnings. The regular-pay row (always
+     * the first) stores none of its own: its hours are the line's hours worked.
+     */
+    public function hoursForEarning(PayRunLineEarning $earning): float
+    {
+        return $earning->code === 'regular' && (int) $earning->line_order === 0
+            ? (float) ($this->hours_worked ?? 0)
+            : (float) $earning->hours;
+    }
+
+    /**
      * @return BelongsTo<PayRun, $this>
      */
     public function payRun(): BelongsTo

@@ -90,6 +90,11 @@ class PrintPayStubController extends Controller
             ARRAY_FILTER_USE_BOTH,
         );
 
+        // A column nobody's pay has a figure for (a salaried employee's hours) is
+        // left out rather than printed empty.
+        $show['hours'] = $show['hours'] && array_filter($cashEarnings, fn (array $e): bool => $e['hours'] > 0) !== [];
+        $show['rate'] = $show['rate'] && array_filter($cashEarnings, fn (array $e): bool => $e['rate_cents'] !== null) !== [];
+
         return [
             'company' => $company,
             'line' => $payRunLine,

@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pay statements break down hours and rate for each earning.** The statement printed only
+  the regular hours, in small text at the top, and left out overtime, stat holiday and
+  time-off hours altogether. Earnings now have Hours and Rate columns, and a payroll cheque's
+  stub shows the hours too. Statements already issued show them when printed again, here or
+  from the employee portal. The Hours and Pay rate options in Settings → Payroll still apply
+  where the province lets you leave them out. No migration. (#510)
 - **Payroll accounts can have any number and name.** 1.5.9 stopped payroll from posting to
   unrelated accounts that have its numbers, and finds a payroll account that was
   renumbered or renamed, but not one that was both. Payroll now finds its accounts by what
