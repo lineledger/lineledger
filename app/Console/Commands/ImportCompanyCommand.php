@@ -111,6 +111,7 @@ class ImportCompanyCommand extends Command
 
         $restore = CompanyRestore::create([
             'requested_by_user_id' => $user->id,
+            'from_console' => true,
             'status' => CompanyRestoreStatus::Ready,
             'file_path' => $relativePath,
             'disk' => $disk,
@@ -262,7 +263,7 @@ class ImportCompanyCommand extends Command
         }
 
         try {
-            $preview = app(BundleInspector::class)->inspect($file, $user);
+            $preview = app(BundleInspector::class)->inspect($file, $user, fromConsole: true);
         } catch (BundleValidationException $e) {
             $this->error('Bundle rejected: '.$e->getMessage());
 

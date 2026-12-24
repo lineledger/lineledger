@@ -1,7 +1,9 @@
 <?php
 
 use App\Actions\Portal\RequestPortalLoginLink;
+use App\Enums\PortalAudience;
 use App\Models\Company;
+use App\Support\Portal\PortalSession;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
@@ -28,7 +30,7 @@ new #[Layout('layouts.portal')] #[Title('Sign in')] class extends Component
     {
         $this->companySlug = $company->slug;
 
-        if (auth('customer')->check()) {
+        if (PortalSession::contact(PortalAudience::Customer) !== null) {
             $this->redirectRoute('portal.dashboard', ['company' => $company->slug], navigate: false);
         }
     }

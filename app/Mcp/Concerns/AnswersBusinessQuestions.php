@@ -95,6 +95,15 @@ trait AnswersBusinessQuestions
     }
 
     /**
+     * Whether this connection may view the activity, for a tool that leaves
+     * out what it may not rather than refusing the whole answer.
+     */
+    protected function actorViews(Activity $activity): bool
+    {
+        return $this->requirePermission($activity) === null;
+    }
+
+    /**
      * Whether this connection may see balances in the activity (View
      * balance): tools that list accounts or contacts leave balances out
      * otherwise rather than refusing the whole answer.
@@ -236,7 +245,7 @@ trait AnswersBusinessQuestions
         if (ctype_digit($needle) && ($byId = Contact::query()->find((int) $needle)) instanceof Contact) {
             return $byId->getAttribute("is_{$role}")
                 ? $byId
-                : "\"{$byId->display_name}\" (API id {$byId->id}) is not a {$role}.";
+                : "The contact with API id {$byId->id} is not a {$role}.";
         }
 
         $exact = $contacts()->whereRaw('LOWER(display_name) = ?', [mb_strtolower($needle)])->get();

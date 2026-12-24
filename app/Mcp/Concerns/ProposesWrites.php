@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Laravel\Mcp\Response;
 
 /**
@@ -269,6 +270,8 @@ trait ProposesWrites
      */
     protected function stageProposal(string $tool, array $payload, array $previewLines): Response
     {
+        $previewLines = array_map($this->previewRow(...), $previewLines);
+
         $proposal = McpWriteProposal::create([
             'company_api_key_id' => $this->apiKey()?->id,
             'user_id' => $this->oauthUser()?->id,
@@ -284,26 +287,95 @@ trait ProposesWrites
         $lines[] = '';
         $lines[] = 'Nothing has been written yet. This is a proposal only.';
         $lines[] = "To commit it, call the confirm-proposal tool with token: {$proposal->idempotency_key}";
+        $lines[] = $this->apiKey() !== null
+            ? 'Only the API key that proposed it can confirm it.'
+            : 'Only the person who proposed it can confirm it.';
         $lines[] = "The proposal expires at {$proposal->expires_at->toDateTimeString()}.";
 
         return Response::text(implode("\n", $lines));
     }
 
     /**
-     * Load a pending-or-resolved proposal by its token, scoped to the current
-     * company by the global CompanyScope (so a token minted for another tenant is
-     * simply not found here). Returns null when no such proposal exists.
+     * The proposal with this token, locked until the transaction ends, when this
+     * connection is the one that proposed it: the same API key, or the same
+     * signed-in person (from any app they connected). Null otherwise, and the
+     * CompanyScope keeps the lookup inside the current company.
      */
-    protected function loadProposal(string $token): ?McpWriteProposal
+    protected function lockOwnProposal(string $token): ?McpWriteProposal
     {
         $token = trim($token);
+        $key = $this->apiKey();
+        $user = $this->oauthUser();
 
-        if ($token === '') {
+        if ($token === '' || ($key === null && $user === null)) {
             return null;
         }
 
         return McpWriteProposal::query()
             ->where('idempotency_key', $token)
+            ->when(
+                $key !== null,
+                fn ($query) => $query->where('company_api_key_id', $key?->id),
+                fn ($query) => $query->whereNull('company_api_key_id')->where('user_id', $user?->id),
+            )
+            ->lockForUpdate()
             ->first();
+    }
+
+    /**
+     * A text argument as it will be saved, or null when there is none.
+     */
+    protected function textArgument(mixed $value): ?string
+    {
+        return is_scalar($value) && (string) $value !== '' ? (string) $value : null;
+    }
+
+    /**
+     * The date a document will be due: the one given, else the document's own date,
+     * which is what the Save action falls back to when no terms are named.
+     */
+    protected function dueDateArgument(mixed $value, CarbonImmutable $documentDate): string|Response
+    {
+        if ($value === null || $value === '') {
+            return $documentDate->toDateString();
+        }
+
+        try {
+            return CarbonImmutable::parse(is_string($value) ? $value : throw new InvalidArgumentException)->toDateString();
+        } catch (InvalidArgumentException) {
+            return Response::error('The "due_date" must be a date (YYYY-MM-DD).');
+        }
+    }
+
+    /**
+     * One "Label: text" preview row for each text that will be saved.
+     *
+     * @param  array<string, ?string>  $texts
+     * @return list<string>
+     */
+    protected function previewTexts(array $texts): array
+    {
+        $rows = [];
+
+        foreach ($texts as $label => $text) {
+            if ($text !== null) {
+                $rows[] = "{$label}: {$text}";
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Keep a preview row on one line: a line break in someone's text shows as a
+     * mark, and characters that are invisible or reorder text are taken out, so
+     * nothing typed into a field reads as a row of its own.
+     */
+    protected function previewRow(string $row): string
+    {
+        $row = (string) preg_replace('/\s*[\r\n\v\f\x{85}\x{2028}\x{2029}]+\s*/u', ' ⏎ ', mb_scrub($row));
+        $row = (string) preg_replace('/[\p{Cc}]+/u', ' ', $row);
+
+        return (string) preg_replace('/[\x{061C}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{FEFF}]+/u', '', $row);
     }
 }

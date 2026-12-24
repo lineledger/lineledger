@@ -198,6 +198,8 @@ it('refuses a ledger for a missing account or one in another organization', func
 // ---- scopes and permissions -------------------------------------------------
 
 it('takes reports:read or the matching tool\'s scope', function (array $abilities, string $uri, bool $allowed) {
+    $uri = str_replace('{account}', (string) Account::withoutGlobalScopes()->where('company_id', $this->company->id)->value('id'), $uri);
+
     $response = $this->getJson("/api/v1/reports/{$uri}", reportKeyHeaders($this->company, $this->owner, $abilities));
 
     $allowed ? $response->assertOk() : $response->assertForbidden()->assertJsonPath('type', fn (string $type) => str_ends_with($type, '/insufficient-scope'));
@@ -205,7 +207,11 @@ it('takes reports:read or the matching tool\'s scope', function (array $abilitie
     'reports:read → trial balance' => [['reports:read'], 'trial-balance', true],
     'reports:read → AP aging' => [['reports:read'], 'ap-aging', true],
     'accounting:read → trial balance' => [['accounting:read'], 'trial-balance', true],
-    'accounting:read covers reports:read → sales tax' => [['accounting:read'], 'sales-tax', true],
+    'accounting:read → general ledger' => [['accounting:read'], 'general-ledger?account_id={account}', true],
+    'accounting:read → sales tax' => [['accounting:read'], 'sales-tax', false],
+    'accounting:read → AR aging' => [['accounting:read'], 'ar-aging', false],
+    'accounting:write → AP aging' => [['accounting:write'], 'ap-aging', false],
+    'reports:read → sales tax' => [['reports:read'], 'sales-tax', true],
     'sales:read → AR aging' => [['sales:read'], 'ar-aging', true],
     'sales:read → trial balance' => [['sales:read'], 'trial-balance', false],
     'sales:read → AP aging' => [['sales:read'], 'ap-aging', false],
@@ -224,8 +230,9 @@ it('caps a report at what the key\'s creator may see', function () {
     $this->getJson('/api/v1/reports/general-ledger?account_id=1', $receivables)->assertForbidden();
 });
 
-it('offers reports as a read-only scope', function () {
+it('offers reports as a read-only scope no domain covers', function () {
     expect(ApiResource::Reports->isReadOnly())->toBeTrue()
+        ->and(ApiResource::Reports->domain())->toBeNull()
         ->and(ApiResource::scopeValues())->toContain('reports:read')
         ->and(ApiResource::scopeValues())->not->toContain('reports:write');
 });

@@ -39,7 +39,11 @@ use Throwable;
  * and backups) use too. So {@see self::handOut()} keeps at most
  * webhooks.max_queued_per_organization of one organization's on the queue, and
  * hands out the next as each finishes: however much one organization has to
- * send, everyone else waits behind no more than that many.
+ * send, everyone else waits behind no more than that many. One person can have
+ * many organizations, so where webhooks share the default queue (no
+ * WEBHOOKS_QUEUE) webhooks.max_queued_on_shared_queue limits all of them
+ * together, and each place that comes free goes to the organization with the
+ * fewest there ({@see self::handOutInTurn()}). What finds no room stays pending.
  *
  * The payload is small on purpose. It says which record changed and where to
  * read it; the receiver fetches the record with its own API key. Even so, the
@@ -214,7 +218,8 @@ final class WebhookDeliveries
     /**
      * Hand out every organization's deliveries whose time has come, each as far
      * as it has room on the queue. The organizations are taken in no particular
-     * order, so one with a long backlog is not served before the others.
+     * order, so one with a long backlog is not served before the others; on a
+     * shared queue, in turn.
      */
     public function dispatchDue(int $limit = 500): int
     {
@@ -223,6 +228,10 @@ final class WebhookDeliveries
         }
 
         $this->warnOfUnservedQueue();
+
+        if (self::sharedQueueLimit() !== null) {
+            return $this->handOutInTurn($limit);
+        }
 
         $companies = $this->waiting()
             ->where('next_attempt_at', '<=', now())
@@ -278,6 +287,108 @@ final class WebhookDeliveries
         }
 
         return $handedOut;
+    }
+
+    /**
+     * An attempt of this organization's has ended: hand out what follows it. On
+     * a shared queue its place goes to whoever's turn it is, which may be
+     * another organization.
+     */
+    public function handOutNext(int $companyId): int
+    {
+        // Within a hand-out the job ran where it was dispatched (the sync
+        // queue), and whoever is handing out carries on once this returns.
+        if (self::sharedQueueLimit() === null || self::$handingOut !== []) {
+            return $this->handOut($companyId);
+        }
+
+        return $this->handOutInTurn();
+    }
+
+    /**
+     * Fill the places webhooks have on a shared queue one at a time, each with a
+     * delivery of the organization that has the fewest there, whichever that is
+     * among equals.
+     */
+    private function handOutInTurn(int $most = PHP_INT_MAX): int
+    {
+        if (! config('webhooks.enabled')) {
+            return 0;
+        }
+
+        $handedOut = 0;
+        $passedOver = [];
+
+        while ($handedOut < $most) {
+            $companyId = $this->nextInTurn($passedOver);
+
+            if ($companyId === null) {
+                break;
+            }
+
+            if ($this->handOut($companyId, 1) === 0) {
+                $passedOver[] = $companyId;
+            } else {
+                $handedOut++;
+            }
+        }
+
+        return $handedOut;
+    }
+
+    /**
+     * The organization whose turn it is for a place on a shared queue, or null
+     * when there is no place or nothing to send.
+     *
+     * @param  list<int>  $passedOver  organizations that turned out to have nothing to hand out
+     */
+    private function nextInTurn(array $passedOver): ?int
+    {
+        $queued = $this->queued()
+            ->toBase()
+            ->selectRaw('company_id, count(*) as deliveries')
+            ->groupBy('company_id')
+            ->pluck('deliveries', 'company_id')
+            ->map(fn (mixed $count): int => (int) $count);
+
+        if ($queued->sum() >= (self::sharedQueueLimit() ?? PHP_INT_MAX)) {
+            return null;
+        }
+
+        $full = $queued->filter(fn (int $count): bool => $count >= self::organizationLimit())->keys()->all();
+
+        $next = $this->waiting()
+            ->where('next_attempt_at', '<=', now())
+            ->whereNotIn('company_id', [...$full, ...$passedOver])
+            ->where(fn (Builder $query) => $query
+                ->whereNotIn('webhook_endpoint_id', WebhookEndpoint::query()->withoutGlobalScopes()->select('id')->where('held_until', '>', now()))
+                ->orWhere('event_type', WebhookEvents::PING))
+            ->distinct()
+            ->pluck('company_id')
+            ->shuffle()
+            ->sortBy(fn (int $companyId): int => $queued->get($companyId, 0))
+            ->first();
+
+        return $next === null ? null : (int) $next;
+    }
+
+    /**
+     * Most deliveries of one organization on the queue at once.
+     */
+    private static function organizationLimit(): int
+    {
+        return max(1, (int) config('webhooks.max_queued_per_organization', 3));
+    }
+
+    /**
+     * Most deliveries of all organizations together on a queue that carries
+     * other work too, or null when webhooks have their own.
+     */
+    private static function sharedQueueLimit(): ?int
+    {
+        return config('queue.webhooks') === null
+            ? max(1, (int) config('webhooks.max_queued_on_shared_queue', 6))
+            : null;
     }
 
     /**
@@ -398,11 +509,24 @@ final class WebhookDeliveries
     }
 
     /**
+     * Deliveries that are on the queue, or being sent.
+     *
+     * @return Builder<WebhookDelivery>
+     */
+    private function queued(): Builder
+    {
+        return WebhookDelivery::query()->withoutGlobalScopes()
+            ->where('status', WebhookDeliveryStatus::Pending->value)
+            ->where('queued_at', '>', now()->subSeconds(self::CLAIM_SECONDS));
+    }
+
+    /**
      * Claim the organization's next due deliveries, one at a time, while it has
      * room on the queue. An endpoint that is being held gets nothing but test
      * events, and one whose hold has just run out gets a single delivery to try
      * it with. One process at a time: two that each counted the room first would
-     * both fill it.
+     * both fill it. The places on a shared queue are counted for everyone, so
+     * there it is one process at a time across the installation too.
      *
      * @return array<int, int> delivery id => the attempts it had already had
      */
@@ -418,14 +542,25 @@ final class WebhookDeliveries
             return [];
         }
 
-        try {
-            $queued = WebhookDelivery::query()->withoutGlobalScopes()
-                ->where('company_id', $companyId)
-                ->where('queued_at', '>', now()->subSeconds(self::CLAIM_SECONDS))
-                ->where('status', WebhookDeliveryStatus::Pending->value)
-                ->pluck('webhook_endpoint_id');
+        $sharedLimit = self::sharedQueueLimit();
+        $sharedLock = $sharedLimit === null ? null : Cache::lock('webhooks:hand-out-shared', 30);
 
-            $room = min($most, max(1, (int) config('webhooks.max_queued_per_organization', 3)) - $queued->count());
+        try {
+            $sharedLock?->block(self::LOCK_WAIT_SECONDS);
+        } catch (Throwable $e) {
+            $lock->release();
+
+            return $e instanceof LockTimeoutException ? [] : throw $e;
+        }
+
+        try {
+            $queued = $this->queued()->where('company_id', $companyId)->pluck('webhook_endpoint_id');
+
+            $room = min($most, self::organizationLimit() - $queued->count());
+
+            if ($sharedLimit !== null) {
+                $room = min($room, $sharedLimit - $this->queued()->count());
+            }
 
             if ($room < 1) {
                 return [];
@@ -476,6 +611,7 @@ final class WebhookDeliveries
 
             return $claimed;
         } finally {
+            $sharedLock?->release();
             $lock->release();
         }
     }

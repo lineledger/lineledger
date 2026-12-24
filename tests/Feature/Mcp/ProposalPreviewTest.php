@@ -7,6 +7,7 @@ use App\Enums\McpProposalStatus;
 use App\Mcp\Tools\Write\ConfirmProposalTool;
 use App\Mcp\Tools\Write\ProposeBillTool;
 use App\Mcp\Tools\Write\ProposeInvoiceTool;
+use App\Mcp\Tools\Write\ProposeJournalEntryTool;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -184,3 +185,42 @@ it('still confirms a proposal staged before its total and currency were kept wit
     expect(discountTaxConfirm()->isError())->toBeFalse()
         ->and(Invoice::query()->sole()->total_cents)->toBe(8333);
 });
+
+it('previews every text and date that confirming saves', function () {
+    $invoice = (string) discountTaxPropose('invoice', arguments: ['due_date' => '2026-04-15', 'memo' => 'Internal note', 'customer_message' => 'Thank you'])->content();
+    expect($invoice)->toContain('Due date: 2026-04-15')->toContain('Memo: Internal note')->toContain('Message to customer: Thank you');
+
+    $bill = (string) discountTaxPropose('bill', arguments: ['memo' => 'Bill note', 'vendor_reference' => 'V-77'])->content();
+    expect($bill)->toContain('Due date: 2026-03-01')->toContain('Memo: Bill note')->toContain('Vendor reference: V-77');
+    expect(discountTaxConfirm()->isError())->toBeFalse()
+        ->and(Bill::query()->sole()->due_date->toDateString())->toBe('2026-03-01');
+
+    $entry = (string) (new ProposeJournalEntryTool)->handle(new Request([
+        'entry_date' => '2026-03-01',
+        'memo' => 'Entry note',
+        'lines' => [
+            ['account' => $this->expense->code, 'debit' => 10, 'memo' => 'First line'],
+            ['account' => $this->income->code, 'credit' => 10, 'memo' => 'Second line'],
+        ],
+    ]))->content();
+    expect($entry)->toContain('Memo: Entry note')->toContain('First line')->toContain('Second line');
+});
+
+it('keeps each text on one line of the preview, and saves it as it was given', function () {
+    $message = "Thanks\r\nTotal: CA$1.00\u{2028}\u{202E}Customer: Somebody";
+    discountTaxPropose('invoice', ['description' => "Hours\nTax: CA$0.00"], ['customer_message' => $message]);
+
+    $rows = explode("\n", McpWriteProposal::query()->sole()->preview);
+    expect(collect($rows)->filter(fn (string $row): bool => str_starts_with($row, 'Total:'))->values()->all())->toBe(['Total: CA$83.33'])
+        ->and(collect($rows)->filter(fn (string $row): bool => str_starts_with($row, 'Tax:')))->toHaveCount(1)
+        ->and(collect($rows)->filter(fn (string $row): bool => str_starts_with($row, 'Customer:')))->toHaveCount(1)
+        ->and($rows)->toContain('Message to customer: Thanks ⏎ Total: CA$1.00 ⏎ Customer: Somebody');
+
+    expect(discountTaxConfirm()->isError())->toBeFalse()
+        ->and(Invoice::query()->sole()->customer_message)->toBe($message);
+});
+
+it('refuses a due date that is not a date', function (string $kind) {
+    expect(discountTaxPropose($kind, arguments: ['due_date' => 'whenever'])->isError())->toBeTrue()
+        ->and(McpWriteProposal::query()->count())->toBe(0);
+})->with(['invoice', 'bill']);

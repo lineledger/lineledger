@@ -4,6 +4,7 @@ use App\Actions\Banking\SaveCheque;
 use App\Enums\AccountSubtype;
 use App\Enums\BillType;
 use App\Enums\CompanyRole;
+use App\Enums\PredefinedRole;
 use App\Enums\Section;
 use App\Models\Account;
 use App\Models\Bill;
@@ -11,12 +12,16 @@ use App\Models\BillPayment;
 use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\JournalEntry;
+use App\Models\PayrollCheque;
 use App\Models\User;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\ChequePoster;
+use App\Services\Reporting\VendorActivityBuilder;
 use App\Support\Contacts\ContactLinkResolver;
 use App\Support\Reporting\ReportCatalog;
+use Carbon\CarbonImmutable;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -254,4 +259,58 @@ it('is listed under Vendors & Payables in the report catalog', function () {
     $category = collect(ReportCatalog::for($this->company, $this->user))->firstWhere('label', 'Vendors & Payables');
 
     expect(collect($category['reports'])->pluck('key'))->toContain('reports.vendor-activity');
+});
+
+/** A payroll cheque's entry for the vendor, and the reversal that voided it. */
+function vendorActivityPayroll(Contact $payee, Account $bank, Account $expense): void
+{
+    $entry = null;
+
+    foreach (['PAY-0007', 'PAY-0007-R'] as $no) {
+        $entry = JournalEntry::create([
+            'entry_no' => $no,
+            'entry_date' => '2026-06-15',
+            'memo' => 'Payroll cheque 7',
+            'source_type' => $entry === null ? PayrollCheque::class : null,
+            'reverses_entry_id' => $entry?->id,
+            'is_posted' => true,
+        ]);
+        $entry->lines()->create(['account_id' => $expense->id, 'contact_id' => $payee->id, 'debit_cents' => 123456, 'credit_cents' => 0, 'memo' => 'Net pay', 'line_order' => 0]);
+        $entry->lines()->create(['account_id' => $bank->id, 'contact_id' => $payee->id, 'debit_cents' => 0, 'credit_cents' => 123456, 'memo' => 'Net pay', 'line_order' => 1]);
+    }
+}
+
+it('lists a vendor\'s payroll entries only for a member who can open pay runs', function () {
+    $this->vendor->update(['is_employee' => true]);
+    vendorActivityPayroll($this->vendor, $this->bank, $this->expense);
+    vendorActivityCheque($this->vendor, $this->bank, $this->expense, 'CHQ-A', 5000, 'Consulting');
+
+    $csv = fn (Testable $page): string => (string) base64_decode((string) data_get($page->call('exportCsv')->effects, 'download.content'));
+    $exported = fn (): array => array_column(iterator_to_array(
+        app(VendorActivityBuilder::class)->rows($this->company, CarbonImmutable::parse('2026-01-01'), CarbonImmutable::parse('2026-12-31')), false,
+    ), 'doc_no');
+
+    foreach ([[], ['contact' => $this->vendor->id]] as $params) {
+        $this->actingAs($this->user);
+        vendorActivityReport($params)->assertSee('PAY-0007')->assertSee('1,234.56');
+        expect($csv(vendorActivityReport($params)))->toContain('PAY-0007')->toContain('Consulting');
+
+        $this->actingAs(predefinedRoleMember($this->company, PredefinedRole::AccountsPayable));
+        vendorActivityReport($params)->assertSee('Consulting')->assertDontSee('PAY-0007')->assertDontSee('1,234.56');
+        expect($csv(vendorActivityReport($params)))->toContain('Consulting')->not->toContain('PAY-0007')->not->toContain('1234.56')
+            // What the Excel and PDF downloads are made from too.
+            ->and($exported())->toBe(['CHQ-A']);
+    }
+});
+
+it('has no rows and no name for a contact who is not a vendor', function () {
+    $employee = Contact::create(['display_name' => 'Jane Employee', 'is_employee' => true]);
+    vendorActivityPayroll($employee, $this->bank, $this->expense);
+    vendorActivityCheque($employee, $this->bank, $this->expense, 'CHQ-E', 5000, 'Expense claim');
+
+    vendorActivityReport(['contact' => $employee->id])
+        ->assertDontSee('Jane Employee')
+        ->assertDontSee('PAY-0007')
+        ->assertDontSee('Expense claim')
+        ->assertSee('No vendor transactions in this period.');
 });

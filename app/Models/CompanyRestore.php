@@ -20,18 +20,22 @@ use Illuminate\Support\Facades\Storage;
  * dead code.
  *
  * @property CompanyRestoreStatus $status
+ * @property bool $from_console started from the command line (backup:import), not in the app
  * @property string|null $disk
  * @property string|null $file_path
  * @property array<string, mixed>|null $step_results
  */
 #[Fillable([
-    'requested_by_user_id', 'company_id', 'status', 'file_path', 'disk',
+    'requested_by_user_id', 'from_console', 'company_id', 'status', 'file_path', 'disk',
     'file_size_bytes', 'sha256', 'manifest_data', 'step_results',
     'error_message', 'started_at', 'completed_at',
 ])]
 class CompanyRestore extends Model
 {
     use HasFactory;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['from_console' => false];
 
     /**
      * @return BelongsTo<User, $this>
@@ -148,6 +152,7 @@ class CompanyRestore extends Model
     protected function casts(): array
     {
         return [
+            'from_console' => 'boolean',
             'status' => CompanyRestoreStatus::class,
             'manifest_data' => 'array',
             'step_results' => 'array',

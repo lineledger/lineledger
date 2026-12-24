@@ -17,10 +17,10 @@ use Illuminate\Support\Facades\Storage;
 
 /*
  * backup.restore_user_matching (RESTORE_USER_MATCHING): 'instance' matches a
- * backup's users to anyone on the server by email, as always; 'restorer'
- * matches only the person restoring, so on a server shared by unrelated
- * customers a crafted backup can't confirm who else has an account, show
- * their names, or make them members of the copy.
+ * backup's users by email to the person restoring and whoever already shares an
+ * organization with them, or to anyone on the server when the operator restores;
+ * 'restorer' matches only the person restoring. Nobody else learns from a backup
+ * who has an account, or makes them a member of the copy.
  */
 
 beforeEach(function () {
@@ -36,17 +36,45 @@ beforeEach(function () {
 
 afterEach(fn () => app()->forgetInstance('current_company'));
 
-it('matches anyone on the server by default, exactly as before', function () {
+it('matches only people who already share an organization with the person restoring by default', function () {
     expect(config('backup.restore_user_matching'))->toBe('instance');
 
     $result = (new UserRemapBuilder)->build($this->bundleUsers, $this->restorer);
+
+    // Someone with an account and someone without get the same answer.
+    expect($result['map'])->toBe([
+        11 => $this->restorer->id,
+        22 => $this->restorer->id,
+        33 => $this->restorer->id,
+    ])->and(array_column($result['matches'], 'match'))->toBe(['email', 'fallback', 'fallback']);
+
+    $shared = Company::factory()->create();
+    Membership::create(['company_id' => $shared->id, 'user_id' => $this->restorer->id, 'role' => CompanyRole::Accountant]);
+    Membership::create(['company_id' => $shared->id, 'user_id' => $this->stranger->id, 'role' => CompanyRole::Owner]);
+
+    $result = (new UserRemapBuilder)->build($this->bundleUsers, $this->restorer->fresh());
+    expect($result['map'][22])->toBe($this->stranger->id)
+        ->and($result['map'][33])->toBe($this->restorer->id);
+
+    // A deleted organization is no longer shared.
+    $shared->delete();
+    expect((new UserRemapBuilder)->build($this->bundleUsers, $this->restorer->fresh())['map'][22])->toBe($this->restorer->id);
+});
+
+it('matches anyone on the server when the operator restores', function (bool $siteAdmin, bool $fromConsole) {
+    $this->restorer->forceFill(['site_admin' => $siteAdmin])->save();
+
+    $result = (new UserRemapBuilder)->build($this->bundleUsers, $this->restorer, fromConsole: $fromConsole);
 
     expect($result['map'])->toBe([
         11 => $this->restorer->id,
         22 => $this->stranger->id,
         33 => $this->restorer->id,
     ])->and(array_column($result['matches'], 'match'))->toBe(['email', 'email', 'fallback']);
-});
+})->with([
+    'a site admin in the app' => [true, false],
+    'the command line' => [false, true],
+]);
 
 it('matches only the person restoring when set to restorer', function () {
     config(['backup.restore_user_matching' => 'restorer']);
@@ -78,7 +106,7 @@ it('never matches someone else in restorer mode, even when the restorer is not i
         ->and($result['matches'][0]['match'])->toBe('fallback');
 });
 
-it('keeps another customer out of a restored copy in restorer mode', function (string $mode, bool $strangerJoins) {
+it('adds someone else to a restored copy only where the setting and who restores allow it', function (string $mode, bool $fromConsole, bool $stillShared, bool $strangerJoins) {
     config(['backup.restore_user_matching' => $mode]);
     Storage::fake('local');
     Storage::fake('public');
@@ -99,8 +127,14 @@ it('keeps another customer out of a restored copy in restorer mode', function (s
     app(CompanyExporter::class)->export($backup);
     $backup->refresh();
 
+    if (! $stillShared) {
+        Membership::query()->where('company_id', $source->id)->where('user_id', $this->stranger->id)->delete();
+    }
+
+    // The restore runs on the queue, where nobody is signed in.
     $restore = CompanyRestore::create([
         'requested_by_user_id' => $this->restorer->id,
+        'from_console' => $fromConsole,
         'status' => CompanyRestoreStatus::Pending,
         'file_path' => $backup->file_path,
     ]);
@@ -115,6 +149,9 @@ it('keeps another customer out of a restored copy in restorer mode', function (s
         ->and($copy->members()->whereKey($this->stranger->id)->exists())->toBe($strangerJoins)
         ->and($copy->owner()?->is($this->restorer))->toBeTrue();
 })->with([
-    'instance' => ['instance', true],
-    'restorer' => ['restorer', false],
+    'instance, a stranger' => ['instance', false, false, false],
+    'instance, a colleague' => ['instance', false, true, true],
+    'instance, from the command line' => ['instance', true, false, true],
+    'restorer, a colleague' => ['restorer', false, true, false],
+    'restorer, from the command line' => ['restorer', true, false, false],
 ]);

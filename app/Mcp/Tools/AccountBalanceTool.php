@@ -11,6 +11,7 @@ use App\Models\JournalEntry;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Access\PayrollDetail;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Builder;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -163,20 +164,30 @@ class AccountBalanceTool extends Tool
 
     /**
      * Any contact (customer, vendor, employee, other name) by API id, exact
-     * name, or a fragment matching exactly one; a message otherwise.
+     * name, or a fragment matching exactly one; a message otherwise. Someone who
+     * is only an employee is found by a connection that may view Employees, and
+     * is no match for another, as if there were no such contact.
      */
     private function findContact(string $needle): Contact|string
     {
-        if (ctype_digit($needle) && ($byId = Contact::query()->find((int) $needle)) instanceof Contact) {
+        $seesEmployees = $this->actorViews(Activity::Employees);
+
+        $contacts = fn (): Builder => Contact::query()->when(
+            ! $seesEmployees,
+            fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('is_employee', false)
+                ->orWhereAny(['is_customer', 'is_vendor', 'is_other_name'], true)),
+        );
+
+        if (ctype_digit($needle) && ($byId = $contacts()->find((int) $needle)) instanceof Contact) {
             return $byId;
         }
 
-        $exact = Contact::query()->whereRaw('LOWER(display_name) = ?', [mb_strtolower($needle)])->get();
+        $exact = $contacts()->whereRaw('LOWER(display_name) = ?', [mb_strtolower($needle)])->get();
         if ($exact->count() === 1) {
             return $exact->first();
         }
 
-        $matches = $this->whereContains(Contact::query(), 'display_name', $needle)->orderBy('display_name')->limit(11)->get();
+        $matches = $this->whereContains($contacts(), 'display_name', $needle)->orderBy('display_name')->limit(11)->get();
 
         if ($matches->count() === 1) {
             return $matches->first();

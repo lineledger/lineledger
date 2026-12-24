@@ -33,7 +33,7 @@ beforeEach(function () {
 afterEach(fn () => app()->forgetInstance('current_company'));
 
 it('defaults to the calendar view on the current company month', function () {
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->assertSet('view', 'calendar')
@@ -46,7 +46,7 @@ it('shows correct daily totals and the month total for the visible month', funct
     TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2026-06-09', 'hours' => 5, 'status' => 'approved']);
     TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2026-06-15', 'hours' => 2, 'status' => 'pending']);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->set('month', '2026-06')
@@ -60,7 +60,7 @@ it('includes leading days of the adjacent month in the grid but not in the month
     // June 2026 starts on a Monday, so the Sun→Sat grid leads with 2026-05-31.
     TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2026-05-31', 'hours' => 4, 'status' => 'pending']);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $page = Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->set('month', '2026-06')
@@ -75,7 +75,7 @@ it('includes leading days of the adjacent month in the grid but not in the month
 });
 
 it('prefills the log-time form with the clicked day', function () {
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->set('month', '2026-06')
@@ -86,7 +86,7 @@ it('prefills the log-time form with the clicked day', function () {
 it('opens the day panel for a day with entries', function () {
     TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2026-06-09', 'hours' => 3, 'status' => 'pending']);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->set('month', '2026-06')
@@ -98,7 +98,7 @@ it('opens the day panel for a day with entries', function () {
 it('navigates between months, changing the visible range', function () {
     TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2026-05-15', 'hours' => 4, 'status' => 'approved']);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $page = Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->set('month', '2026-06')
@@ -119,7 +119,7 @@ it('navigates between months, changing the visible range', function () {
 it('can switch to the list view and back', function () {
     TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2026-06-09', 'hours' => 3, 'status' => 'pending']);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->call('setView', 'list')
@@ -135,7 +135,7 @@ it('shows the entry’s edit history to the employee, including a staff edit', f
     Membership::create(['company_id' => $this->company->id, 'user_id' => $staff->id, 'role' => CompanyRole::Owner]);
 
     // The employee logs the entry through the portal...
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
     $entry = app(SaveOwnTimeEntry::class)->handle($this->employee, [
         'date_worked' => '2026-06-09',
         'hours' => 5,
@@ -149,7 +149,7 @@ it('shows the entry’s edit history to the employee, including a staff edit', f
         'hours' => 4,
     ], $entry->fresh());
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.time', ['company' => $this->company])
         ->set('month', '2026-06')

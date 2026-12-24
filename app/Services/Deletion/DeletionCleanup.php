@@ -77,6 +77,7 @@ final class DeletionCleanup
             $blockers[] = new DeletionBlocker(
                 __('Filed tax return :no includes this transaction. Void the return first if it really should not be there.', ['no' => (string) $return->tax_return_no]),
                 route('tax-returns.show', ['company' => $companySlug, 'tax_return' => $return->id]),
+                __('A filed tax return includes this transaction. Void the return first if it really should not be there.'),
             );
         }
 
@@ -106,6 +107,7 @@ final class DeletionCleanup
         return $assets->map(fn (Asset $asset): DeletionBlocker => new DeletionBlocker(
             __('Fixed asset :asset was created from this transaction. Delete the asset record first.', ['asset' => trim($asset->asset_no.' '.$asset->name)]),
             route('assets.show', ['company' => $companySlug, 'asset' => $asset->id]),
+            __('A fixed asset was created from this transaction. Delete the asset record first.'),
         ))->values()->all();
     }
 

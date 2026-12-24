@@ -33,10 +33,11 @@ use Throwable;
  * action (and matching Poster for "post" variants) the LineLedger UI uses — so
  * the lock-date check and the audit trail apply automatically.
  *
- * The commit (action + poster + the status flip to confirmed) runs inside ONE
- * database transaction, so a posting failure (e.g. a locked period) rolls back the
+ * The whole confirmation (reading the proposal under a row lock, the action, the
+ * poster and the status flip to confirmed) runs inside ONE database transaction, so a posting failure (e.g. a locked period) rolls back the
  * draft too: the proposal is never a partial write. Confirming an already-confirmed
- * proposal is an idempotent no-op that returns the prior result.
+ * proposal is an idempotent no-op that returns the prior result, also when two
+ * confirmations arrive at once. Only whoever proposed a write can confirm it.
  */
 class ConfirmProposalTool extends Tool
 {
@@ -44,15 +45,38 @@ class ConfirmProposalTool extends Tool
 
     protected string $title = 'Confirm Proposal';
 
-    protected string $description = 'Commit a staged write proposal by its token (returned by a propose-* tool). This is the only tool that actually writes to the ledger. It re-validates the proposal and runs it through the real save + post pipeline. Confirming the same token twice is safe — the second call is a no-op that returns the original result. Provide the "token" you were given.';
+    protected string $description = 'Commit a staged write proposal by its token (returned by a propose-* tool). This is the only tool that actually writes to the ledger. It re-validates the proposal and runs it through the real save + post pipeline. Confirming the same token twice is safe — the second call is a no-op that returns the original result. Only the connection that proposed a write can confirm it: the same API key, or the same signed-in person. Provide the "token" you were given.';
 
     public function handle(Request $request): Response
     {
         $token = (string) $request->get('token', '');
-        $proposal = $this->loadProposal($token);
+
+        // Everything from reading the proposal to marking it confirmed holds its row
+        // lock, so a second confirmation waits, then finds it already confirmed.
+        try {
+            return DB::transaction(fn (): Response => $this->confirm($token));
+        } catch (PeriodLockedException $e) {
+            return Response::error('The books are locked for that date, so the proposal could not be posted. Nothing was written. '.$e->getMessage());
+        } catch (UnbalancedJournalException $e) {
+            return Response::error('The entry did not balance and was not posted. Nothing was written. '.$e->getMessage());
+        } catch (Throwable $e) {
+            return Response::error('The proposal could not be committed and nothing was written: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Check the proposal and commit it. A refusal returned here has written no
+     * document; a failure throws, which rolls back everything and leaves the
+     * proposal pending.
+     */
+    private function confirm(string $token): Response
+    {
+        // Someone else's proposal is answered like one that doesn't exist, whatever
+        // its status.
+        $proposal = $this->lockOwnProposal($token);
 
         if ($proposal === null) {
-            return Response::error('No proposal was found for that token in this organization. Propose the write again to get a fresh token.');
+            return Response::error('No proposal was found for that token in this organization. Only the API key or the person that proposed a write can confirm it. Propose the write again to get a fresh token.');
         }
 
         // Idempotent replay: an already-committed proposal returns its prior result
@@ -102,26 +126,12 @@ class ConfirmProposalTool extends Tool
             'currency' => isset($proposal->payload['_currency']) ? (string) $proposal->payload['_currency'] : null,
         ];
 
-        try {
-            $journalEntry = DB::transaction(function () use ($proposal, $payload, $post, $approved): ?JournalEntry {
-                $journalEntry = $this->commit($proposal->tool, $payload, $post, $approved);
+        $journalEntry = $this->commit($proposal->tool, $payload, $post, $approved);
 
-                $proposal->forceFill([
-                    'status' => McpProposalStatus::Confirmed,
-                    'confirmed_journal_entry_id' => $journalEntry?->id,
-                ])->save();
-
-                return $journalEntry;
-            });
-        } catch (PeriodLockedException $e) {
-            return Response::error('The books are locked for that date, so the proposal could not be posted. Nothing was written. '.$e->getMessage());
-        } catch (UnbalancedJournalException $e) {
-            return Response::error('The entry did not balance and was not posted. Nothing was written. '.$e->getMessage());
-        } catch (Throwable $e) {
-            return Response::error('The proposal could not be committed and nothing was written: '.$e->getMessage());
-        }
-
-        $proposal->refresh();
+        $proposal->forceFill([
+            'status' => McpProposalStatus::Confirmed,
+            'confirmed_journal_entry_id' => $journalEntry?->id,
+        ])->save();
 
         return Response::text($this->confirmedSummary($proposal, replay: false));
     }

@@ -136,6 +136,14 @@ it('offers webhook endpoints as a scope of its own, not as part of settings', fu
         ->and((clone $key)->forceFill(['abilities' => ['settings:write']])->hasAbility('webhook-endpoints:read'))->toBeFalse();
 });
 
+it('offers reports as a read-only scope of its own, not as part of accounting', function () {
+    $page = Livewire::actingAs(User::factory()->create())->test('pages::settings.api-keys')->call('openCreateModal');
+
+    expect(substr_count($page->html(), 'value="reports:read"'))->toBe(1)
+        ->and($page->html())->toContain('data-test="api-key-scope-reports"')->not->toContain('value="reports:write"')
+        ->and(collect($page->instance()->resourceGroups)->flatten()->map->value->all())->not->toContain('reports');
+});
+
 it('persists no abilities as full access', function () {
     $user = User::factory()->create();
 

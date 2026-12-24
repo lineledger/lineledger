@@ -43,9 +43,17 @@ class FindContactTool extends Tool
         }
 
         // Customers, vendors and other names only: an employee-only contact's
-        // personal details belong to the Employees area, not this lookup.
+        // personal details belong to the Employees area, not this lookup. A
+        // customer is found only by a connection that may view Customers, and a
+        // vendor by one that may view Vendors.
+        $roles = array_keys(array_filter([
+            'is_customer' => $this->actorViews(Activity::Customers),
+            'is_vendor' => $this->actorViews(Activity::Vendors),
+            'is_other_name' => true,
+        ]));
+
         $matches = Contact::query()
-            ->where(fn ($q) => $q->where('is_customer', true)->orWhere('is_vendor', true)->orWhere('is_other_name', true))
+            ->where(fn ($query) => $query->whereAny($roles, true))
             ->where(fn ($query) => $this->whereContains($this->whereContains($query, 'display_name', $name), 'company_name', $name, 'or'))
             ->orderBy('display_name')
             ->limit(25)
@@ -95,6 +103,9 @@ class FindContactTool extends Tool
         // this contact holds — a customer's to Customers, a vendor's to Vendors.
         if ($this->seesContactDetails($contact)) {
             $contact->loadMissing(ContactCardPresenter::RELATIONS);
+            if (! $this->actorViews(Activity::Customers)) {
+                $contact->setRelation('parent', null);
+            }
             $out .= ContactCardPresenter::toText($contact, 'Contact details')."\n";
         }
         // Balances and the running statement show only to a connection that
@@ -180,10 +191,10 @@ class FindContactTool extends Tool
     protected function roleLabel(Contact $contact): string
     {
         $roles = [];
-        if ($contact->is_customer) {
+        if ($contact->is_customer && $this->actorViews(Activity::Customers)) {
             $roles[] = 'Customer';
         }
-        if ($contact->is_vendor) {
+        if ($contact->is_vendor && $this->actorViews(Activity::Vendors)) {
             $roles[] = 'Vendor';
         }
         if ($contact->is_other_name) {

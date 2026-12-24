@@ -71,6 +71,7 @@ new #[Title('Documentation — Members')] class extends Component {}; ?>
 
         <x-docs.callout type="note">
             {{ __('Every member is also a customer, so their dues can be invoiced like any other sale — saving a member flags the underlying contact as both a member and a customer for you. A contact can hold only one membership per organization, so the same person cannot be added to the roster twice.') }}
+            {{ __('Adding an employee who is not a customer yet needs a role that can also edit employees.') }}
         </x-docs.callout>
 
         {{-- ───────────────────── The member detail page ───────────────────── --}}

@@ -12,6 +12,7 @@ use App\Services\Reporting\Reports\SalesTaxReport;
 use App\Services\Reporting\Reports\TrialBalanceReport;
 use App\Support\Access\ApiViewer;
 use App\Support\Access\PayrollDetail;
+use App\Support\Api\ListPaging;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -114,6 +115,8 @@ class ReportController extends ApiController
      */
     public function generalLedger(Request $request, ReportCalculator $calculator): JsonResponse
     {
+        ListPaging::check($request);
+
         $request->validate([
             'account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company()->id)],
             'per_page' => ['sometimes', 'integer', 'min:1'],

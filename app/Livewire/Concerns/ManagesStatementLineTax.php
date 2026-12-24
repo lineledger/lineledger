@@ -73,6 +73,8 @@ trait ManagesStatementLineTax
 
     public function updatedLineTax(mixed $value, int|string|null $key = null): void
     {
+        $this->authorizeStatementLineChange();
+
         foreach ($this->updatedKeys('lineTax', $key) as $lineId) {
             $this->applyLineTax((int) $lineId);
         }

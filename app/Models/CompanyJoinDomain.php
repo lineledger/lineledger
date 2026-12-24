@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * company scope: name the company in every query.
  *
  * @property int $company_id
- * @property string $domain lower-cased, without the @
+ * @property string $domain normalized (App\Support\Mail\EmailDomain), without the @
  */
 #[Fillable(['company_id', 'domain'])]
 class CompanyJoinDomain extends Model

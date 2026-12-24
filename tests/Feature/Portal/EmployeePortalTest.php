@@ -6,6 +6,7 @@ use App\Actions\Portal\RequestEmployeePortalLoginLink;
 use App\Actions\Portal\UpdateOwnEmployeeInfo;
 use App\Enums\PayBasis;
 use App\Enums\PayRunStatus;
+use App\Enums\PortalAudience;
 use App\Enums\SecurityEvent;
 use App\Enums\SlipType;
 use App\Models\Account;
@@ -144,6 +145,7 @@ it('consumes a valid employee link and signs the employee in', function () {
     PortalLoginLink::create([
         'company_id' => $this->company->id,
         'contact_id' => $this->alice->id,
+        'audience' => PortalAudience::Employee,
         'token_hash' => PortalLoginLink::hashToken($token),
         'expires_at' => CarbonImmutable::now()->addMinutes(10),
     ]);
@@ -161,6 +163,7 @@ it('rejects an employee consume whose contact is not an employee', function () {
     PortalLoginLink::create([
         'company_id' => $this->company->id,
         'contact_id' => $cust->id,
+        'audience' => PortalAudience::Employee,
         'token_hash' => PortalLoginLink::hashToken($token),
         'expires_at' => CarbonImmutable::now()->addMinutes(10),
     ]);
@@ -174,7 +177,7 @@ it('rejects an employee consume whose contact is not an employee', function () {
 // --- Pay-statement ownership --------------------------------------------
 
 it('lets an employee download their own pay statement', function () {
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.pay-stub.pdf', ['company' => $this->company->slug, 'payRunLine' => $this->aliceLine->id]))
         ->assertOk()
@@ -182,7 +185,7 @@ it('lets an employee download their own pay statement', function () {
 });
 
 it('blocks an employee from downloading another employee’s pay statement', function () {
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.pay-stub.pdf', ['company' => $this->company->slug, 'payRunLine' => $this->bobLine->id]))
         ->assertNotFound();
@@ -201,7 +204,7 @@ it('404s a pay statement for a draft run', function () {
 
     expect($draft->status)->toBe(PayRunStatus::Draft);
 
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.pay-stub.pdf', ['company' => $this->company->slug, 'payRunLine' => $draftLine->id]))
         ->assertNotFound();
@@ -212,7 +215,7 @@ it('404s a pay statement for a draft run', function () {
 it('lets an employee download their own T4 once the year is finalized', function () {
     app(FinalizeSlipFiling::class)->handle($this->company, SlipType::T4, 2025);
 
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.t4.pdf', ['company' => $this->company->slug, 'year' => 2025]))
         ->assertOk()
@@ -220,7 +223,7 @@ it('lets an employee download their own T4 once the year is finalized', function
 });
 
 it('404s a T4 for a year the employer has not finalized, even with posted pay', function () {
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.t4.pdf', ['company' => $this->company->slug, 'year' => 2025]))
         ->assertNotFound();
@@ -229,7 +232,7 @@ it('404s a T4 for a year the employer has not finalized, even with posted pay', 
 it('404s a T4 for a year the employee has no slip', function () {
     app(FinalizeSlipFiling::class)->handle($this->company, SlipType::T4, 2025);
 
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.t4.pdf', ['company' => $this->company->slug, 'year' => 2099]))
         ->assertNotFound();
@@ -252,7 +255,7 @@ it('404s the employee portal for a US company even with payroll enabled', functi
 
     $emp = Contact::create(['display_name' => 'US Emp', 'email' => 'us@emp.test', 'is_employee' => true, 'is_active' => true]);
 
-    actingAs($emp, 'customer');
+    actingAsPortalContact($emp);
 
     $this->get(route('employee-portal.dashboard', ['company' => $us->slug]))
         ->assertNotFound();
@@ -261,7 +264,7 @@ it('404s the employee portal for a US company even with payroll enabled', functi
 // --- Dashboard own-data only --------------------------------------------
 
 it('shows only the signed-in employee’s own pay statements', function () {
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     // Alice's own pay date is shown; Bob's (another employee's) is never rendered.
     Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
@@ -272,7 +275,7 @@ it('shows only the signed-in employee’s own pay statements', function () {
 // --- Self-service edit (whitelist + audit) ------------------------------
 
 it('lets an employee update only their address and TD1, writing an audit row', function () {
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $originalSalary = $this->alice->payrollProfile->annual_salary_cents;
 
@@ -329,7 +332,7 @@ it('blocks an employee from another company’s pay statement via the ownership 
     $otherLine = $otherRun->lines()->firstOrFail();
 
     // Alice (company A) authenticates, then requests company B's pay stub.
-    actingAs($this->alice, 'customer');
+    actingAsPortalContact($this->alice);
 
     $this->get(route('employee-portal.pay-stub.pdf', ['company' => $other->slug, 'payRunLine' => $otherLine->id]))
         ->assertNotFound();

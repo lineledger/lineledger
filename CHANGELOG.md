@@ -240,6 +240,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The employee and customer portals now need separate sign-ins.** A link sent with an
+  invoice, statement or reminder opens the customer portal only; pay statements and tax slips
+  need a sign-in made at the employee portal. An employee who is also a customer can still open
+  their invoices from the employee sign-in. Employees who are signed in when you upgrade have
+  to sign in again. Adds a migration (`portal_login_links.audience`).
+- **Changing a contact's email address ends their open portal sessions.**
+- **People who share an email address each get their own portal sign-in link**, in an email
+  that names them, and a portal password signs in the person it belongs to. If two of them
+  chose the same password, they sign in with a link.
+- **An API key needs its own write scope for each portal a contact signs in to**
+  (`customers:write`, `employees:write`) to change that contact's email address, as well as its
+  creator's permissions.
+- **Adding an employee who isn't a customer yet as a member needs permission to modify
+  employees.**
+- The Cheques list shows payroll cheques only to members who can open pay runs.
+- The Vendor Activity report lists vendors only, and shows a vendor's payroll entries only to
+  members who can open pay runs, on screen and in its downloads.
+- Changing the bill, invoice or tax chosen for a line in For Review now needs Modify on
+  Banking, like accepting it. Members without it see these choices as read-only.
+- The bank register's balances can be read only with View balance.
+- **A payment line on an invoice now needs permission on payments.** Adding a Payment item to
+  an invoice, on a draft too, needs Create on payments received; changing its item or amount
+  needs Modify, and removing it needs Delete. The Sales role can therefore no longer record a
+  payment that way, but can still edit the rest of such an invoice, except its customer, date
+  and exchange rate, which belong to the payment too. An API key needs `receipts:write` as well
+  as `invoices:write`. Voiding or deleting the whole invoice is unchanged.
+- **API: `accounting:read` no longer opens every report.** Reports are now a scope of their
+  own, `reports:read`, which no domain scope covers. Each report still accepts its own domain's
+  scope, as the API guide says: `accounting:read` opens the trial balance, profit and loss,
+  balance sheet, cash flow and general ledger, but not the agings or sales tax. The API keys
+  page lists Reports on its own.
+- **API: a refused permanent delete gives the kind of record in the way, not its details.** A
+  reconciliation, tax return, stock item or fixed asset that stops `DELETE …?permanent=true` is
+  no longer named in the answer. The web app still names it.
+- **API: malformed paging and filter parameters are a `422`, not a `500`.** This covers a page
+  number too large for any list, an array where one value is expected, and a `cursor` that no
+  list returned. Text that wasn't a cursor used to restart the list from its first page without
+  saying so.
+- **API: updating a bank reconciliation with many marked lines is much faster.** The lines are
+  checked together instead of one query each.
+- **AI assistant writes are confirmed by whoever proposed them.** An API key confirms only
+  proposals made with that key, and a person signed in with OAuth confirms their own from any
+  app they connected.
+- **Confirming a proposal twice at the same moment saves it once.** The second confirmation
+  returns the first one's result.
+- **A proposal's preview shows everything it will save**: the due date, memo, message to the
+  customer, vendor reference and line memos, each kept on one line.
+- **Disabling an account also ends AI connections still being set up.** A disabled account's
+  connection is refused outright, and approvals not yet collected are cancelled when an account
+  is disabled, a member is removed or a connected app is revoked.
+- **The MCP contact listings follow the Customers and Vendors permissions separately**, and
+  looking up an account's activity by contact no longer finds employees for someone who can't
+  view Employees.
+- **The screen that connects an AI app shows the address you will be sent to**, the
+  organizations the app will reach and what it can do there. Registering a new AI app is now
+  limited per address.
+- **Requests to join an organization compare email domains exactly.** Accented domains are kept
+  in their DNS form and never taken for the unaccented one, and the domain is checked again
+  when a request is approved.
+- **Public mail domains can't be opened to requests.** Domains where anyone can get an address
+  (gmail.com, outlook.com, yahoo.*, internet providers such as shaw.ca or comcast.net) are
+  refused under Who may ask to join, and one allowed earlier no longer counts.
+- **Webhooks can't crowd out other work on a shared queue.** Without `WEBHOOKS_QUEUE`, at most
+  `WEBHOOKS_MAX_QUEUED_SHARED` (6) webhooks of all organizations together are on the default
+  queue; the rest wait and are sent in turn. A queue of their own is unaffected. New migration:
+  an index on `webhook_deliveries.queued_at`.
+- **A restore adds only people you already work with.** With `RESTORE_USER_MATCHING=instance`
+  (the default), a restore in the app matches the backup's users only to people who already
+  share an organization with whoever restores it; the rest of the work is attributed to that
+  person. Restores from the command line or by a site admin still match any verified user. New
+  migration: `company_restores.from_console`.
 - **OpenSpout updated to 5.16.2.** `openspout/openspout` moves from 5.16.0 for
   GHSA-84qc-g7hh-cwgg (published 2026-12-23): a crafted XLSX or ODS file could use up the
   server's memory when it was read. LineLedger reads spreadsheets with it when a bank

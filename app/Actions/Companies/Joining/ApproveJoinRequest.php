@@ -17,6 +17,7 @@ use App\Notifications\Companies\JoinRequestApproved;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Support\Access\PermissionSet;
 use App\Support\Security\SensitiveFeatureGate;
+use App\Support\Sso\JoinableCompanies;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -66,6 +67,11 @@ class ApproveJoinRequest
 
             if ($user->isDisabled() || ! $user->hasVerifiedEmail()) {
                 throw ValidationException::withMessages(['roles' => __('This account is disabled or its email address isn’t verified, so it can’t join.')]);
+            }
+
+            // Their address may have changed since, or the domain been removed.
+            if (! JoinableCompanies::accepts($company, $user)) {
+                throw ValidationException::withMessages(['roles' => __('This person’s email address isn’t at a domain that may ask to join. Invite them instead.')]);
             }
 
             $membership = $company->memberships()->firstOrCreate(

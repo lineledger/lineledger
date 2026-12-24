@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
 use App\Enums\AccountSubtype;
+use App\Enums\PortalAudience;
 use App\Support\Access\ContactSignIn;
 use App\Support\Locales;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
@@ -123,6 +124,17 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
             ->where('is_active', true)
             ->whereNotNull('email')
             ->whereHas('payrollProfile', fn (Builder $q) => $q->where('is_active', true));
+    }
+
+    /**
+     * Whether the contact is one of the people the given portal is for.
+     */
+    public function belongsToPortal(PortalAudience $audience): bool
+    {
+        return match ($audience) {
+            PortalAudience::Customer => (bool) $this->is_customer,
+            PortalAudience::Employee => (bool) $this->is_employee,
+        };
     }
 
     /**

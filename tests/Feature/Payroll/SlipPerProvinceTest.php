@@ -318,7 +318,7 @@ it('finalizes both slips and gives the employee both in the portal', function ()
     expect($filing->lines()->orderBy('province')->pluck('province')->all())->toBe(['ON', 'QC'])
         ->and($filing->summary['slip_count'])->toBe(2);
 
-    actingAs($employee, 'customer');
+    actingAsPortalContact($employee);
 
     Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
         ->assertSee(__(':year (:count slips)', ['year' => 2026, 'count' => 2]));
@@ -334,7 +334,7 @@ it('finalizes one RL-1 for an employee who moved to Quebec', function () {
 
     expect($filing->lines)->toHaveCount(1);
 
-    actingAs($employee, 'customer');
+    actingAsPortalContact($employee);
 
     Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
         ->assertSeeHtml('data-test="rl1-link"')
@@ -367,7 +367,7 @@ it('keeps a filing finalized with one slip per employee as issued, and says how 
         ->assertSeeHtml('data-test="t4-outdated-filing-note"')
         ->assertSee(__(':name has both CPP and QPP contributions on one T4 slip for :year. The CRA needs a separate T4 slip for each province of employment. Unlock the slips and finalize them again.', ['name' => 'Mover', 'year' => 2026]));
 
-    actingAs($employee, 'customer');
+    actingAsPortalContact($employee);
     $this->get(route('employee-portal.t4.pdf', ['company' => $this->company->slug, 'year' => 2026]))->assertOk();
     actingAs($this->user, 'web');
 

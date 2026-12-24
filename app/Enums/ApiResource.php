@@ -7,8 +7,8 @@ namespace App\Enums;
  * segment, and resource-level scopes are expressed as `{resource}:{action}`
  * (e.g. `invoices:write`). Each resource belongs to one coarse {@see ApiAbility}
  * domain; a domain grant (e.g. `sales:write`) is a superset that satisfies every
- * resource scope under it — see CompanyApiKey::hasAbility. Webhook endpoints are
- * the exception: they belong to none, and a key has them only by name.
+ * resource scope under it — see CompanyApiKey::hasAbility. Webhook endpoints and
+ * reports are the exceptions: they belong to none, and a key has them only by name.
  */
 enum ApiResource: string
 {
@@ -55,7 +55,7 @@ enum ApiResource: string
     // Granted by name only
     case WebhookEndpoints = 'webhook-endpoints';
 
-    // Reports (read only)
+    // Reports (read only, granted by name)
     case Reports = 'reports';
 
     /**
@@ -68,6 +68,10 @@ enum ApiResource: string
      * stands, which is more than anyone who ticked "settings" for payment terms
      * and methods agreed to, and keys with that scope exist from before there
      * were webhooks.
+     *
+     * Reports have none either, because they span the domains: `reports:read`
+     * opens every one, while each report also takes its own domain's scope
+     * (routes/api.php), so `accounting:read` doesn't show who owes what.
      */
     public function domain(): ?string
     {
@@ -75,11 +79,11 @@ enum ApiResource: string
             self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::SalesReceipts, self::CreditMemos => 'sales',
             self::Vendors, self::Employees, self::Bills, self::BillPayments => 'purchases',
             self::Cheques, self::Deposits, self::Transfers, self::BankReconciliations => 'banking',
-            self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories, self::Reports => 'accounting',
+            self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories => 'accounting',
             self::Items, self::StockAdjustments => 'inventory',
             self::TaxCodes, self::TaxAgencies, self::TaxReturns, self::TaxReturnPayments => 'tax',
             self::PaymentTerms, self::PaymentMethods => 'settings',
-            self::WebhookEndpoints => null,
+            self::WebhookEndpoints, self::Reports => null,
         };
     }
 
