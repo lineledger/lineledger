@@ -4,7 +4,6 @@ use App\Actions\Payroll\SaveEmployeePayrollProfile;
 use App\Actions\Payroll\SavePayRun;
 use App\Enums\CompanyRole;
 use App\Enums\PayBasis;
-use App\Http\Controllers\Payroll\PrintPayStubController;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
@@ -14,7 +13,7 @@ use App\Models\PayRunLine;
 use App\Models\User;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\PayRunPoster;
-use App\Services\Reporting\PayStatementYtdCalculator;
+use App\Services\Reporting\PayStatementRenderer;
 use App\Support\Locales;
 
 beforeEach(function () {
@@ -92,7 +91,7 @@ function psrRender(string $province, array $opts = []): string
     /** @var PayRunLine $line */
     $line = $run->fresh()->lines->first();
 
-    $data = app(PrintPayStubController::class)->viewData(test()->company->fresh(), $line, app(PayStatementYtdCalculator::class));
+    $data = app(PayStatementRenderer::class)->viewData(test()->company->fresh(), $line);
 
     return view('pdf.reports.pay-stub', $data)->render();
 }
@@ -193,7 +192,7 @@ function psrHourlyLine(array $manual = [], string $province = 'AB', ?float $hour
 
 function psrData(PayRunLine $line): array
 {
-    return app(PrintPayStubController::class)->viewData(test()->company->fresh(), $line, app(PayStatementYtdCalculator::class));
+    return app(PayStatementRenderer::class)->viewData(test()->company->fresh(), $line);
 }
 
 it('breaks down the hours and rate of each hourly earning', function () {

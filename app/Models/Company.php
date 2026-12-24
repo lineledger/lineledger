@@ -713,6 +713,19 @@ class Company extends Model
     }
 
     /**
+     * What a pay statement email carries (Settings → Payroll): the PDF, a link
+     * to the employee portal, or both. Never neither, or it would say nothing.
+     *
+     * @return array{pdf: bool, link: bool}
+     */
+    public function payStatementEmailContents(): array
+    {
+        $link = $this->payStatementSetting('email_link');
+
+        return ['pdf' => $this->payStatementSetting('email_pdf') || ! $link, 'link' => $link];
+    }
+
+    /**
      * Whether the getting-started tips feature is switched on for this company.
      * Set to true at creation for every new company (see CreateCompany) and
      * re-armed when an owner clicks "Show getting-started tips" in settings.

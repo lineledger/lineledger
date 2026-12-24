@@ -297,6 +297,10 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
+            {{ __('To email statements, open a posted pay run and select Email pay statements, or the envelope on one employee’s row. The dialog ticks everyone who hasn’t been emailed yet; an employee with no email address can’t be ticked. Select Send. Each employee gets only their own statement, at the address on their record, and the row then shows when it was queued and to which address. Nothing is emailed when you post a run. Under Settings → Payroll → Emailed pay statements, choose whether the email has the PDF attached, a link to the employee portal, or both; the PDF shows the employee’s pay and the last four digits of their SIN, so untick it if you would rather they sign in. An employee who can’t use the portal, such as someone who has left, gets the PDF without the link.') }}
+        </flux:text>
+
+        <flux:text>
             {{ __('To choose what a statement shows, open Settings → Payroll and scroll to Pay statement. Turn on Federally regulated employer only if you are a bank, telecom, interprovincial carrier, or similar — the statement then follows the Canada Labour Code Part III instead of the province’s standards. Under Optional items, untick anything you would rather not print: Year-to-date (YTD) columns, Employer-paid benefits & accruals section, Pay rate, Hours, Employer address, or Employee occupation / job title — all six are on by default. The panel beneath lists what your organization’s own province (or the Canada Labour Code, if you are federally regulated) always requires. Each statement follows the rules of the province where that employee works, and anything that province requires prints even if you untick it. Select Save.') }}
         </flux:text>
 

@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'ytd_qpp_employee_cents', 'ytd_qpp2_employee_cents',
     'ytd_qpip_employee_cents', 'ytd_qpip_insurable_cents',
     'ytd_basis_hash', 'indian_act_exempt',
+    'statement_emailed_at', 'statement_emailed_to',
 ])]
 class PayRunLine extends Model
 {
@@ -350,6 +351,7 @@ class PayRunLine extends Model
         $casts = [
             'pay_basis' => PayBasis::class,
             'hours_worked' => 'decimal:2',
+            'statement_emailed_at' => 'datetime',
             'insurable_hours' => 'decimal:2',
             'indian_act_exempt' => 'boolean',
         ];
