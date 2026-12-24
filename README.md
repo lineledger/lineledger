@@ -684,8 +684,17 @@ decides, whatever their email address becomes. The first time:
   Turn it on only where nobody but your administrators can set an address: anyone who can
   could log in as someone else.
 - **Nobody with that address** gets a new account with no password, and sees no
-  organization's books until an owner invites them. This ignores the *New registrations*
+  organization's books until they are invited or a request to join is approved. This ignores the *New registrations*
   switch. Turn off **Create accounts** to refuse them instead.
+
+**Joining an organization.** Someone new with no invitation would otherwise be asked to set up
+an organization of their own. An owner can let colleagues ask to join theirs instead, under
+**Settings → Users and roles → Who may ask to join**, by allowing the domain of the owner's own
+verified address. People who log in through the provider with a verified address at exactly that
+domain then see the organization's name and can ask; if several match, they choose. Asking
+gives no access: someone who may invite people approves the request and picks the roles.
+Turn off **Anyone may set up organizations** on the single sign-on page to let only site admins
+set up or restore one. Without a match, people are then told to ask for an invitation.
 
 **If an address is later given to a new person, change the address on the old account** under
 **Site Admin → Users** before they log in. Don't disconnect it: an unconnected account is

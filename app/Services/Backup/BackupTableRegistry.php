@@ -515,6 +515,12 @@ final class BackupTableRegistry
             // fresh sync instead (documented in the API guide).
             ['table' => 'api_tombstones', 'reason' => 'API sync tombstones; ids change on restore, so clients resync'],
 
+            // Who asked to join, and which email domains may ask. A restored copy
+            // must not start offering itself to people beside the original; its
+            // owner turns that on again.
+            ['table' => 'company_join_requests', 'reason' => 'pending requests to join; they grant nothing and name people on this install'],
+            ['table' => 'company_join_domains', 'reason' => 'who may ask to join; a restored copy must not be offered beside the original'],
+
             // Webhook endpoints, their signing secrets and their delivery log. A
             // restored copy of an organization must not start calling the
             // original's receivers, least of all with the original's secrets, so

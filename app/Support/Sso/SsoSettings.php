@@ -87,6 +87,7 @@ final class SsoSettings
                 (array) ($value['required_groups'] ?? []),
                 fn (mixed $group): bool => is_string($group) && $group !== '',
             )),
+            createOrganizations: (bool) ($value['create_organizations'] ?? true),
         );
     }
 
@@ -104,12 +105,19 @@ final class SsoSettings
             'create_accounts' => $provider->createAccounts,
             'groups_claim' => $provider->groupsClaim,
             'required_groups' => $provider->requiredGroups,
+            'create_organizations' => $provider->createOrganizations,
         ]);
     }
 
     public static function forget(): void
     {
         SiteSettings::set(self::KEY, null);
+    }
+
+    /** Whether anyone may set up an organization. Always, without single sign-on. */
+    public static function allowsNewOrganizations(): bool
+    {
+        return self::provider()->createOrganizations ?? true;
     }
 
     /**

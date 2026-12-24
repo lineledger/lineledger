@@ -47,6 +47,13 @@ enum SecurityEvent: string
     case CompanyMemberInvited = 'company_member_invited';
     case CompanyInvitationCancelled = 'company_invitation_cancelled';
     case CompanyMemberJoined = 'company_member_joined';
+    // Someone single sign-on vouches for asked to join, and the answer: the
+    // person let in or turned down is `target_user_id`. The owner chooses which
+    // email domains may ask (CompanyJoinDomainChanged).
+    case CompanyJoinRequested = 'company_join_requested';
+    case CompanyJoinRequestApproved = 'company_join_request_approved';
+    case CompanyJoinRequestDeclined = 'company_join_request_declined';
+    case CompanyJoinDomainChanged = 'company_join_domain_changed';
     case CompanyMemberRoleChanged = 'company_member_role_changed';
     case CompanyMemberRemoved = 'company_member_removed';
     case RoleCreated = 'role_created';

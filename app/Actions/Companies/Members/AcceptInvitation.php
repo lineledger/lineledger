@@ -4,6 +4,7 @@ namespace App\Actions\Companies\Members;
 
 use App\Enums\SecurityEvent;
 use App\Models\CompanyInvitation;
+use App\Models\CompanyJoinRequest;
 use App\Models\Membership;
 use App\Models\User;
 use App\Services\Access\LegacyRoleConverter;
@@ -54,6 +55,9 @@ class AcceptInvitation
             }
 
             $invitation->update(['accepted_at' => now()]);
+
+            // They're in: a request to join has nothing left to ask.
+            CompanyJoinRequest::query()->where('company_id', $company->id)->where('user_id', $user->id)->delete();
 
             $user->switchCompany($company);
 

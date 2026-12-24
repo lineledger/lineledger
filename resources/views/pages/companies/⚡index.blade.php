@@ -2,6 +2,7 @@
 
 use App\Actions\Companies\CreateCompany;
 use App\Enums\Country;
+use App\Models\Company;
 use App\Rules\CompanyName;
 use App\Support\Companies\NewCompanyCountries;
 use App\Support\Currency;
@@ -65,6 +66,8 @@ new #[Title('Organizations')] class extends Component {
 
     public function createCompany(CreateCompany $createCompany): void
     {
+        $this->authorize('create', Company::class);
+
         $country = $this->countryEnum() ?? Country::Canada;
         $regions = $country->regions();
 
@@ -116,11 +119,13 @@ new #[Title('Organizations')] class extends Component {
 
     <x-pages::settings.layout :heading="__('Organizations')" :subheading="__('Manage your organizations and memberships')">
         <div class="flex items-center justify-end">
+            @can('create', Company::class)
             <flux:modal.trigger name="create-company">
                 <flux:button variant="primary" icon="plus" x-data="" x-on:click.prevent="$dispatch('open-modal', 'create-company')" data-test="companies-new-company-button">
                     {{ __('New organization') }}
                 </flux:button>
             </flux:modal.trigger>
+            @endcan
         </div>
 
         <div class="mt-6 space-y-3">

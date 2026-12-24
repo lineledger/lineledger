@@ -56,6 +56,8 @@ class EnsureUserHasCompany
             // The invitations waiting for a user with no company: this
             // middleware sends them there.
             'invitations.index',
+            // Likewise the organizations they may ask to join.
+            'companies.join',
             // A user with outstanding legal documents is held on the acceptance
             // screen by EnsureLegalAcceptance (which runs first); that screen
             // must stay reachable even before they have a company.
