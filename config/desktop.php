@@ -19,6 +19,9 @@ return [
 
     'enabled' => filter_var(env('LINELEDGER_DESKTOP', env('NATIVEPHP_RUNNING', false)), FILTER_VALIDATE_BOOL),
 
+    /* The desktop build, which has its own number: 1.6.0-alpha.1 packages LineLedger 1.6.0. */
+    'version' => is_file(base_path('desktop/VERSION')) ? trim((string) file_get_contents(base_path('desktop/VERSION'))) : null,
+
     /*
     |--------------------------------------------------------------------------
     | Update feed

@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-version=$(cat VERSION)
+version=$(cat desktop/VERSION)
 dist=desktop/dist
 [ -n "$(find "$dist" -maxdepth 1 -name "LineLedger-$version-*" 2>/dev/null)" ] || { echo "No $version build in $dist. Run desktop/build/build.sh first." >&2; exit 1; }
 

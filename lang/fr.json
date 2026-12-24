@@ -2968,6 +2968,7 @@
   "Description updated.": "Description mise à jour.",
   "Description — free text. It prints on the purchase order and is copied onto the bill.": "Description — texte libre. Elle s’imprime sur le bon de commande et est copiée sur la facture fournisseur.",
   "Description — new lines and -, *, • bullets render on the invoice": "Description — les sauts de ligne et les puces -, *, • s’affichent sur la facture",
+  "Desktop build": "Version de bureau",
   "Detail": "Détail",
   "Detailed calculation": "Calcul détaillé",
   "Details": "Détails",
