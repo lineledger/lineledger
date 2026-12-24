@@ -60,7 +60,7 @@ class ProposeExpenseTool extends Tool
         }
 
         $post = $request->get('post', true) !== false;
-        $memo = $request->get('memo') ?: null;
+        $memo = $this->textArgument($request->get('memo'));
 
         $payload = [
             'entry_date' => CarbonImmutable::parse($date)->toDateString(),
@@ -78,7 +78,7 @@ class ProposeExpenseTool extends Tool
             'Amount: '.$this->money($amountCents),
             "Debit (expense):  {$expense->code} {$expense->name}",
             "Credit (paid from): {$paidFrom->code} {$paidFrom->name}",
-            ...($memo !== null ? ["Memo: {$memo}"] : []),
+            ...$this->previewTexts(['Memo' => $memo]),
         ];
 
         if ($post && ($warning = $this->lockWarning(CarbonImmutable::parse($date)))) {

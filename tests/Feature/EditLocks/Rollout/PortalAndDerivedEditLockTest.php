@@ -60,7 +60,7 @@ describe('employee portal edit-info', function () {
         ]);
 
         $this->locks = app(EditLockManager::class);
-        $this->actingAs($this->employee->fresh(), 'customer');
+        actingAsPortalContact($this->employee->fresh());
     });
 
     it('refuses the save while staff are editing the employee, leaving their details untouched', function () {

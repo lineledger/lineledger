@@ -95,6 +95,15 @@ trait AnswersBusinessQuestions
     }
 
     /**
+     * Whether this connection may view the activity, for a tool that leaves
+     * out what it may not rather than refusing the whole answer.
+     */
+    protected function actorViews(Activity $activity): bool
+    {
+        return $this->requirePermission($activity) === null;
+    }
+
+    /**
      * Whether this connection may see balances in the activity (View
      * balance): tools that list accounts or contacts leave balances out
      * otherwise rather than refusing the whole answer.
@@ -137,6 +146,37 @@ trait AnswersBusinessQuestions
         return $key instanceof CompanyApiKey
             ? app(PermissionResolver::class)->forApiKey($key, $company)
             : app(PermissionResolver::class)->forUnattributed($company);
+    }
+
+    /**
+     * The API key this request signed in with, or null on an OAuth
+     * connection. Only AuthenticateApiKey binds it, once the key has checked
+     * out.
+     */
+    protected function apiKey(): ?CompanyApiKey
+    {
+        $key = app()->bound('current_api_key') ? app('current_api_key') : null;
+
+        return $key instanceof CompanyApiKey ? $key : null;
+    }
+
+    /**
+     * The member an OAuth connection acts as, or null on an API-key one.
+     *
+     * The `api` guard is asked only when no key signed the request in: it
+     * can't be built without Passport's signing keys, which an installation
+     * that uses API keys alone never generates, and a request that carries
+     * both is the key's.
+     */
+    protected function oauthUser(): ?User
+    {
+        if ($this->apiKey() !== null) {
+            return null;
+        }
+
+        $user = Auth::guard('api')->user();
+
+        return $user instanceof User ? $user : null;
     }
 
     /**

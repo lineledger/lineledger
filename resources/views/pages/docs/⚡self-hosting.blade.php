@@ -109,18 +109,18 @@ cp .env ~/lineledger-env-$(date +%Y%m%d) &amp;&amp; chmod 600 ~/lineledger-env-$
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Read the release’s notes (see Where to read what changed below) and fetch the release’s docker-compose.yml, backup.sh, and restore.sh if the notes say they changed.') }}</li>
             <li>{{ __('Run ./backup.sh and confirm the three files landed.') }}</li>
-            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.5.9. The line ships commented out, so uncomment it the first time.') }}</li>
+            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.5.10. The line ships commented out, so uncomment it the first time.') }}</li>
             <li>{{ __('Pull the new image and recreate the containers. The app container runs app:upgrade on boot, and the queue and scheduler containers wait until the app is healthy, so the workers never run new code against the old database.') }}</li>
             <li>{{ __('Confirm and prove the books.') }}</li>
         </ol>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>./backup.sh
-# in .env:  LINELEDGER_VERSION=1.5.9
+# in .env:  LINELEDGER_VERSION=1.5.10
 docker compose pull &amp;&amp; docker compose up -d
 docker compose logs -f app        # wait for "LineLedger ready (role: app)"
 docker compose exec app php artisan app:upgrade --verify</code></pre>
 
         <flux:text>
-            {{ __('Pinning matters. The image tag 1.5.9 is one exact release; 1.5 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
+            {{ __('Pinning matters. The image tag 1.5.10 is one exact release; 1.5 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Run the upgrade step yourself') }}">
@@ -142,8 +142,8 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
             {{ __('app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going.') }}
         </x-docs.callout>
 
-        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.5.9') }}">
-            {{ __('Take the backup first — it is the only way back. 1.5.9 has no migrations, no new settings and an unchanged Docker compose file. app:upgrade gets a seventh data step, payroll:backfill-accounts, which adds the payroll accounts an organization with Payroll on is missing and names any unrelated account that pay runs were posted to. If you run payroll, read what that step prints; UPGRADING.md says how to correct what was posted before. Going back to 1.5.8 needs no restore, but don’t post pay runs on it.') }}
+        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.5.10') }}">
+            {{ __('Take the backup first — it is the only way back. 1.5.10 is a security release: upgrade now if you use payroll. It adds one migration, no new settings and no new data step, and the Docker compose file is unchanged. Employees who are signed in to the employee portal have to sign in again. UPGRADING.md says which portal passwords to clear. Going back to 1.5.9 needs no restore, but it brings the security problems back.') }}
         </x-docs.callout>
 
         <flux:text>

@@ -13,6 +13,8 @@ use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\VendorCredit;
+use App\Support\Access\CurrentViewer;
+use App\Support\Access\PayrollDetail;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -35,6 +37,10 @@ use Illuminate\Support\Facades\DB;
  *
  * Each row names the entry's main account — its largest line, so the bank on a
  * cheque and A/P on a bill — and the accounts on the other side as the split.
+ *
+ * A vendor can be an employee too. Their payroll entries are listed only for a
+ * viewer who can open pay runs (PayrollDetail): a row is one person's pay, so
+ * for anyone else, or with nobody signed in, it is left out altogether.
  */
 class VendorActivityBuilder
 {
@@ -60,7 +66,8 @@ class VendorActivityBuilder
 
     /**
      * One row per (vendor, journal entry) in the period, ordered vendor → date.
-     * With no vendor given, every contact flagged as a vendor is included.
+     * With no vendor given, every contact flagged as a vendor is included; a
+     * given contact that isn't one has no rows.
      */
     public function query(Company $company, CarbonImmutable $start, CarbonImmutable $end, ?int $vendorId = null): Builder
     {
@@ -79,10 +86,11 @@ class VendorActivityBuilder
             ->where('jl.is_posted', true)
             ->whereBetween('jl.entry_date', [$start->toDateString(), $end->toDateString()])
             ->whereNull('voided.id')
+            ->where('c.is_vendor', true)
+            ->when($vendorId !== null, fn (Builder $q) => $q->where('jl.contact_id', $vendorId))
             ->when(
-                $vendorId !== null,
-                fn (Builder $q) => $q->where('jl.contact_id', $vendorId),
-                fn (Builder $q) => $q->where('c.is_vendor', true),
+                ! CurrentViewer::permissions($company)->seesPayrollDetail(),
+                fn (Builder $q) => PayrollDetail::withoutPayroll($q, 'je'),
             )
             ->groupBy('c.id', 'c.display_name', 'je.id', 'je.entry_no', 'je.entry_date', 'je.memo', 'je.source_type', 'je.source_id', 'je.voided_at')
             ->orderBy('c.display_name')

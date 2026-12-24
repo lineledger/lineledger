@@ -154,13 +154,6 @@ class AccessRevoker
 
         $oauthTokens = $this->revokePassportTokens($user);
 
-        foreach ([Passport::authCodeModel(), Passport::deviceCodeModel()] as $model) {
-            $model::query()
-                ->where('user_id', $user->id)
-                ->where('revoked', false)
-                ->update(['revoked' => true]);
-        }
-
         $passkeys = $user->passkeys()->delete();
 
         return ['passkeys' => $passkeys, 'oauth_tokens' => $oauthTokens];
@@ -270,10 +263,15 @@ class AccessRevoker
     }
 
     /**
+     * Revoke the user's OAuth access and refresh tokens, and the authorization
+     * and device codes no app has exchanged for one yet.
+     *
      * @return int how many access tokens were revoked
      */
     protected function revokePassportTokens(User $user): int
     {
+        $this->revokePassportCodes($user);
+
         // Revoke by user_id directly rather than via $user->tokens(), whose
         // relation joins through the OAuth client/provider and would skip any
         // token we can't (or shouldn't need to) resolve a client for. On
@@ -297,6 +295,8 @@ class AccessRevoker
      */
     public function revokePassportTokensForClient(User $user, string $clientId): void
     {
+        $this->revokePassportCodes($user, $clientId);
+
         $tokenIds = Passport::tokenModel()::query()
             ->where('user_id', $user->id)
             ->where('client_id', $clientId)
@@ -304,6 +304,22 @@ class AccessRevoker
             ->pluck('id');
 
         $this->revokeTokensById($tokenIds);
+    }
+
+    /**
+     * Revoke the codes the user approved that are still waiting to be exchanged
+     * for tokens. Run it before the tokens are revoked, so that one exchanged
+     * meanwhile has its token revoked with the others.
+     */
+    protected function revokePassportCodes(User $user, ?string $clientId = null): void
+    {
+        foreach ([Passport::authCodeModel(), Passport::deviceCodeModel()] as $model) {
+            $model::query()
+                ->where('user_id', $user->id)
+                ->when($clientId !== null, fn ($query) => $query->where('client_id', $clientId))
+                ->where('revoked', false)
+                ->update(['revoked' => true]);
+        }
     }
 
     /**

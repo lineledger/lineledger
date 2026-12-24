@@ -3,6 +3,7 @@
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\McpProposalStatus;
+use App\Enums\Section;
 use App\Mcp\Tools\Write\ConfirmProposalTool;
 use App\Mcp\Tools\Write\ProposeExpenseTool;
 use App\Mcp\Tools\Write\ProposeInvoiceTool;
@@ -14,7 +15,12 @@ use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\McpWriteProposal;
 use App\Models\TaxCode;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Laravel\Mcp\Request;
+use Laravel\Passport\Passport;
 
 /*
  | Drives the write-enabled MCP tools directly (instantiate the Tool, call handle()
@@ -312,4 +318,101 @@ it('Confirm: says why when an invoice\'s tax has no agency, writes nothing, and 
 
     expect((new ConfirmProposalTool)->handle(new Request(['token' => $token]))->isError())->toBeFalse()
         ->and(Invoice::sole()->journal_entry_id)->not->toBeNull();
+});
+
+/** Stage an invoice as whoever is bound now, and return its token. */
+function stagedInvoiceToken(): string
+{
+    $response = (new ProposeInvoiceTool)->handle(new Request([
+        'contact_id' => Contact::factory()->customer()->create()->id,
+        'invoice_date' => '2026-03-01',
+        'lines' => [['account' => firstAccount(AccountType::Income)->id, 'quantity' => 1, 'unit_price' => 100]],
+    ]));
+    expect($response->isError())->toBeFalse();
+
+    return McpWriteProposal::query()->latest('id')->firstOrFail()->idempotency_key;
+}
+
+it('Confirm: two confirmations at once post once, and both answer with the result', function () {
+    writableTenant();
+    $token = stagedInvoiceToken();
+
+    // The other confirmation runs in full just as this one starts to write.
+    $other = null;
+    Event::listen(TransactionBeginning::class, function () use (&$other, $token): void {
+        if ($other === null) {
+            $other = false;
+            $other = (new ConfirmProposalTool)->handle(new Request(['token' => $token]));
+        }
+    });
+
+    $locking = [];
+    DB::listen(function (QueryExecuted $query) use (&$locking): void {
+        if (str_contains($query->sql, 'mcp_write_proposals') && str_contains($query->sql, 'for update')) {
+            $locking[] = $query->sql;
+        }
+    });
+
+    $second = (new ConfirmProposalTool)->handle(new Request(['token' => $token]));
+
+    expect($other->isError())->toBeFalse()
+        ->and($second->isError())->toBeFalse()
+        ->and((string) $second->content())->toContain('already confirmed')
+        ->toContain(JournalEntry::query()->sole()->entry_no)
+        ->and(Invoice::query()->count())->toBe(1);
+
+    if (DB::getDriverName() === 'mysql') {
+        expect($locking)->toHaveCount(2);
+    }
+});
+
+it('Confirm: an API key confirms only what it proposed, and learns nothing of another\'s proposal', function () {
+    $company = writableTenant();
+    $proposer = app('current_api_key');
+    $token = stagedInvoiceToken();
+
+    bindMcpTenant($company);
+    $other = app('current_api_key');
+    $confirm = fn (string $token) => (new ConfirmProposalTool)->handle(new Request(['token' => $token]));
+    $unknown = (string) $confirm('no-such-token')->content();
+
+    expect($confirm($token)->isError())->toBeTrue()
+        ->and((string) $confirm($token)->content())->toBe($unknown)
+        ->and(McpWriteProposal::query()->sole()->status)->toBe(McpProposalStatus::Pending)
+        ->and(Invoice::query()->count())->toBe(0);
+
+    app()->instance('current_api_key', $proposer);
+    expect($confirm($token)->isError())->toBeFalse();
+
+    // Already confirmed, it is still unknown to the other key.
+    app()->instance('current_api_key', $other);
+    expect((string) $confirm($token)->content())->toBe($unknown);
+});
+
+it('Confirm: a signed-in person confirms their own proposals only', function () {
+    $company = writableTenant();
+    $key = app('current_api_key');
+    $keyToken = stagedInvoiceToken();
+    app()->forgetInstance('current_api_key');
+
+    $proposer = customSectionsMember($company, [Section::Customers]);
+    $colleague = customSectionsMember($company, [Section::Customers]);
+    $confirm = fn (string $token) => (new ConfirmProposalTool)->handle(new Request(['token' => $token]));
+
+    Passport::actingAs($proposer, ['mcp:use']);
+    $token = stagedInvoiceToken();
+    expect((string) $confirm($keyToken)->content())->toContain('No proposal was found');
+
+    Passport::actingAs($colleague, ['mcp:use']);
+    expect((string) $confirm($token)->content())->toContain('No proposal was found');
+
+    // An API key is another connection.
+    app()->instance('current_api_key', $key);
+    expect((string) $confirm($token)->content())->toContain('No proposal was found')
+        ->and(Invoice::query()->count())->toBe(0);
+    app()->forgetInstance('current_api_key');
+
+    Passport::actingAs($proposer, ['mcp:use']);
+    expect($confirm($token)->isError())->toBeFalse()
+        ->and(Invoice::query()->count())->toBe(1);
 });

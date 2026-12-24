@@ -1,9 +1,10 @@
 <?php
 
 use App\Actions\Portal\RequestEmployeePortalLoginLink;
+use App\Enums\PortalAudience;
 use App\Models\Company;
 use App\Models\Contact;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Portal\PortalSession;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -34,7 +35,7 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
     {
         $this->companySlug = $company->slug;
 
-        if (auth('customer')->check() && auth('customer')->user()?->is_employee) {
+        if (PortalSession::contact(PortalAudience::Employee) !== null) {
             $this->redirectRoute('employee-portal.dashboard', ['company' => $company->slug], navigate: false);
         }
     }
@@ -74,15 +75,18 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
 
         RateLimiter::increment($accountKey, decaySeconds: 3600);
 
-        $contact = Contact::query()
+        // People can share an address, so the password says who is signing in.
+        // Two of them with the same one can't be told apart: neither gets in
+        // this way, and the emailed links still work.
+        $matches = Contact::query()
             ->where('company_id', $this->company()->id)
             ->employeePortalEligible()
+            ->whereNotNull('portal_password')
             ->whereRaw('LOWER(email) = ?', [Str::lower(trim($this->email))])
-            ->first();
+            ->get()
+            ->filter(fn (Contact $contact): bool => Hash::check($this->password, (string) $contact->portal_password));
 
-        if ($contact === null
-            || $contact->portal_password === null
-            || ! Hash::check($this->password, $contact->portal_password)) {
+        if ($matches->count() !== 1) {
             throw ValidationException::withMessages([
                 'email' => __('These credentials do not match our records.'),
             ]);
@@ -91,8 +95,7 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
         RateLimiter::clear($key);
         RateLimiter::clear($accountKey);
 
-        Auth::guard('customer')->login($contact);
-        session()->regenerate();
+        PortalSession::signIn($matches->first(), PortalAudience::Employee);
 
         $this->redirectRoute('employee-portal.dashboard', ['company' => $this->companySlug], navigate: false);
     }

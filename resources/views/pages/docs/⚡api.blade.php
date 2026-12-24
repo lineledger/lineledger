@@ -93,7 +93,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <flux:heading size="lg" class="mt-8">{{ __('Base URL & spec') }}</flux:heading>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/api/v1') }}</code></pre>
         <flux:text>
-            {{ __('The full machine-readable OpenAPI spec (version 1.5.9, covering every resource) is available without a key at') }}
+            {{ __('The full machine-readable OpenAPI spec (version 1.5.10, covering every resource) is available without a key at') }}
             <a href="{{ url('/api/v1/openapi.json') }}" class="underline" target="_blank" rel="noopener">{{ url('/api/v1/openapi.json') }}</a>{{ __('.') }}
             {{ __('Import it into Postman, Insomnia, or your code generator. The interactive reference at the bottom of this page is generated from it.') }}
         </flux:text>
@@ -337,7 +337,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
 
         <flux:heading size="md" class="mt-6">{{ __('Connection methods') }}</flux:heading>
         <flux:text>
-            {{ __('You can connect an MCP client two ways: with an API key you create yourself, or with OAuth — sign in once and let the client manage tokens for you. Pick whichever your client supports best. Either way the assistant sees exactly one organization.') }}
+            {{ __('You can connect an MCP client two ways: with an API key you create yourself, or with OAuth — sign in once and let the client manage tokens for you. Pick whichever your client supports best. An API key reaches one organization. Each OAuth address is for one organization too, but your approval lets that client use the address of any organization you belong to.') }}
         </flux:text>
         <flux:text>
             {{ __('Either way, too, the organization must allow AI features. If Allow AI features is off on its edit page (Settings → Organizations → Edit organization), both MCP servers answer every request with 403 and a message saying so, until someone who can change organization settings turns it back on. The REST API is not affected.') }}
@@ -357,7 +357,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('In your MCP client, add a server pointing at the URL below, substituting your organization\'s slug for {company-slug}. The slug is the first segment of the organization\'s web address — demo for Demo Company Inc.') }}</li>
             <li>{{ __('Select Authorize. The client opens a browser window on the LineLedger sign-in page.') }}</li>
             <li>{{ __('Sign in with your normal LineLedger account.') }}</li>
-            <li>{{ __('Approve the consent screen. It is titled Authorize followed by the client\'s name, says the application will be able to "Use available MCP functionality", and shows the email you are signed in as — select Authorize, or Cancel to back out. It does not list the organization or the tools; the organization comes from the slug in the URL, and every tool call is still checked against your membership.') }}</li>
+            <li>{{ __('Approve the consent screen. It is titled Authorize followed by the client\'s name, says the application will be able to "Use available MCP functionality", shows the email you are signed in as, the address you will be sent to, and the organizations it can reach, and lists one permission, "Use MCP server" — select Authorize if you recognize the address, or Cancel to back out. The approval covers every organization you belong to, including any you join later; the slug in the URL picks which one a request is for, and every tool call is still checked against your membership and your role.') }}</li>
         </ol>
 
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/mcp/business/{company-slug}') }}</code></pre>
@@ -400,6 +400,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         </ol>
 
         <x-docs.callout type="note" heading="{{ __('Amounts are in dollars here') }}">
+            {{ __('Only whoever made a proposal can confirm it: the same API key, or you, from any app you connected with OAuth. To anyone else the token is unknown.') }}
             {{ __('Unlike the REST API, the propose tools take amounts in dollars (for example a unit price of 19.99) — the server converts to exact integer cents for you. A proposal posts to the ledger by default; the assistant can pass post=false to stage a draft document instead. Accounts accept the numeric API id, an exact account code, or a name; customers and vendors accept the numeric API id or a display name; a line\'s tax code takes only the numeric tax_code_id. The Q&A listings above are how the assistant finds them.') }}
         </x-docs.callout>
 

@@ -12,6 +12,7 @@ use App\Enums\AccountType;
 use App\Enums\Country;
 use App\Enums\DentalBenefitsCode;
 use App\Enums\PayBasis;
+use App\Enums\PortalAudience;
 use App\Enums\RoeReason;
 use App\Enums\VacationPolicy;
 use App\Livewire\Concerns\GuardsEditLockedForm;
@@ -704,7 +705,7 @@ new #[Title('Employee payroll setup')] class extends Component {
             return;
         }
 
-        $url = $tokens->handle($this->company, $this->contact, null, 'employee-portal.login.consume');
+        $url = $tokens->handle($this->company, $this->contact, null, PortalAudience::Employee);
         $this->contact->notify(new EmployeePortalLoginLinkNotification($url, $this->company, IssuePortalLoginToken::TTL_MINUTES));
 
         Flux::toast(__('Portal invite sent to :email.', ['email' => $this->contact->email]), variant: 'success');

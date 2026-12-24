@@ -16,29 +16,36 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class ContactsDirectoryPresenter
 {
-    public function render(Company $company): string
+    /**
+     * @param  bool  $customers  whether the reader may view customers
+     * @param  bool  $vendors  whether the reader may view vendors
+     */
+    public function render(Company $company, bool $customers = true, bool $vendors = true): string
     {
+        $listed = implode(' & ', array_keys(array_filter(['customers' => $customers, 'vendors' => $vendors])));
+        $roles = array_keys(array_filter(['is_customer' => $customers, 'is_vendor' => $vendors]));
+
         $contacts = Contact::query()
-            ->where(fn (Builder $query) => $query->where('is_customer', true)->orWhere('is_vendor', true))
+            ->where(fn (Builder $query) => $query->whereAny($roles, true))
             ->orderBy('display_name')
             ->get();
 
         if ($contacts->isEmpty()) {
-            return "{$company->name} has no customers or vendors yet.";
+            return "{$company->name} has no ".str_replace('&', 'or', $listed).' yet.';
         }
 
         $lines = [
-            "Customers & vendors for {$company->name} ({$contacts->count()}):",
+            ucfirst($listed)." for {$company->name} ({$contacts->count()}):",
             ApiIdNote::forWritable('contact_id'),
             '',
         ];
 
         foreach ($contacts as $contact) {
-            $roles = $this->roleLabel($contact);
+            $label = $this->roleLabel($contact, $customers, $vendors);
             $email = filled($contact->email) ? " <{$contact->email}>" : '';
             $inactive = $contact->is_active ? '' : ' (inactive)';
 
-            $lines[] = "• {$contact->display_name}".($roles !== '' ? " — {$roles}" : '').$email.$inactive." (API id {$contact->id})";
+            $lines[] = "• {$contact->display_name}".($label !== '' ? " — {$label}" : '').$email.$inactive." (API id {$contact->id})";
         }
 
         $lines[] = '';
@@ -47,13 +54,13 @@ class ContactsDirectoryPresenter
         return implode("\n", $lines);
     }
 
-    private function roleLabel(Contact $contact): string
+    private function roleLabel(Contact $contact, bool $customers, bool $vendors): string
     {
         $roles = [];
-        if ($contact->is_customer) {
+        if ($customers && $contact->is_customer) {
             $roles[] = 'Customer';
         }
-        if ($contact->is_vendor) {
+        if ($vendors && $contact->is_vendor) {
             $roles[] = 'Vendor';
         }
 

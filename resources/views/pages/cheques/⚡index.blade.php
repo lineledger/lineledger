@@ -3,6 +3,7 @@
 use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\PayrollCheque;
+use App\Support\Access\CurrentViewer;
 use App\Support\Contacts\ContactLinkResolver;
 use App\Support\Search\DocumentSearchFields;
 use App\Support\Search\SearchTerms;
@@ -22,6 +23,16 @@ new #[Title('Cheques')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+    }
+
+    /**
+     * Whether payroll cheques are listed: a payroll cheque is an employee's net
+     * pay, so only for someone who can open pay runs (PayrollDetail).
+     */
+    #[Computed]
+    public function showsPayroll(): bool
+    {
+        return $this->company->usesPayroll() && CurrentViewer::permissions($this->company)->seesPayrollDetail();
     }
 
     #[Computed]
@@ -55,7 +66,7 @@ new #[Title('Cheques')] class extends Component {
                 'pay_run_href' => null,
             ]);
 
-        $payroll = $this->company->usesPayroll()
+        $payroll = $this->showsPayroll
             ? PayrollCheque::query()
                 ->with('bankAccount', 'payRun:id,run_no')
                 ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::payrollCheques()))
@@ -98,7 +109,11 @@ new #[Title('Cheques')] class extends Component {
     <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <flux:heading size="xl" level="1">{{ $j->cheque('plural') }}</flux:heading>
-            <flux:subheading>{{ __('Expense and payroll :plural. For bill payments, use Bill payments.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</flux:subheading>
+            @if ($this->showsPayroll)
+                <flux:subheading>{{ __('Expense and payroll :plural. For bill payments, use Bill payments.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</flux:subheading>
+            @else
+                <flux:subheading>{{ __('Expense :plural. For bill payments, use Bill payments.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</flux:subheading>
+            @endif
         </div>
 
         @reaches('cheques.create')
@@ -152,7 +167,7 @@ new #[Title('Cheques')] class extends Component {
                     <th class="px-4 py-2 text-left">{{ __('Date') }}</th>
                     <th class="px-4 py-2 text-left">{{ $j->chequeLabel('number') }}</th>
                     <th class="px-4 py-2 text-left">{{ __('Payee') }}</th>
-                    @if ($company->usesPayroll())
+                    @if ($this->showsPayroll)
                         <th class="px-4 py-2 text-left">{{ __('Pay run') }}</th>
                     @endif
                     <th class="px-4 py-2 text-left">{{ __('Bank') }}</th>
@@ -175,7 +190,7 @@ new #[Title('Cheques')] class extends Component {
                                 {{ $cheque['payee_name'] }}
                             @endif
                         </td>
-                        @if ($company->usesPayroll())
+                        @if ($this->showsPayroll)
                             <td class="px-4 py-2 text-muted-foreground">
                                 @if ($cheque['pay_run_href'])
                                     <a href="{{ $cheque['pay_run_href'] }}" wire:navigate class="underline">{{ $cheque['pay_run_no'] }}</a>
@@ -207,7 +222,7 @@ new #[Title('Cheques')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="{{ $company->usesPayroll() ? 8 : 7 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No :plural yet.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</td></tr>
+                    <tr><td colspan="{{ $this->showsPayroll ? 8 : 7 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No :plural yet.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</td></tr>
                 @endforelse
             </tbody>
         </table>

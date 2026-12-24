@@ -2,6 +2,7 @@
 
 use App\Enums\CompanyRole;
 use App\Enums\PayBasis;
+use App\Enums\PredefinedRole;
 use App\Models\Account;
 use App\Models\Cheque;
 use App\Models\Company;
@@ -12,6 +13,7 @@ use App\Models\PayrollCheque;
 use App\Models\PayrollSchedule;
 use App\Models\PayRun;
 use App\Models\User;
+use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
@@ -106,6 +108,38 @@ it('shows both expense and payroll cheques together on the combined cheques page
         ->assertSee('Office Depot')
         ->assertSee('Paye Roll');
 });
+
+it('lists payroll cheques only for a member who can open pay runs', function (PredefinedRole $role, bool $sees) {
+    payrollTabChequeFixtures();
+    Cheque::create([
+        'bank_account_id' => Account::query()->where('code', '1000')->firstOrFail()->id,
+        'cheque_no' => '777',
+        'cheque_date' => '2026-06-01',
+        'payee_name' => 'Office Depot',
+    ]);
+
+    $member = predefinedRoleMember($this->company, $role);
+    expect($member->permissions($this->company)->seesPayrollDetail())->toBe($sees);
+
+    actingAs($member);
+    $payroll = ['Paye Roll', '1,963.04', 'PR-000077', 'Expense and payroll', 'Pay run'];
+
+    foreach ([[], ['q' => 'Roll'], ['q' => '9001']] as $query) {
+        $page = get(route('cheques.index', ['company' => $this->company->slug, ...$query]))->assertOk();
+        $sees ? $page->assertSee('1,963.04') : $page->assertDontSee($payroll);
+    }
+
+    $list = Livewire::actingAs($member)->test('pages::cheques.index', ['company' => $this->company])->assertSee('Office Depot');
+    $sees ? $list->assertSee($payroll) : $list->assertDontSee($payroll);
+    expect($list->instance()->allCheques->total())->toBe($sees ? 2 : 1)
+        ->and($list->set('search', 'Paye Roll')->instance()->allCheques->total())->toBe($sees ? 1 : 0);
+})->with([
+    'Bookkeeper' => [PredefinedRole::Bookkeeper, false],
+    'Accounts payable' => [PredefinedRole::AccountsPayable, false],
+    'Banking' => [PredefinedRole::Banking, false],
+    'View only' => [PredefinedRole::ViewOnly, false],
+    'Accountant' => [PredefinedRole::Accountant, true],
+]);
 
 it('hides the payroll tab for companies without payroll', function () {
     $this->company->update(['features_payroll' => false]);

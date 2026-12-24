@@ -25,7 +25,7 @@ class ContactsResource extends Resource
     public function handle(Request $request): Response
     {
         // Mirror FindContactTool's gating: a contact may be a customer or a vendor,
-        // so either ability/section is sufficient.
+        // so either ability/section is sufficient, and only the ones it covers are listed.
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
         if ($key instanceof CompanyApiKey && ! $key->hasAbility('sales:read') && ! $key->hasAbility('purchases:read')) {
             return Response::error('This API key is not permitted to read contacts.');
@@ -35,6 +35,10 @@ class ContactsResource extends Resource
             return $denied;
         }
 
-        return Response::text(app(ContactsDirectoryPresenter::class)->render($this->company()));
+        return Response::text(app(ContactsDirectoryPresenter::class)->render(
+            $this->company(),
+            customers: $this->actorViews(Activity::Customers),
+            vendors: $this->actorViews(Activity::Vendors),
+        ));
     }
 }

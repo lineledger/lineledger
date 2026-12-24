@@ -4,6 +4,7 @@ namespace App\Notifications\Portal;
 
 use App\Contracts\CustomerFacingNotification;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Support\Mail\CustomerMailSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -49,6 +50,7 @@ class EmployeePortalLoginLinkNotification extends Notification implements Custom
             ->from($fromAddress, $name)
             ->markdown('emails.portal-login-link', [
                 'companyName' => $name,
+                'contactName' => $notifiable instanceof Contact ? $notifiable->display_name : null,
                 'actionUrl' => $this->url,
                 'ttlMinutes' => $this->ttlMinutes,
             ]);

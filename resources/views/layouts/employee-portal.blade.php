@@ -1,5 +1,5 @@
 @php($company = app('current_company'))
-@php($portalEmployee = auth('customer')->user())
+@php($portalEmployee = \App\Support\Portal\PortalSession::contact(\App\Enums\PortalAudience::Employee))
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>

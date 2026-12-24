@@ -259,6 +259,11 @@ class AppServiceProvider extends ServiceProvider
         // keeps the routes in a context captured by `route:cache`.
         Mcp::oauthRoutes();
 
+        // Registering an app needs no sign-in and writes a row. The route has only
+        // just been named, so the lookup by name has to be rebuilt first.
+        Route::getRoutes()->refreshNameLookups();
+        Route::getRoutes()->getByName('mcp.oauth.register')?->middleware('throttle:oauth-register');
+
         // The installation may keep MCP connections behind two-factor
         // authentication: then the consent screen, and approving it, need it
         // on the signed-in account (BindMcpCompany asks again, of the
@@ -374,6 +379,14 @@ class AppServiceProvider extends ServiceProvider
 
             return $limits;
         });
+
+        // Registering an AI app (POST /oauth/register) takes no sign-in and stores a
+        // client. Hosted AI apps register for many people from the same few
+        // addresses, so the limit leaves room for that.
+        RateLimiter::for('oauth-register', fn (Request $request) => [
+            Limit::perMinute(20)->by('oauth-register-minute:'.$request->ip()),
+            Limit::perHour(200)->by('oauth-register-hour:'.$request->ip()),
+        ]);
 
         // The portals' sign-in pages are public and their addresses guessable:
         // slow a walk through them without troubling a busy office.
