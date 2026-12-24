@@ -67,6 +67,7 @@ new #[Title('About')] class extends Component {
 
         return [
             'LineLedger' => AppVersion::current().' ('.AppVersion::channel().')',
+            ...(Desktop::enabled() && config('desktop.version') ? ['Desktop' => config('desktop.version')] : []),
             'PHP' => PHP_VERSION,
             $database->getDriverTitle() => $database->getServerVersion(),
         ];
@@ -139,6 +140,11 @@ new #[Title('About')] class extends Component {
                                 @endif
                             @endif
                         </dd>
+
+                        @if ($desktop && config('desktop.version'))
+                            <dt class="text-muted-foreground">{{ __('Desktop build') }}</dt>
+                            <dd data-test="about-desktop-build">{{ config('desktop.version') }}</dd>
+                        @endif
 
                         <dt class="text-muted-foreground">{{ __('Released') }}</dt>
                         <dd>{{ CarbonImmutable::parse(config('version.released'))->isoFormat('LL') }}</dd>

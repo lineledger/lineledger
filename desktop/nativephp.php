@@ -8,7 +8,7 @@ return [
      * It is used to determine if the app needs to be updated.
      * Increment this value every time you release a new version of your app.
      */
-    'version' => env('NATIVEPHP_APP_VERSION', trim((string) file_get_contents(base_path('VERSION')))),
+    'version' => env('NATIVEPHP_APP_VERSION', trim((string) file_get_contents(base_path('desktop/VERSION')))),
 
     /**
      * The ID of your application. This should be a unique identifier
@@ -135,7 +135,7 @@ return [
         // A candidate's build publishes rc-mac.yml and rc.yml, not latest-*.yml, but
         // the updater doesn't work that out from a plain URL. A final release must
         // be published on "rc" too, or the people on a candidate never get it.
-        'channel' => env('NATIVEPHP_UPDATER_CHANNEL', str_contains((string) file_get_contents(base_path('VERSION')), '-rc') ? 'rc' : 'latest'),
+        'channel' => env('NATIVEPHP_UPDATER_CHANNEL', 'latest'),
 
         /**
          * The updater provider to use.

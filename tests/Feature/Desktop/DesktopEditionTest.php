@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
@@ -329,6 +330,22 @@ it('shows how to update by hand and where the books are', function () {
     Http::assertSent(fn ($request) => str_ends_with($request->url(), 'shell/open-external') && $request['url'] === config('desktop.download_url'));
     Http::assertSent(fn ($request) => str_ends_with($request->url(), 'shell/open-item') && $request['path'] === $this->folder);
 });
+
+it('keeps the key and the caches in the data folder, one cache folder to a build', function () {
+    File::ensureDirectoryExists("{$this->folder}/bootstrap/cache/older");
+    File::put("{$this->folder}/bootstrap/cache/older/config.php", '<?php return [];');
+    $run = fn () => Process::env(['NATIVEPHP_RUNNING' => 'true', 'NATIVEPHP_USER_DATA_PATH' => $this->folder, 'APP_KEY' => ''])
+        ->run([PHP_BINARY, '-r', 'require '.var_export(base_path('desktop/runtime.php'), true).'; echo json_encode([getenv("APP_KEY"), getenv("APP_CONFIG_CACHE"), getenv("APP_ROUTES_CACHE")]);'])->throw()->output();
+
+    [$key, $config, $routes] = json_decode($first = $run(), true);
+
+    expect($key)->toBe(File::get("{$this->folder}/app.key"))
+        ->and($config)->toStartWith("{$this->folder}/bootstrap/cache/")
+        ->and(dirname($routes))->toBe(dirname($config))
+        ->and(substr(sprintf('%o', fileperms(dirname($config))), -4))->toBe('0700')
+        ->and("{$this->folder}/bootstrap/cache/older")->not->toBeDirectory()
+        ->and($run())->toBe($first);
+})->skipOnWindows();
 
 it('exists only on the desktop', function () {
     unset($_ENV['LINELEDGER_DESKTOP'], $_SERVER['LINELEDGER_DESKTOP']);

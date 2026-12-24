@@ -151,7 +151,7 @@ software in an app window, with its books in a file on your disk.
 - Tested on a Mac with Apple silicon only. **It has never been run on Windows** or on an
   Intel Mac.
 - There is no installer to download yet, so you build it yourself (below). The app isn't
-  signed by Apple, and it can't update itself.
+  signed with an Apple account, and it can't update itself.
 - Reading Excel files and writing Word files don't work in it yet.
 - Scheduled work, such as recurring invoices, runs only while the app is open.
 - Email isn't set up, and sending it from the app hasn't been tested.
