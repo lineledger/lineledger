@@ -25,6 +25,8 @@ use App\Models\User;
 use App\Rules\UniqueCompanyInvitation;
 use App\Support\Security\StepUp;
 use App\Support\Access\PermissionSet;
+use App\Support\Mail\EmailDomain;
+use App\Support\Mail\PublicMailDomains;
 use App\Support\Sso\JoinableCompanies;
 use App\Support\Sso\SsoSettings;
 use Flux\Flux;
@@ -335,7 +337,25 @@ new #[Title('Users and roles')] class extends Component {
     {
         $domain = JoinableCompanies::domainOf(Auth::user());
 
-        return in_array($domain, $this->joinDomains, true) ? null : $domain;
+        return $domain === null || PublicMailDomains::includes($domain) || in_array($domain, array_map(EmailDomain::normalize(...), $this->joinDomains), true)
+            ? null
+            : $domain;
+    }
+
+    /**
+     * The owner's own domain and those saved earlier that count for nothing,
+     * because anyone can get an address there.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function publicDomains(): array
+    {
+        return collect([...$this->joinDomains, JoinableCompanies::domainOf(Auth::user())])
+            ->filter(fn (?string $domain): bool => $domain !== null && PublicMailDomains::includes($domain))
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /** Only the Owner, whose own domain it is (SaveJoinDomain). */
@@ -348,7 +368,7 @@ new #[Title('Users and roles')] class extends Component {
 
         $domains->add($this->company, Auth::user());
 
-        unset($this->joinDomains, $this->addableDomain);
+        unset($this->joinDomains, $this->addableDomain, $this->publicDomains);
     }
 
     #[Requires(Activity::Invitations, PermissionAction::Delete)]
@@ -360,7 +380,7 @@ new #[Title('Users and roles')] class extends Component {
 
         $domains->remove($this->company, Auth::user(), $domain);
 
-        unset($this->joinDomains, $this->addableDomain);
+        unset($this->joinDomains, $this->addableDomain, $this->publicDomains);
     }
 
     public function editRoles(int $userId): void
@@ -620,6 +640,9 @@ new #[Title('Users and roles')] class extends Component {
                             <flux:button size="sm" icon="plus" wire:click="addJoinDomain" data-test="add-join-domain">{{ __('Allow :domain', ['domain' => '@'.$this->addableDomain]) }}</flux:button>
                         @endif
                     </div>
+                    @foreach ($this->publicDomains as $domain)
+                        <flux:text class="mt-2" wire:key="public-domain-{{ $domain }}" data-test="public-join-domain">{{ PublicMailDomains::refusal($domain) }}</flux:text>
+                    @endforeach
                 </div>
             @endif
         @else

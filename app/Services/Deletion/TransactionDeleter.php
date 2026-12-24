@@ -161,7 +161,7 @@ final class TransactionDeleter
                     try {
                         $this->rowLocks->linesOf($locked, $ahead);
                     } catch (PostingValidationException $e) {
-                        throw new DeletionBlockedException([new DeletionBlocker($e->getMessage())]);
+                        throw new DeletionBlockedException([DeletionBlocker::fromException($e)]);
                     }
                 }
 
@@ -427,7 +427,7 @@ final class TransactionDeleter
             try {
                 $this->reconciliationGuard->ensureLinesNotReconciled((int) $company->id, $lines);
             } catch (ReconciliationLockedException $e) {
-                $blockers[] = new DeletionBlocker($e->getMessage());
+                $blockers[] = DeletionBlocker::fromException($e);
             }
 
             $taxCodeIds = array_values(array_unique([...$handler->taxCodeIds($document), ...$lines->pluck('tax_code_id')->filter()->map(fn ($id): int => (int) $id)->all()]));
@@ -443,7 +443,7 @@ final class TransactionDeleter
                     $this->taxGuard->ensureEntryNotFiled($entry, CarbonImmutable::parse($entry->entry_date));
                 }
             } catch (TaxPeriodFiledException $e) {
-                $blockers[] = new DeletionBlocker($e->getMessage());
+                $blockers[] = DeletionBlocker::fromException($e);
             }
 
             $blockers = [

@@ -6,6 +6,7 @@ use App\Models\ApiTombstone;
 use App\Models\CompanyApiKey;
 use App\Support\Access\ApiReadableResources;
 use App\Support\Api\IsoTimestamp;
+use App\Support\Api\ListPaging;
 use App\Support\Api\SingleValueParameters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,6 +33,9 @@ class DeletionController extends ApiController
         if ($request->has('since')) {
             $query->where('deleted_at', '>=', IsoTimestamp::toDatabase((string) $request->query('since', ''), 'since'));
         }
+
+        ListPaging::check($request);
+        ListPaging::checkCursor($request, 'deleted_at', 'id');
 
         $perPage = max(1, min((int) $request->integer('per_page', 100), 500));
         $page = $query->cursorPaginate($perPage)->withQueryString();

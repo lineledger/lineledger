@@ -191,7 +191,9 @@ describe('restoring a backup with instance-wide user matching', function () {
         $importer = User::factory()->create(['email' => 'importer@example.com']);
         $colleague = User::factory()->create(['email' => 'colleague@example.com']);
         // Registered the bookkeeper's address, never verified it.
-        User::factory()->unverified()->create(['email' => 'bookkeeper@example.com']);
+        $squatter = User::factory()->unverified()->create(['email' => 'bookkeeper@example.com']);
+        // Both work with the importer, so only the address decides.
+        Company::factory()->create()->members()->attach([$importer->id, $colleague->id, $squatter->id], ['role' => CompanyRole::Accountant->value]);
 
         $result = (new UserRemapBuilder)->build([
             ['id' => 1, 'email' => 'colleague@example.com', 'name' => 'Colleague'],

@@ -39,7 +39,6 @@ use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\VerifyTurnstile;
 use App\Http\Middleware\WarnOfUntrustedProxy;
 use App\Models\Company;
-use App\Services\Deletion\DeletionBlocker;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use App\Support\Api\WriteCollision;
@@ -316,7 +315,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (DeletionBlockedException $e, Request $request) {
             if ($request->is('api/*')) {
                 return ProblemResponse::make($e->problemType(), $e->clientSafeMessage(), [
-                    'blockers' => array_map(fn (DeletionBlocker $b): array => ['message' => $b->message], $e->blockers),
+                    'blockers' => array_map(fn (string $reason): array => ['message' => $reason], $e->clientSafeReasons()),
                 ], status: 409, request: $request);
             }
         });

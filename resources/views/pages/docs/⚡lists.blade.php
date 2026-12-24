@@ -96,6 +96,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('A payment on an invoice belongs to the invoice') }}">
             {{ __('Change or remove a payment line on the invoice itself; the payment it recorded can’t be edited, voided or deleted on its own. Voiding or deleting the invoice voids or deletes the payment with it. Once the payment is on a deposit, take it off the deposit before you change it. An item already used on a document can’t switch to or from Subtotal, Discount or Payment.') }}
+            {{ __('A payment line follows the permissions on payments received: adding one needs Create, changing its item or amount needs Modify, and removing it needs Delete. Someone without them, such as a member with the Sales role, can still edit the rest of the invoice except its customer, date and exchange rate. Voiding or deleting the whole invoice needs only permission on invoices.') }}
         </x-docs.callout>
 
         {{-- ─────────────────────── Item categories ────────────────────────── --}}

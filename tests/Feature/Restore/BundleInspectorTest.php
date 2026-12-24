@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\CompanyRole;
+use App\Models\Company;
 use App\Models\User;
 use App\Services\Restore\BundleInspector;
 use App\Services\Restore\Exceptions\BundleValidationException;
@@ -67,7 +69,8 @@ function defaultManifest(array $overrides = []): array
 
 it('returns a preview struct on the happy path', function () {
     $importer = User::factory()->create(['email' => 'importer@example.com']);
-    User::factory()->create(['email' => 'matched@example.com']);
+    $matched = User::factory()->create(['email' => 'matched@example.com']);
+    Company::factory()->create()->members()->attach([$importer->id, $matched->id], ['role' => CompanyRole::Accountant->value]);
 
     $zipPath = $this->workDir.'/happy.zip';
     buildFakeBundle($zipPath, [

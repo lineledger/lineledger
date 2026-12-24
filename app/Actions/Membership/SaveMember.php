@@ -10,6 +10,7 @@ use App\Models\Contact;
 use App\Models\Member;
 use App\Models\RecurringDocument;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Support\Access\ContactSignIn;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,6 +46,13 @@ final class SaveMember
         $company = app('current_company');
 
         return DB::transaction(function () use ($data, $member, $company): Member {
+            // Membership makes the contact a customer (below).
+            $contact = Contact::query()->find($data['contact_id']);
+
+            if ($contact !== null) {
+                ContactSignIn::ensureMayBecomeCustomer($contact);
+            }
+
             $attributes = [
                 'contact_id' => $data['contact_id'],
                 'membership_level_id' => $data['membership_level_id'] ?? null,

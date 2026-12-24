@@ -120,7 +120,7 @@ it('finalizes a T4 year into snapshot lines matching the live calculator', funct
 // --- Portal visibility follows finalization --------------------------------
 
 it('hides T4 years on the portal dashboard until finalized, then shows them', function () {
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
         ->assertSeeHtml('data-test="tax-slips-empty"')
@@ -129,7 +129,7 @@ it('hides T4 years on the portal dashboard until finalized, then shows them', fu
     // Finalize as the staff user (actingAs 'customer' switched the default guard).
     actingAs($this->user, 'web');
     app(FinalizeSlipFiling::class)->handle($this->company, SlipType::T4, 2025);
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
         ->assertSeeHtml('data-test="t4-link"')
@@ -163,7 +163,7 @@ it('does not change finalized snapshot values when another run is posted later i
 it('removes portal access again when the filing is unlocked', function () {
     $filing = app(FinalizeSlipFiling::class)->handle($this->company, SlipType::T4, 2025);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $this->get(route('employee-portal.t4.pdf', ['company' => $this->company->slug, 'year' => 2025]))
         ->assertOk();
@@ -220,7 +220,7 @@ it('serves a Quebec employee their RL-1 PDF only after rl1 finalization', functi
     $quebecer->forceFill(['email' => 'quentin@emp.test'])->save();
     slipFinalizationPostRun($quebecer, '2025-03-01', '2025-03-14', '2025-03-20');
 
-    actingAs($quebecer, 'customer');
+    actingAsPortalContact($quebecer);
 
     $this->get(route('employee-portal.rl1.pdf', ['company' => $this->company->slug, 'year' => 2025]))
         ->assertNotFound();
@@ -229,7 +229,7 @@ it('serves a Quebec employee their RL-1 PDF only after rl1 finalization', functi
     // default guard, so be explicit about who is doing the finalizing.
     actingAs($this->user, 'web');
     $filing = app(FinalizeSlipFiling::class)->handle($this->company, SlipType::Rl1, 2025);
-    actingAs($quebecer, 'customer');
+    actingAsPortalContact($quebecer);
 
     // The RL-1 filing only captures Quebec employees.
     expect($filing->lines->pluck('contact_id')->all())->toBe([$quebecer->id]);

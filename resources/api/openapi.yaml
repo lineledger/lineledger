@@ -179,7 +179,7 @@ tags:
   - name: Batch
     description: Several operations in one request, each run as if it had been sent on its own.
   - name: Reports
-    description: 'Reports computed from the posted general ledger, in integer cents of the home currency. Each takes `reports:read` or the domain scope of the matching MCP tool.'
+    description: 'Reports computed from the posted general ledger, in integer cents of the home currency. Each takes `reports:read`, which no domain scope covers, or the domain scope of the matching MCP tool.'
 paths:
   # ---- Connect (no API key) ----------------------------------------------
   /connect/token:
@@ -3570,7 +3570,7 @@ components:
       name: cursor
       in: query
       required: false
-      description: 'With `updated_since` (or on /deletions): the opaque `meta.next_cursor` of the previous page. Ignored otherwise.'
+      description: 'With `updated_since` (or on /deletions): the opaque `meta.next_cursor` of the previous page, unchanged; anything else is a 422. Ignored otherwise.'
       schema: { type: string }
     since:
       name: since
@@ -3609,7 +3609,7 @@ components:
           additionalProperties: { type: array, items: { type: string } }
         blockers:
           type: array
-          description: 'deletion-blocked from a document delete only: each thing that still depends on the record, to deal with first.'
+          description: 'deletion-blocked from a document delete only: each thing that still depends on the record, to deal with first. One about a reconciliation, tax return, stock item or fixed asset does not name it.'
           items:
             type: object
             properties:
@@ -3864,6 +3864,10 @@ components:
         a Payment (invoices only) records unit_price_cents received and posts a
         customer payment to the item's deposit account. Any other item line sent
         without an account or unit price takes the item's.
+        Adding, changing or removing a Payment line also needs the key's
+        receipts:write scope, and its creator's permission on payments received
+        (Create, Modify or Delete): a 403 otherwise. While one stays on an invoice,
+        so does changing the invoice's customer, date or exchange rate (Modify).
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
@@ -3958,6 +3962,9 @@ components:
         switches and the two email messages are kept), so read the contact and
         send it back whole. account_no and default_expense_account_id are
         returned since 1.6.0; before that, a read-then-update cleared them.
+        Changing the email of a customer needs customers:write, and of an
+        employee employees:write, whichever endpoint is used; otherwise it is
+        a 422 on email.
       required: [display_name]
       properties:
         display_name: { type: string, maxLength: 255 }

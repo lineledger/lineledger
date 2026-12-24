@@ -16,8 +16,6 @@ use App\Services\Posting\PayRunPoster;
 use App\Services\Reporting\PayStatementYtdCalculator;
 use Livewire\Livewire;
 
-use function Pest\Laravel\actingAs;
-
 beforeEach(function () {
     $this->user = User::factory()->create();
     $this->company = Company::factory()->create(['address_country' => 'CA', 'features_payroll' => true]);
@@ -154,7 +152,7 @@ it('counts two runs on one pay date in the order they were made, and shows the l
     expect(app(PayStatementYtdCalculator::class)->forLine($lines[0])['gross_ytd'])->toBe((int) $lines[0]->gross_cents)
         ->and(app(PayStatementYtdCalculator::class)->forLine($lines[1])['gross_ytd'])->toBe(2 * (int) $lines[0]->gross_cents);
 
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
         ->assertSet('ytd.gross_ytd', 2 * (int) $lines[0]->gross_cents);

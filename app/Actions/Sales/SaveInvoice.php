@@ -15,6 +15,7 @@ use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Tax\TaxAgencyGuard;
+use App\Support\Access\PaymentLineAccess;
 use App\Support\Accounting\DocumentExchangeRate;
 use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Accounting\OrderLineLinks;
@@ -164,6 +165,9 @@ final class SaveInvoice
             $header['prices_include_tax'] = $pricesIncludeTax;
             $header['document_discount_reduces_tax'] = $discount->reducesTax;
 
+            $savedLines = $existing?->lines()->get() ?? [];
+            $paymentsMove = $existing !== null && PaymentLineAccess::headerChanges($existing, $header);
+
             if ($existing) {
                 $invoice = $existing;
                 $invoice->update($header);
@@ -182,6 +186,11 @@ final class SaveInvoice
             }
 
             $lines = OrderLineLinks::forInvoice($invoice, $data['lines']);
+            $rows = PaymentLineAccess::ensureMayApply(
+                $savedLines,
+                $this->lineBuilder->build($lines, SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax, $kept, $discount),
+                $paymentsMove,
+            );
 
             $invoice->rememberTaxCodesBeingReplaced();
             app(LinesBeforeEdit::class)->note($invoice);
@@ -191,7 +200,7 @@ final class SaveInvoice
                 $invoice->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($lines, SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax, $kept, $discount) as $row) {
+            foreach ($rows as $row) {
                 $invoice->lines()->create($row);
             }
 

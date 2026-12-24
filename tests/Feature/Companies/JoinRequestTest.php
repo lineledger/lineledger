@@ -19,6 +19,8 @@ use App\Models\User;
 use App\Notifications\Companies\JoinRequestApproved;
 use App\Notifications\Companies\JoinRequestReceived;
 use App\Support\Access\Grant;
+use App\Support\Mail\EmailDomain;
+use App\Support\Mail\PublicMailDomains;
 use App\Support\Sso\JoinableCompanies;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -93,6 +95,53 @@ describe('who may ask', function () {
             FakeOidcProvider::install(['clientId' => 'another-client']);
         }],
     ]);
+
+    it('compares domains exactly, whatever the database’s own comparison finds', function () {
+        // MySQL compares without regard to accents, so asking it for acme.test
+        // also finds acmé.test. Have the query find such a row on any database.
+        $accented = joinableCompany('Acmé', 'acmé.test');
+        CompanyJoinDomain::addGlobalScope('accent-insensitive', function ($query): void {
+            $query->getQuery()->wheres = [];
+            $query->getQuery()->setBindings([]);
+        });
+
+        try {
+            expect(JoinableCompanies::for($this->person)->pluck('id')->all())->toBe([$this->company->id])
+                ->and(JoinableCompanies::accepts($accented, $this->person))->toBeFalse()
+                ->and(fn () => app(RequestToJoin::class)->handle($this->person, $accented->id))->toThrow(ValidationException::class);
+
+            $this->person->forceFill(['email' => 'robin@acmé.test'])->save();
+            expect(JoinableCompanies::for($this->person->fresh())->pluck('id')->all())->toBe([$accented->id]);
+        } finally {
+            CompanyJoinDomain::clearBootedModels();
+        }
+    });
+
+    it('takes an international domain in either spelling as the same one', function () {
+        $company = joinableCompany('Acmé', 'acmé.test');
+        $owner = $company->owner();
+        CompanyJoinDomain::query()->where('company_id', $company->id)->delete();
+        app(SaveJoinDomain::class)->add($company, $owner);
+        app(SaveJoinDomain::class)->add($company, $owner);
+
+        expect(CompanyJoinDomain::query()->where('company_id', $company->id)->pluck('domain')->all())->toBe(['xn--acm-dma.test'])
+            ->and(EmailDomain::of('a@ACMÉ.test.'))->toBe('xn--acm-dma.test')
+            ->and(EmailDomain::of('a@xn--acm-dma.test'))->toBe('xn--acm-dma.test')
+            ->and(EmailDomain::of('no address'))->toBeNull();
+
+        foreach (['robin@acmé.test', 'robin@xn--acm-dma.test'] as $email) {
+            $this->person->forceFill(['email' => $email])->save();
+            expect(JoinableCompanies::for($this->person->fresh())->pluck('id')->all())->toBe([$company->id]);
+        }
+    });
+
+    it('offers nothing for a domain where anyone can get an address, even one saved earlier', function () {
+        $company = joinableCompany('Home business', 'gmail.com');
+        $this->person->forceFill(['email' => 'robin@gmail.com'])->save();
+
+        expect(JoinableCompanies::for($this->person->fresh())->all())->toBe([])
+            ->and(fn () => app(RequestToJoin::class)->handle($this->person->fresh(), $company->id))->toThrow(ValidationException::class);
+    });
 
     it('doesn’t offer one they already belong to', function () {
         $this->company->memberships()->create(['user_id' => $this->person->id, 'role' => CompanyRole::Accountant]);
@@ -250,7 +299,12 @@ describe('answering', function () {
         $this->person->forceFill(['disabled_at' => now()])->save();
         expect($approve)->toThrow(ValidationException::class);
 
-        $this->person->forceFill(['disabled_at' => null])->save();
+        // Or an address that has moved to a domain the organization doesn't accept.
+        $this->person->forceFill(['disabled_at' => null, 'email' => 'robin@elsewhere.test'])->save();
+        expect($approve)->toThrow(ValidationException::class, 'isn’t at a domain that may ask to join')
+            ->and($this->request->fresh())->not->toBeNull();
+
+        $this->person->forceFill(['email' => 'robin@acme.test'])->save();
         CompanyJoinRequest::query()->delete();
         expect($approve)->toThrow(ValidationException::class)
             ->and($this->person->belongsToCompany($this->company))->toBeFalse();
@@ -271,6 +325,33 @@ describe('the domains an organization accepts', function () {
         $page->call('removeJoinDomain', 'acme.test');
         expect(CompanyJoinDomain::query()->count())->toBe(0);
     });
+
+    it('refuses a domain where anyone can get an address, and says so', function () {
+        $this->company->owner()->forceFill(['email' => 'boss@gmail.com'])->save();
+        $owner = $this->company->owner()->fresh();
+
+        expect(fn () => app(SaveJoinDomain::class)->add($this->company, $owner))->toThrow(ValidationException::class, 'Anyone can get an email address at gmail.com')
+            ->and(CompanyJoinDomain::query()->pluck('domain')->all())->toBe(['acme.test']);
+
+        app()->instance('current_company', $this->company);
+        session(['auth.password_confirmed_at' => now()->timestamp]);
+        Livewire::actingAs($owner)->test('pages::settings.users-and-roles', ['company' => $this->company])
+            ->assertSee(PublicMailDomains::refusal('gmail.com'))
+            ->assertDontSeeHtml('data-test="add-join-domain"')
+            ->call('addJoinDomain')
+            ->assertHasErrors('domain');
+        expect(CompanyJoinDomain::query()->pluck('domain')->all())->toBe(['acme.test']);
+    });
+
+    it('knows the public mail domains from an organization’s own', function (string $domain, bool $public) {
+        expect(PublicMailDomains::includes($domain))->toBe($public);
+    })->with([
+        ['gmail.com', true], ['GMail.com', true], ['outlook.com', true], ['hotmail.co.uk', true], ['hotmail.fr', true],
+        ['live.ca', true], ['yahoo.ca', true], ['yahoo.com.au', true], ['icloud.com', true], ['me.com', true],
+        ['proton.me', true], ['aol.com', true], ['gmx.de', true], ['mail.com', true], ['shaw.ca', true], ['telus.net', true],
+        ['rogers.com', true], ['bell.net', true], ['nf.sympatico.ca', true], ['btinternet.com', true], ['comcast.net', true],
+        ['acme.test', false], ['notgmail.com', false], ['gmail.com.acme.test', false], ['live.acme.ca', false], ['bell.ca', false],
+    ]);
 
     it('is only the owner’s to change', function () {
         $manager = predefinedRoleMember($this->company, PredefinedRole::FullAccess);

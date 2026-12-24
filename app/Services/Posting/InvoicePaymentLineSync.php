@@ -4,12 +4,14 @@ namespace App\Services\Posting;
 
 use App\Actions\Sales\SaveReceipt;
 use App\Enums\DocumentLineType;
+use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Models\Item;
+use App\Support\Access\PaymentLineAccess;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -25,7 +27,8 @@ use Illuminate\Support\Collection;
  * The invoice owns these payments (paid_on_invoice_id): they are created, changed
  * and voided only from here, as the invoice posts, is edited and is voided, and the
  * deletion engine deletes them with the invoice. A payment already on a deposit
- * can't change or go until it is taken off the deposit.
+ * can't change or go until it is taken off the deposit. Who may add, change or
+ * remove a Payment line is settled as the invoice is saved ({@see PaymentLineAccess}).
  *
  * Runs inside the poster's transaction; it calls SaveReceipt and ReceiptPoster,
  * which open nested transactions of their own.
@@ -90,6 +93,12 @@ class InvoicePaymentLineSync
                 $this->receipts->post($receipt);
 
                 continue;
+            }
+
+            // The item may name another method by now; someone who can't change
+            // payments doesn't bring that in by saving the invoice.
+            if (! PaymentLineAccess::allows(PermissionAction::Modify)) {
+                $data['payment_method_id'] = $receipt->payment_method_id;
             }
 
             if ($this->unchanged($receipt, $data)) {

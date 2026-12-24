@@ -199,7 +199,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── Requests to join ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Requests to join') }}</flux:heading>
         <flux:text>
-            {{ __('Where people log in with single sign-on, the Owner can let colleagues ask to join instead of inviting each one. On the Users tab, under Who may ask to join, select Allow next to your own email domain. Someone who logs in with single sign-on, has an address at that domain and belongs to no organization yet then sees your organization’s name and can select Ask to join. If they have an invitation, they see that first.') }}
+            {{ __('Where people log in with single sign-on, the Owner can let colleagues ask to join instead of inviting each one. On the Users tab, under Who may ask to join, select Allow next to your own email domain. A domain where anyone can get an address, such as gmail.com, can’t be allowed. Someone who logs in with single sign-on, has an address at that domain and belongs to no organization yet then sees your organization’s name and can select Ask to join. If they have an invitation, they see that first.') }}
         </flux:text>
         <p><strong>{{ __('To answer a request:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">

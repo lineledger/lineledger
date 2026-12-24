@@ -150,7 +150,7 @@ it('records whether the official template applies in the finalized snapshot, and
         ->and(data_get($filing->summary, 'slip_template.year'))->toBe(2025);
 
     // The portal serves the slip rendered on the official template.
-    actingAs($this->employee, 'customer');
+    actingAsPortalContact($this->employee);
 
     $response = $this->get(route('employee-portal.t4.pdf', ['company' => $this->company->slug, 'year' => 2025]));
     $response->assertOk();

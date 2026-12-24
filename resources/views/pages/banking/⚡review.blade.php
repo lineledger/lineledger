@@ -161,6 +161,8 @@ new #[Title('For Review')] class extends Component {
 
     public function updatedLineBill(mixed $value, int|string|null $key = null): void
     {
+        $this->authorizeStatementLineChange();
+
         foreach ($this->updatedKeys('lineBill', $key) as $lineId) {
             $this->applyLineBill((int) $lineId, $this->lineBill[$lineId] ?? null);
         }
@@ -958,6 +960,7 @@ new #[Title('For Review')] class extends Component {
                 @forelse ($this->rows as $line)
                     @php
                         $suggested = $line->hasUnconfirmedSuggestion();
+                        $canModify = CurrentViewer::permits(\App\Enums\Activity::Banking, PermissionAction::Modify);
                         $possibleMatch = ! $showExcluded && $line->isPossibleMatch();
                         $contactId = $this->lineContactId($line);
                         $contactName = $contactId ? ($this->contactNames[$contactId] ?? null) : null;
@@ -1007,7 +1010,9 @@ new #[Title('For Review')] class extends Component {
                         @else
                         <td class="px-3 py-2 align-top">
                             <x-account-combo model="categories.{{ $line->id }}" options="categories" :live="false" size="sm" class="min-w-[180px]" :placeholder="$categoryPlaceholder" data-test="review-category" />
-                            @if ($line->isOutflow() && ! $showExcluded)
+                            @if ($line->isOutflow() && ! $showExcluded && ! $canModify)
+                                <div class="mt-1 text-xs text-muted-foreground">{{ $this->lineTaxLabel($line) ?: __('No tax') }}</div>
+                            @elseif ($line->isOutflow() && ! $showExcluded)
                                 @php($taxIds = array_values(array_filter($this->lineTaxIds($line))))
                                 <x-tax-picker model="lineTax.{{ $line->id }}" :options="$this->purchaseTaxCodes" :selected="$taxIds" size="xs" :full-width="false" :empty="__('No tax')" test="review-tax" class="mt-1" />
                             @endif
@@ -1022,7 +1027,7 @@ new #[Title('For Review')] class extends Component {
                             @endif
                             @php($allocationLabel = $this->allocationLabel($line))
                             @if ((($candidates && $candidates->isNotEmpty()) || $allocationLabel) && ! $showExcluded)
-                                <flux:select wire:model.live="lineBill.{{ $line->id }}" size="sm" class="mt-1 min-w-[180px]" data-test="review-record-as">
+                                <flux:select wire:model.live="lineBill.{{ $line->id }}" size="sm" :disabled="! $canModify" class="mt-1 min-w-[180px]" data-test="review-record-as">
                                     <flux:select.option value="">{{ __('Record as expense') }}</flux:select.option>
                                     @if ($allocationLabel)
                                         <flux:select.option value="allocations">{{ $allocationLabel }}</flux:select.option>
@@ -1037,7 +1042,7 @@ new #[Title('For Review')] class extends Component {
                             @php($invoiceLabel = $showExcluded ? null : $this->invoiceAllocationLabel($line))
                             @php($otherInvoices = $showExcluded ? collect() : $this->otherInvoiceCandidates($line))
                             @if ($invoiceLabel || $otherInvoices->isNotEmpty())
-                                <flux:select wire:model.live="lineInvoice.{{ $line->id }}" size="sm" class="mt-1 min-w-[180px]" data-test="review-apply-invoice">
+                                <flux:select wire:model.live="lineInvoice.{{ $line->id }}" size="sm" :disabled="! $canModify" class="mt-1 min-w-[180px]" data-test="review-apply-invoice">
                                     <flux:select.option value="">{{ __('Don’t apply to an invoice') }}</flux:select.option>
                                     @if ($invoiceLabel)
                                         <flux:select.option value="allocations">{{ $invoiceLabel }}</flux:select.option>

@@ -70,7 +70,7 @@ new #[Title('Vendor Activity')] class extends Component {
     #[Computed]
     public function vendor(): ?Contact
     {
-        return $this->contactId ? Contact::find($this->contactId) : null;
+        return $this->contactId ? Contact::query()->where('is_vendor', true)->find($this->contactId) : null;
     }
 
     /**

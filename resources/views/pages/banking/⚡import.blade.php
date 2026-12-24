@@ -4,6 +4,7 @@ use App\Actions\Banking\ConfirmStatementLineSuggestions;
 use App\Actions\Banking\CreateBankRuleFromLine;
 use App\Actions\Banking\ResolvePossibleMatch;
 use App\Enums\AccountSubtype;
+use App\Enums\Activity;
 use App\Enums\BankStatementFormat;
 use App\Enums\BankStatementImportStatus;
 use App\Enums\BillType;
@@ -34,6 +35,7 @@ use App\Services\Banking\Import\Support\StatementDateParser;
 use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
+use App\Support\Access\CurrentViewer;
 use App\Support\Banking\LastBankAccount;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -689,6 +691,8 @@ new #[Title('Import statement')] class extends Component {
 
     public function updatedLineCategory(mixed $value, int|string|null $key = null): void
     {
+        $this->authorizeStatementLineChange();
+
         foreach ($this->updatedKeys('lineCategory', $key) as $lineId) {
             $this->applyLineCategory((int) $lineId, $this->lineCategory[$lineId] ?? null);
         }
@@ -741,6 +745,8 @@ new #[Title('Import statement')] class extends Component {
 
     public function updatedLineBill(mixed $value, int|string|null $key = null): void
     {
+        $this->authorizeStatementLineChange();
+
         foreach ($this->updatedKeys('lineBill', $key) as $lineId) {
             $this->applyLineBill((int) $lineId, $this->lineBill[$lineId] ?? null);
         }
@@ -1334,6 +1340,20 @@ new #[Title('Import statement')] class extends Component {
 
         $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
         unset($this->import);
+    }
+
+    /**
+     * Building an import is part of creating it, which the page's route already
+     * asks for. Once it is committed its lines belong to the For Review feed,
+     * where changing one needs Modify.
+     */
+    protected function authorizeStatementLineChange(): void
+    {
+        abort_unless(
+            CurrentViewer::permits(Activity::Banking, PermissionAction::Modify)
+            || (CurrentViewer::permits(Activity::Banking, PermissionAction::Create) && $this->import?->status !== BankStatementImportStatus::Committed),
+            403,
+        );
     }
 
     private function lineFor(int $lineId): ?BankStatementLine

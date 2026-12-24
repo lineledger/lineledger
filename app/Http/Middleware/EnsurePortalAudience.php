@@ -3,9 +3,12 @@
 namespace App\Http\Middleware;
 
 use App\Enums\JurisdictionCapability;
+use App\Enums\PortalAudience;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Support\Portal\PortalSession;
 use Closure;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,9 +21,9 @@ use Symfony\Component\HttpFoundation\Response;
  *   portal.audience:customer  → $contact->is_customer
  *   portal.audience:employee  → $contact->is_employee  (+ company supports payroll)
  *
- * A contact flagged as both passes both gates (and may use both portals). This
- * keeps an employee-only contact out of the customer portal and a customer-only
- * contact out of the employee portal even though they share a guard and session.
+ * It then checks the sign-in itself ({@see PortalSession}): the employee portal
+ * needs one made there, and a sign-in lasts only while the contact keeps the
+ * email address it was made with. Otherwise the visitor is asked to sign in.
  */
 class EnsurePortalAudience
 {
@@ -35,22 +38,25 @@ class EnsurePortalAudience
 
         // Active-status is gated at link issuance (the eligibility scopes), matching
         // the customer portal — the per-request gate here is purely the audience.
-        $allowed = match ($audience) {
-            'employee' => (bool) $contact->is_employee,
-            'customer' => (bool) $contact->is_customer,
-            default => false,
-        };
+        $portal = PortalAudience::tryFrom($audience);
 
-        abort_unless($allowed, 403);
+        abort_unless($portal !== null && $contact->belongsToPortal($portal), 403);
 
         // The employee portal exposes payroll artifacts, so it exists only for a
         // company whose jurisdiction supports payroll (a US company has none).
-        if ($audience === 'employee') {
+        if ($portal === PortalAudience::Employee) {
             $company = app('current_company');
 
             abort_unless(
                 $company instanceof Company && $company->supports(JurisdictionCapability::Payroll),
                 404,
+            );
+        }
+
+        if (! PortalSession::opens($contact, $portal)) {
+            throw new AuthenticationException(
+                guards: ['customer'],
+                redirectTo: route($portal->loginRoute(), ['company' => app('current_company')->slug]),
             );
         }
 

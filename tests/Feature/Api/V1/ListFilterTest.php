@@ -31,7 +31,9 @@ use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\Transfer;
+use App\Support\Access\ApiRoutePermissionMap;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Route;
 
 /*
  * The exact-match filters each /api/v1 list declares in ListConfig. Every
@@ -643,4 +645,54 @@ it('still refuses a key without the scope, or whose creator can\'t see customers
     $this->getJson('/api/v1/customers?account_no=WC-1042', ['Authorization' => "Bearer {$otherKey}"])
         ->assertOk()
         ->assertJsonPath('meta.total', 0);
+});
+
+// ---- paging parameters ---------------------------------------------------------
+
+it('refuses a page or cursor no list could have given', function (string $uri, string $parameter) {
+    $this->getJson("/api/v1/{$uri}", $this->h)->assertStatus(422)->assertJsonValidationErrors([$parameter]);
+})->with([
+    'a page past any offset' => ['invoices?page=9223372036854775807', 'page'],
+    'a page longer than an integer' => ['customers?page=99999999999999999999999', 'page'],
+    'a page past any offset, invoice lines' => ['invoice-lines?page=9223372036854775807&per_page=200', 'page'],
+    'several pages' => ['bills?page[]=1', 'page'],
+    'several pages, invoice lines' => ['invoice-lines?page[]=1', 'page'],
+    'text as a cursor' => ['invoices?updated_since=2020-01-01&cursor=garbage', 'cursor'],
+    'several cursors' => ['invoices?updated_since=2020-01-01&cursor[]=1', 'cursor'],
+    'a cursor without its columns' => ['invoices?updated_since=2020-01-01&cursor='.base64_encode('{"x":1,"_pointsToNextItems":true}'), 'cursor'],
+    'a cursor with lists for values' => ['deletions?cursor='.base64_encode('{"deleted_at":["a"],"id":{"b":1},"_pointsToNextItems":true}'), 'cursor'],
+    'a cursor whose time is not one' => ['deletions?cursor='.base64_encode('{"deleted_at":"soon","id":1,"_pointsToNextItems":true}'), 'cursor'],
+    'several cursors, deletions' => ['deletions?cursor[]=1', 'cursor'],
+    'several customers' => ['invoice-lines?customer[]=x', 'customer'],
+    'several items' => ['invoice-lines?item[]=x', 'item'],
+    'several descriptions' => ['invoice-lines?description[]=x', 'description'],
+    'several accounts' => ['invoice-lines?account[]=x', 'account'],
+    'several statuses' => ['invoice-lines?status[]=posted', 'status'],
+    'several reconciled accounts' => ['bank-reconciliations?account_id[]=1', 'account_id'],
+    'several dates on a report' => ['reports/ar-aging?as_of[]=2026-01-01', 'as_of'],
+]);
+
+it('refuses an oversized page on the general ledger report', function () {
+    $account = ($this->inCompany)(fn () => Account::query()->value('id'));
+
+    $this->getJson("/api/v1/reports/general-ledger?account_id={$account}&page=9223372036854775807", $this->h)
+        ->assertStatus(422)->assertJsonValidationErrors(['page']);
+});
+
+it('answers every list with 422 for an oversized page and an altered cursor', function () {
+    $lists = array_values(array_filter(
+        array_keys(ApiRoutePermissionMap::RESOURCES),
+        fn (string $resource): bool => Route::has("api.v1.{$resource}.index"),
+    ));
+    expect(count($lists))->toBeGreaterThan(20);
+
+    foreach ($lists as $list) {
+        expect($this->getJson("/api/v1/{$list}?page=9223372036854775807", $this->h)->status())->toBe(422, $list)
+            ->and($this->getJson("/api/v1/{$list}?updated_since=2020-01-01&cursor=garbage", $this->h)->status())->toBe(422, $list);
+    }
+});
+
+it('still reads a page past the last as empty', function () {
+    $this->getJson('/api/v1/invoices?page=9999999999999999', $this->h)->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson('/api/v1/invoice-lines?page=9999999999999999&per_page=200', $this->h)->assertOk()->assertJsonCount(0, 'data');
 });

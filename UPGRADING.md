@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.9` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.10` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -237,6 +237,80 @@ On 1.6.0's data, 1.5.8:
 Single sign-on users have no password on 1.5.8: they need a password reset.
 
 To put everything back exactly as it was, restore the backup you took before upgrading.
+
+## 1.5.9 → 1.5.10
+
+Released 2026-12-24. **A security release: upgrade now if you use payroll.** The sign-in link
+emailed with an invoice, statement or reminder could also open the employee portal for a
+customer who is an employee too. The portal has pay statements and tax slips, with the full
+SIN. The Cheques list and the Vendor Activity report also showed net pay to members who can't
+open pay runs. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel are the same as in 1.5.9. `openspout/openspout` moves to 5.16.2 and
+`spomky-labs/pki-framework` to 1.6.5, both for security advisories. `docker-compose.yml`,
+`backup.sh` and `restore.sh` are unchanged. **One migration, no new `app:upgrade` step, and no
+new settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.10` in the filenames.
+
+### What changes
+
+- **The migration** adds one column, `audience`, to `portal_login_links`.
+- **Employees signed in to the employee portal have to sign in again**, and an employee
+  sign-in link sent before the upgrade has to be requested again.
+- **API keys** need `employees:write` as well as `customers:write` to change the email address
+  of a contact who is both a customer and an employee.
+- **AI assistant proposals** can be confirmed only by the key or person that made them.
+
+### If you use payroll
+
+A portal password set by someone who shouldn't have had access still works after the
+upgrade, and can't be told apart from the employee's own. **Clear the portal passwords of
+everyone who is both a customer and an employee.** They can still sign in with an emailed link,
+and set a new password there. On Docker, put `docker compose exec app` in front:
+
+```bash
+php artisan tinker --execute="echo App\Models\Contact::withoutGlobalScopes()->where('is_customer', true)->where('is_employee', true)->whereNotNull('portal_password')->update(['portal_password' => null]);"
+```
+
+It prints how many it cleared. Members added under Memberships are customers too, so they are
+included.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.10 (or stay on 1.5, which moves to 1.5.10 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.9 `docker-compose.yml` is the 1.5.10 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.10 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.10 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.10`, and `integrity:check` reports no issues.
+
+### Rolling back
+
+1.5.9 ignores the new column, so you can deploy it again without a restore. **It brings the
+security problems back**, so do it only if you must.
 
 ## 1.5.8 → 1.5.9
 
