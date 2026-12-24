@@ -1,5 +1,10 @@
 <?php
 
+// The desktop app's own key. The Docker image doesn't have this folder.
+if (is_file(__DIR__.'/../desktop/runtime.php')) {
+    require __DIR__.'/../desktop/runtime.php';
+}
+
 use App\Contracts\ClientSafeException;
 use App\Exceptions\Api\ProblemException;
 use App\Exceptions\Deletion\DeletionBlockedException;
@@ -31,6 +36,7 @@ use App\Http\Middleware\RecordRequestStart;
 use App\Http\Middleware\RefuseHiddenPayrollEntries;
 use App\Http\Middleware\RefuseLocalLogin;
 use App\Http\Middleware\RejectEditLockedRecords;
+use App\Http\Middleware\RequireRecoveryCode;
 use App\Http\Middleware\RequireTwoFactorConfirmation;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Http\Middleware\SecurityHeaders;
@@ -110,6 +116,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // A login through the identity provider that was ended there.
             EndEndedSsoSession::class,
             EnsureLegalAcceptance::class,
+            // Desktop edition only: the way back in after a lost password.
+            RequireRecoveryCode::class,
             EnsureUserHasCompany::class,
             SetCompanyUrlDefaults::class,
             SetLocale::class,

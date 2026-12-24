@@ -47,6 +47,9 @@ storage/pail
 
 database/database.sqlite
 
+# The desktop app; a server runs none of it.
+desktop
+
 tests
 phpunit.xml
 phpstan.neon

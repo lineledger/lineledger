@@ -110,6 +110,7 @@ Pick the route that fits; each links to its full guide further down.
 | Your own server or VM | [Self-hosting with Docker](#self-hosting-with-docker) | Docker and Docker Compose |
 | Managed infrastructure, no server to patch | [DigitalOcean App Platform](#deploy-on-digitalocean-app-platform) | `doctl`, a DigitalOcean API token |
 | A Laravel host you already use | [Laravel Forge](#deploy-laravel-forge--digitalocean) | PHP 8.5, MySQL 8 |
+| To try LineLedger on your own computer, without a server (**alpha**) | [Desktop app](#desktop-app-alpha) | A Mac with Apple silicon |
 | To work on the code | [Develop with Docker](#develop-with-docker) or [Develop](#develop) | Docker, or PHP 8.5 + Node |
 
 **Quickest start (DigitalOcean Droplet):**
@@ -133,6 +134,55 @@ Pick the route that fits; each links to its full guide further down.
 Whichever route you take, **back up `APP_KEY`**: it encrypts stored secrets, and a
 database restored without it can't read them. Upgrading later? Read
 [`UPGRADING.md`](UPGRADING.md) first.
+
+## Desktop app (alpha)
+
+A LineLedger that runs on your own computer, for one person, with no server: the same
+software in an app window, with its books in a file on your disk.
+
+> [!WARNING]
+> **The desktop app is in alpha testing. Use it at your own risk.** Don't keep your only
+> copy of real books in it. Things will change and break, and an update may not be able to
+> carry your data forward. Like the rest of LineLedger it comes with
+> [no warranty](#disclaimer--no-warranty).
+
+**Where it stands**
+
+- Tested on a Mac with Apple silicon only. **It has never been run on Windows** or on an
+  Intel Mac.
+- There is no installer to download yet, so you build it yourself (below). The app isn't
+  signed with an Apple account, and it can't update itself.
+- Reading Excel files and writing Word files don't work in it yet.
+- Scheduled work, such as recurring invoices, runs only while the app is open.
+- Email isn't set up, and sending it from the app hasn't been tested.
+- The SQLite inside it has a known bug that can, rarely, damage a database. Back up often.
+
+**Build it.** You need macOS, PHP 8.5, Composer and Node 22 or newer:
+
+```bash
+git clone --branch next https://github.com/lineledger/lineledger.git
+cd lineledger
+desktop/build/build.sh mac arm64
+```
+
+Open the `.dmg` in `desktop/dist` and drag LineLedger to Applications.
+
+**Use it.** Register an email address and a password; the account exists only on this computer.
+The app then shows a **recovery code**. Save it somewhere other than this computer: it is the only
+way back in if you lose the password. You sign in again each time you open the app.
+
+**Your books** are in `~/Library/Application Support/LineLedger`, apart from the app. To
+back up everything, quit LineLedger and copy that whole folder. Keep its `app.key` file
+with it: without that, encrypted details such as Social Insurance Numbers can't be read.
+Settings → About shows the folder.
+
+**Update it.** Quit LineLedger, run `git pull` and build again, then drag the new version to
+Applications and choose Replace. If the new version changes the database, it first saves a
+copy of your books in the folder's `before-update`, and changes nothing if it can't.
+
+Tell us what works and what doesn't in
+[discussion #511](https://github.com/lineledger/lineledger/discussions/511). Never post
+real financial data there.
 
 ## What's in here
 

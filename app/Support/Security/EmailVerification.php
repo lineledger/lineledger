@@ -2,6 +2,8 @@
 
 namespace App\Support\Security;
 
+use App\Support\Desktop\Desktop;
+
 /**
  * Whether this installation makes accounts confirm their email address
  * (`auth.require_email_verification`, REQUIRE_EMAIL_VERIFICATION).
@@ -11,7 +13,8 @@ namespace App\Support\Security;
  * link, and changing an address means confirming the new one.
  *
  * Optional (the self-hosting templates): all of that is skipped, so a server
- * with no working mail yet doesn't strand anyone. `email_verified_at` keeps
+ * with no working mail yet doesn't strand anyone. The desktop edition, which has
+ * no mail server, never requires it. `email_verified_at` keeps
  * its meaning either way: an address is proven only once its owner follows a
  * link sent to it (a verification link, or a password reset while
  * verification is optional) or a site admin vouches for it. User::
@@ -29,6 +32,6 @@ final class EmailVerification
 {
     public static function required(): bool
     {
-        return (bool) config('auth.require_email_verification', true);
+        return ! Desktop::enabled() && (bool) config('auth.require_email_verification', true);
     }
 }

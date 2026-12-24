@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A desktop app, in alpha testing. Use it at your own risk.** LineLedger for one person on
+  their own computer, with no server and the books in a file on disk. It signs in with an
+  email address and a password only, asks again each time it opens, and resets a lost
+  password with a recovery code. When a new version changes the database, it copies the
+  books first and changes nothing if it can't. Tested on a Mac with Apple silicon only, and
+  you build it yourself: see "Desktop app (alpha)" in the README. Servers are unaffected: the
+  Docker image leaves it out, and it adds no migration there. (#511)
+
 ## [1.6.0] - 2026-12-24
 
 **Highlights.** Payroll for 2027 (Canada only, experimental), pay statements by email,
