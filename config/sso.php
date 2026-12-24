@@ -16,7 +16,7 @@ return [
     |
     */
 
-    'enabled' => (bool) env('SSO_ENABLED', false),
+    'enabled' => (bool) env('SSO_ENABLED', false) && ! config('desktop.enabled'),
 
     /*
     |--------------------------------------------------------------------------

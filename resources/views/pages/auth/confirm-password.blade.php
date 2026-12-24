@@ -23,13 +23,15 @@
             <flux:text data-test="no-password-hint">{{ __('Your account has no password. Log out and use "Forgot your password?" to set one, then try again.') }}</flux:text>
         @endif
 
-        <x-passkey-verify
-            options-route="passkey.confirm-options"
-            submit-route="passkey.confirm"
-            :label="__('Confirm with passkey')"
-            :loading-label="__('Confirming...')"
-            :separator="$usesProvider ? __('Or') : __('Or confirm with password')"
-        />
+        @if (\Laravel\Fortify\Features::canManagePasskeys())
+            <x-passkey-verify
+                options-route="passkey.confirm-options"
+                submit-route="passkey.confirm"
+                :label="__('Confirm with passkey')"
+                :loading-label="__('Confirming...')"
+                :separator="$usesProvider ? __('Or') : __('Or confirm with password')"
+            />
+        @endif
 
         @unless ($usesProvider)
         <form method="POST" action="{{ route('password.confirm.store') }}" class="flex flex-col gap-6">
