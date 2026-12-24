@@ -216,6 +216,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GHSA-84qc-g7hh-cwgg (published 2026-12-23): a crafted XLSX or ODS file could use up the
   server's memory when it was read. LineLedger reads spreadsheets with it when a bank
   statement is imported. Lock file only.
+- **pki-framework updated to 1.6.5.** `spomky-labs/pki-framework` moves from 1.6.4 for
+  GHSA-p4fv-3wh4-fgcj (published 2026-12-23): a crafted certificate chain could keep the
+  server busy for several seconds. The passkey libraries bring it in, but LineLedger accepts
+  passkeys without checking attestation certificates. Lock file only.
 
 ## [1.6.0-rc.1] - 2026-12-20
 
