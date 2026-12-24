@@ -96,7 +96,7 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Pay statements') }}</flux:heading>
         <flux:text>
-            {{ __('Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.') }}
+            {{ __('Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Earnings paid by the hour also show their Hours and Rate. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.') }}
         </flux:text>
 
         <x-docs.figure

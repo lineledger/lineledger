@@ -12,6 +12,7 @@ use App\Support\Contacts\AddressLines;
 use App\Support\Locales;
 use App\Support\Money;
 use App\Support\Payroll\EarningTypeCatalogue;
+use App\Support\Payroll\PayStatementJurisdiction;
 
 /**
  * Renders QuickBooks-style voucher cheques (cheque on top, two stubs below).
@@ -93,10 +94,17 @@ class ChequePdfRenderer
         $line = $cheque->payRunLine;
         $stub = [];
 
+        $showHours = $cheque->company->payStatementSetting('hours')
+            || PayStatementJurisdiction::requires((string) $line->province_of_employment, 'hours', (bool) $cheque->company->payroll_federally_regulated);
+
         foreach ($line->earnings as $earning) {
+            $hours = $line->hoursForEarning($earning);
+
             $stub[] = [
                 'account' => EarningTypeCatalogue::displayName((string) $earning->code, (string) $earning->name),
-                'description' => __('Earning'),
+                'description' => $showHours && $hours > 0
+                    ? __('Earning').' · '.number_format($hours, 2, '.', ',').' '.__('hrs')
+                    : __('Earning'),
                 'amount' => number_format((int) $earning->amount_cents / 100, 2, '.', ','),
             ];
         }

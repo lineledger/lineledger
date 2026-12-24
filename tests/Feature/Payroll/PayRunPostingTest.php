@@ -120,6 +120,10 @@ it('renders a printable pay stub for a payroll cheque', function () {
         ->and($data['total_numeric'])->toBe(number_format($this->line->net_cents / 100, 2, '.', ','))
         ->and($data['lines'])->not->toBeEmpty();
 
+    // An hourly earning's hours print beside it on the voucher.
+    $this->line->update(['hours_worked' => 75.5]);
+    expect(app(ChequePdfRenderer::class)->dataFor($cheque->fresh())['lines'][0]['description'])->toBe('Earning · 75.50 hrs');
+
     // The controller returns a PDF response.
     $pdf = app(ChequePdfRenderer::class)->render($cheque->fresh());
     expect($pdf)->toStartWith('%PDF');

@@ -160,3 +160,77 @@ it('prints pay-stub dates as on main in English and as ISO in French', function 
         ->and($french)->toContain('2025-06-01 – 2025-06-14')
         ->and($french)->not->toContain('Jun 20');
 });
+
+/**
+ * A calculated run line for an hourly employee at $20.00/hr: 80 regular hours
+ * plus the given one-off earnings.
+ *
+ * @param  list<array<string, mixed>>  $manual
+ */
+function psrHourlyLine(array $manual = [], string $province = 'AB', ?float $hours = 80.0): PayRunLine
+{
+    $contact = Contact::create(['display_name' => 'Hourly Subject', 'is_employee' => true]);
+    EmployeePayrollProfile::factory()->create([
+        'contact_id' => $contact->id,
+        'province_of_employment' => $province,
+        'pay_basis' => PayBasis::Hourly->value,
+        'hourly_rate_cents' => 2000,
+        'payroll_schedule_id' => test()->schedule->id,
+    ]);
+
+    $run = app(SavePayRun::class)->handle([
+        'payroll_schedule_id' => test()->schedule->id,
+        'period_start_date' => '2025-06-01',
+        'period_end_date' => '2025-06-14',
+        'pay_date' => '2025-06-20',
+        'bank_account_id' => test()->bank->id,
+        'lines' => [['contact_id' => $contact->id, 'hours_worked' => $hours, 'manual_earnings' => $manual]],
+    ]);
+    app(CalculatePayRun::class)->calculate($run);
+
+    return $run->fresh()->lines->first();
+}
+
+function psrData(PayRunLine $line): array
+{
+    return app(PrintPayStubController::class)->viewData(test()->company->fresh(), $line, app(PayStatementYtdCalculator::class));
+}
+
+it('breaks down the hours and rate of each hourly earning', function () {
+    $line = psrHourlyLine([
+        ['code' => 'overtime', 'name' => 'Overtime', 'calc_kind' => 'hours', 'hours' => 5.5, 'multiplier_bp' => 15000],
+        ['code' => 'bonus', 'name' => 'Bonus', 'calc_kind' => 'amount', 'amount_cents' => 25000],
+    ]);
+    $data = psrData($line);
+
+    expect($data['cashEarnings']['regular'])->toMatchArray(['hours' => 80.0, 'rate_cents' => 2000, 'current_cents' => 160000])
+        ->and($data['cashEarnings']['overtime'])->toMatchArray(['hours' => 5.5, 'rate_cents' => 3000, 'current_cents' => 16500])
+        ->and($data['cashEarnings']['bonus'])->toMatchArray(['hours' => 0.0, 'rate_cents' => null]);
+
+    $html = view('pdf.reports.pay-stub', $data)->render();
+
+    expect($html)->toContain('>Hours</th>')->toContain('>Rate</th>')
+        ->toContain('>80.00</td>')->toContain('>5.50</td>')
+        ->toContain('>CA$20.00</td>')->toContain('>CA$30.00</td>');
+});
+
+it('gives no rate to an earning that mixes hours with a flat amount', function () {
+    $data = psrData(psrHourlyLine([
+        ['code' => 'overtime', 'name' => 'Overtime', 'calc_kind' => 'hours', 'hours' => 2, 'multiplier_bp' => 15000],
+        ['code' => 'overtime', 'name' => 'Overtime', 'calc_kind' => 'amount', 'amount_cents' => 5000],
+    ]));
+
+    expect($data['cashEarnings']['overtime'])->toMatchArray(['hours' => 2.0, 'rate_cents' => null, 'current_cents' => 11000]);
+});
+
+it('leaves the hours and rate columns out of a salaried statement with neither', function () {
+    expect(psrRender('AB'))->not->toContain('>Hours</th>')->not->toContain('>Rate</th>');
+});
+
+it('hides the hours only where the province lets the employer', function () {
+    $this->company->update(['settings' => ['pay_statement' => ['hours' => false, 'rate' => false]]]);
+
+    // Ontario requires the rate but not the hours; Alberta requires both.
+    expect(psrData(psrHourlyLine(province: 'ON'))['show'])->toMatchArray(['hours' => false, 'rate' => true])
+        ->and(psrData(psrHourlyLine(province: 'AB'))['show'])->toMatchArray(['hours' => true, 'rate' => true]);
+});
