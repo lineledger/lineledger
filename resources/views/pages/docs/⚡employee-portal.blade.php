@@ -75,6 +75,9 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
         <flux:text>
             {{ __('When two employees share an email address, each gets an email of their own that names them, and a password signs in the person it belongs to.') }}
         </flux:text>
+        <flux:text>
+            {{ __('The employee portal has its own sign-in. A link emailed with an invoice, statement or reminder opens the customer portal only, so an employee who is also a customer still signs in at the /my-pay address to see their pay. From that sign-in they can open their invoices too. The link in a pay statement email leads to the portal and does not sign anyone in.') }}
+        </flux:text>
 
         <flux:text>
             {{ __('The portal appears in the organization’s document language unless a language has already been chosen in that browser — see') }}

@@ -102,6 +102,7 @@ new #[Title('Documentation — Employees')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('What posting does to your books') }}">
             {{ __('Posting a reimbursement debits the expense account on each line, debits any recoverable tax to its tax account, and credits Employee Reimbursements Payable (account 2300) — a current liability of its own, separate from Accounts Payable. That keeps what you owe staff distinct from what you owe suppliers on the balance sheet; it also means reimbursements do not appear on AP Aging. Reimbursements are always in your home currency. Each line’s Description carries through as the memo on the journal entry, so the ledger reads like the expense report.') }}
+            {{ __('You can rename or renumber the account, and reimbursements still post to it.') }}
         </x-docs.callout>
 
         <p><strong>{{ __('To pay an employee back:') }}</strong></p>

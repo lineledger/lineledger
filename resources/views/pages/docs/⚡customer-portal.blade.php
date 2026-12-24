@@ -58,7 +58,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('A link you email a customer opens the customer portal only. Someone who is also an employee still has to sign in at the /my-pay address to see their pay.') }}
+            {{ __('A link you email a customer opens the customer portal only. Someone who is also an employee still has to sign in at the /my-pay address to see their pay.') }} {{ __('Signed in there, they can open their own invoices as well.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and your organization’s email addresses if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal. If Settings → Invoices is set to send the PDF only, the email has no button or link, and customers sign in from the portal address instead.') }}</li>

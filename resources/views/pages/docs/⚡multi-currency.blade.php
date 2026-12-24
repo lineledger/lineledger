@@ -149,7 +149,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         {{-- ──────────────────────── Foreign documents ──────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Foreign documents') }}</flux:heading>
         <flux:text>
-            {{ __('A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A cheque, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency.') }}
+            {{ __('A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A cheque, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency.') }} {{ __('A bank account in a foreign currency only takes a sales receipt in that currency.') }}
         </flux:text>
 
         <flux:text>

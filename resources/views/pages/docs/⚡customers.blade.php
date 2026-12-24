@@ -15,7 +15,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -126.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.') }}
+            {{ __('Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -126.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.') }} {{ __('The Open balance column shows only to someone whose role has View balance on customers, and opening a statement needs it too.') }}
         </flux:text>
 
         <x-docs.figure
@@ -107,7 +107,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         <p><strong>{{ __('To create an invoice:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Sales → Invoices from the sidebar, then select New invoice.') }}</li>
-            <li>{{ __('Choose the Customer. The invoice number, date, and due date fill in automatically — adjust them if you need to. You can type your own number, but it must be unique within the organization, and the form tells you if it is already taken. A click anywhere in a date field opens the calendar.') }}</li>
+            <li>{{ __('Choose the Customer. The invoice number, date, and due date fill in automatically — adjust them if you need to. You can type your own number, but it must be unique within the organization, and the form tells you if it is already taken. A click anywhere in a date field opens the calendar.') }} {{ __('If someone else uses the suggested number before you save, your invoice gets the next free one.') }}</li>
             <li>{{ __('On the first line, pick an Item or an Account, type a Description, and enter the Quantity and Unit price. The line total calculates as you type. Picking an item fills the account, and fills the description from the item whenever the Description is still blank. On a line with no price yet it also fills the unit price and tax codes from the item; a line that already carries a price keeps its own price and tax when you tag it with an item.') }}</li>
             <li>{{ __('The line picks up its tax codes from the item, the account, or the customer’s Default tax codes. On a new organization the Tax, Service date, and Disc % columns are hidden: turn on Tax, Service date, or Discount in the Fields menu (see Optional invoice fields and columns below) to choose a tax code by hand, record a service date, or enter a per-line discount.') }}</li>
             <li>{{ __('Select Add line to bill for more than one thing on the same invoice.') }}</li>
@@ -141,6 +141,10 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             caption="{{ __('Subtotal, Discount and Payment lines on an invoice. The discount comes off the subtotal above it; the deposit lowers the balance due, not the total.') }}"
         />
 
+        <x-docs.callout type="note" heading="{{ __('Who can use a Payment line') }}">
+            {{ __('A Payment line records a customer payment, so it follows the permissions on Receive payments, on a draft too: adding one needs Create, changing its item or amount needs Modify, and removing it needs Delete. Without Create, Payment items are not in the list. Without Modify, the payment line is read-only and the invoice’s customer, date and exchange rate must stay as they are; you can still change the rest. The Sales role has none of the three.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note" heading="{{ __('In another currency') }}">
             {{ __('When the customer or vendor is in a foreign currency, the form adds an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on the supplier’s invoice, to use it on this document only. See') }}
             <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
@@ -163,7 +167,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             <li>{{ __('In the send dialog, confirm the To address, add any CC or BCC recipients, edit the message, and select Send.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. When What invoice emails contain, under Settings → Invoices, is set to PDF only, with no links, the email leaves the button out. Tick “CC my business email” to send a copy to your organization’s email addresses, shown under the box: the Email address and Additional email addresses on the organization’s page, or the reply-to address from Settings → Invoices when those are blank, or your own when all are. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }}
+            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. When What invoice emails contain, under Settings → Invoices, is set to PDF only, with no links, the email leaves the button out. Tick “CC my business email” to send a copy to your organization’s email addresses, shown under the box: the Email address and Additional email addresses on the organization’s page, or the reply-to address from Settings → Invoices when those are blank, or your own when all are. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }} {{ __('To have the box ticked every time, and to copy those addresses on payment reminders and automatic invoice emails too, turn on CC my business email by default under Settings → Invoices.') }}
         </flux:text>
 
         <x-docs.figure
@@ -190,6 +194,10 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         <x-docs.callout type="note" heading="{{ __('Imported books: a balance that was already settled') }}">
             {{ __('If you brought your books in from another system, an invoice can show a balance that a journal entry posted straight to Accounts Receivable already paid off. Choose Close settled balance from the invoice’s Actions menu to clear it without posting anything new. The Open Invoices report offers the same thing for many invoices at once as “Close ledger-settled”.') }}
             {{ __('If the credit that settled it is later made smaller or taken away (a credit memo is edited down, a payment or a journal entry is voided), the invoice opens again by as much as the ledger no longer covers. With several closed invoices, the newest opens first.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="tip" heading="{{ __('Reuse the same lines with a template') }}">
+            {{ __('To bill the same lines again, select Save as template under the invoice form, give it a Template name, and select Save template. On a new invoice, pick it in the Template box: its lines are added to the form, and you can change them before you save. The box appears once you have an active template, unless Template is switched off in the Fields menu. Sales → Invoice templates lists them, and New template there builds one from scratch.') }}
         </x-docs.callout>
 
         {{-- ──────────────── Optional invoice fields and columns ─────────────── --}}
@@ -285,7 +293,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <p><strong>{{ __('To create a credit memo:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Sales → Credit memos, then select New credit memo — or open the posted invoice you are crediting and choose Credit Memo from its Actions menu to start with the customer already chosen.') }}</li>
+            <li>{{ __('Open Sales → Credit memos, then select New credit memo — or open the posted invoice you are crediting and choose Credit Memo from its Actions menu to start with its customer and lines, then change them to what you are crediting.') }}</li>
             <li>{{ __('Choose the Customer and add lines exactly as you would on an invoice — item or account, quantity, price, and tax. The credit memo number is editable and, like an invoice number, must be unique.') }}</li>
             <li>{{ __('Select Post credit memo.') }}</li>
         </ol>
@@ -328,7 +336,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note">
-            {{ __('Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.') }}
+            {{ __('Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.') }} {{ __('Once a payment is on a deposit, you can’t void it or change its amount or its Deposit to account until you take it off the deposit.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Importing bank statements?') }}">
@@ -337,7 +345,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Credits and partial payments') }}">
-            {{ __('If the customer has credit on account — a credit memo or an earlier overpayment — a green panel on the form shows the available credit and what they actually owe once it is taken off. Any part of a receipt you do not apply to an invoice is kept as customer credit, and the form says so before you post. Once you have typed into an Apply cell, or when you reopen a saved receipt, changing the Amount no longer moves money between invoices, so a payment cannot be silently pulled off the invoice it was meant for.') }}
+            {{ __('If the customer has credit on account — a credit memo or an earlier overpayment — a green panel on the form shows the available credit and what they actually owe once it is taken off. Any part of a receipt you do not apply to an invoice is kept as customer credit, and the form says so before you post. Once you have typed into an Apply cell, or when you reopen a saved receipt, changing the Amount no longer moves money between invoices, so a payment cannot be silently pulled off the invoice it was meant for.') }} {{ __('To have new invoices use up unapplied payments as they post, switch on Auto-apply customer credits on invoice post under Settings → Organizations. It doesn’t apply credit memos.') }}
         </x-docs.callout>
 
         {{-- ─────────────────────── Refund an overpayment ────────────────────── --}}

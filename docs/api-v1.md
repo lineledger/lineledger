@@ -144,6 +144,9 @@ The spec also got stricter and more complete. Everything that changed:
   for any list, an array as `page`, `cursor` or a `bank-reconciliations` `account_id`,
   and a `cursor` that isn't a `next_cursor` or `prev_cursor` a list returned are a `422`
   too.
+- **A voided tax return can be deleted.** `DELETE /tax-returns/{id}?permanent=true` deletes
+  one and keeps a record of it. Without `permanent=true` it is a `409`, and a filed return is
+  a `409` either way: void it first. See [§4](#4-document-lifecycle).
 - **A list over its limit is refused at once.** `lines` and `applications` take at
   most 1,000 items, and a longer list is a `422` on that field, as before. The items
   are no longer checked as well, so `errors` has the one message instead of one or
@@ -701,7 +704,7 @@ header.
 }
 ```
 
-Reasons: missing header, unknown token, revoked key.
+Reasons: missing header, unknown token, revoked key, expired key.
 
 **Rotation:** rotating a key in the UI creates a new key and immediately
 revokes the old one. Plan for short-lived overlap by deploying the new
@@ -4453,6 +4456,9 @@ Laravel's `message` and `errors`, inside the problem:
 Common causes:
 
 - Missing required field.
+- A list parameter that can't be used: an array where one value is expected, a `from` or
+  `to` that isn't a date, a `page` too large for any list, or a `cursor` that no list
+  returned ([§2.1](#21-listing-filtering-sorting-pagination)).
 - A list longer than its limit (`maxItems` in the spec: 1,000 `lines` or
   `applications`). `errors` then names the list and nothing inside it.
 - A foreign key from a **different organization** (`contact_id`, `account_id`,

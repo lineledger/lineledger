@@ -139,6 +139,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         <x-docs.callout type="tip" heading="{{ __('Accrual or cash basis') }}">
             {{ __('The Basis control switches the Income Statement between Accrual — the default, read straight from the ledger, where an invoice counts as revenue on the day you post it — and Cash, where revenue and expenses count only when the money actually moves, as a payment is applied to the invoice or bill. Cash basis stamps “Cash basis” into the subtitle and the export file name so the two views are never confused, and the setting is saved with a memorized report. Use Cash when your accountant files on a cash basis or you want to see what the period really collected and paid.') }}
             {{ __('On the cash basis, a discount on a whole invoice comes off as the invoice is paid, and a credit memo or vendor credit counts on its own date. Once every invoice and bill is settled, both bases report the same net income.') }}
+            {{ __('When you void a payment, it comes off on the date of the void, so an earlier year stays as you reported it.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Cash Flow Statement') }}</flux:heading>
@@ -322,6 +323,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         </flux:text>
         <flux:text>
             {{ __('When a vendor is also an employee, their payroll entries are listed only for members who can open pay runs.') }}
+            {{ __('The report covers vendors only. Employees and other payees who are not also vendors are left out.') }}
         </flux:text>
         <flux:text>
             {{ __('It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a cheque, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range.') }}

@@ -16,6 +16,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
 
         <x-docs.callout type="warning" :heading="__('Payroll is experimental')">
             {{ __('Payroll is still being tested. Check each pay run’s deductions against the CRA’s Payroll Deductions Online Calculator (PDOC) before you pay employees or send a remittance, and review T4, T4A, RL-1 and ROE slips before you file them. The Calculation check page shows which results have been confirmed against CRA figures.') }}
+            {{ __('Payroll is for Canadian organizations only. For an employee in Quebec, check the Quebec amounts against Revenu Québec’s WebRAS as well.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Turning payroll on ───────────────────────── --}}
@@ -28,7 +29,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Organizations and select your organization to open its edit page.') }}</li>
             <li>{{ __('Scroll to the Features section and turn on Payroll, then tick the box confirming you understand payroll is experimental.') }}</li>
-            <li>{{ __('Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque. You can rename and renumber them. If your chart already uses one of their numbers for something else, payroll’s account gets the next free one.') }}</li>
+            <li>{{ __('Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque. You can rename and renumber them. If your chart already uses one of their numbers for something else, payroll’s account gets the next free one.') }} {{ __('Payroll finds each account by what it is for, not by its number or name.') }}</li>
         </ol>
 
         <x-docs.callout type="note">
@@ -298,6 +299,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('To email statements, open a posted pay run and select Email pay statements, or the envelope on one employee’s row. The dialog ticks everyone who hasn’t been emailed yet; an employee with no email address can’t be ticked. Select Send. Each employee gets only their own statement, at the address on their record, and the row then shows when it was queued and to which address. Nothing is emailed when you post a run. Under Settings → Payroll → Emailed pay statements, choose whether the email has the PDF attached, a link to the employee portal, or both; the PDF shows the employee’s pay and the last four digits of their SIN, so untick it if you would rather they sign in. An employee who can’t use the portal, such as someone who has left, gets the PDF without the link.') }}
+            {{ __('Emailing statements needs the Print permission on pay runs. If the email has only the portal link, an employee who can’t use the portal can’t be emailed.') }}
         </flux:text>
 
         <flux:text>

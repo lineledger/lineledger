@@ -136,13 +136,19 @@ sent.
 ### What needs new permission
 
 - **Payment lines on an invoice** need the permissions on payments received: Create to add one,
-  Modify to change it, Delete to remove it. The predefined Sales role can no longer add one.
-- **API keys that read reports** through `accounting:read` still open the trial balance, profit
-  and loss, balance sheet, cash flow and general ledger. For the agings, sales tax and the other
-  reports, give the key `reports:read` or that report's own scope.
+  Modify to change it, Delete to remove it. The predefined Sales role can't add one.
+- **API keys can now read reports.** `reports:read` opens them all. An existing key opens those
+  of its own domains: `accounting:read` the trial balance, profit and loss, balance sheet, cash
+  flow and general ledger, `sales:read` the A/R aging, `purchases:read` the A/P aging and
+  `tax:read` sales tax. In 1.6.0-rc.1 `accounting:read` opened them all: give a key that relied
+  on that `reports:read`.
 - **API keys that add a Payment line** need `receipts:write` as well as `invoices:write`.
-- **API keys with a sales write scope** can now also record and refund sales receipts, which
-  pays money out of an account. Look at who holds one under Settings → Security.
+- **API keys with `sales:write` or full access** can now also record and refund sales receipts,
+  as far as their creator's role allows. A refund pays money out of an account. Look at who
+  holds one under Settings → Security. A key with `invoices:write` alone can't.
+- **Adding scopes to an API key** is for the person who created it, or an owner.
+- **Balances, unit costs and stock value** show only to roles with View balance on that activity,
+  in the customers and vendors lists, statements, the bank register and Stock on hand.
 - **Restoring a backup in the app** gives access only to people who already share an organization
   with whoever restores it. Invite the others, or restore from the command line.
 

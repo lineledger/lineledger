@@ -23,6 +23,10 @@ new #[Title('Documentation — Create an organization')] class extends Component
             <a class="underline" href="{{ route('docs.users-and-roles') }}" wire:navigate>{{ __('Users and roles') }}</a>.
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('If you see a different page instead of the wizard') }}">
+            {{ __('If you log in with single sign-on and an organization accepts requests from your email domain, you land on Join your organization instead: select Ask to join and wait for approval, or Set up a new organization instead. The person who runs your server can also let only site admins set up organizations. New organization and Restore from backup are then missing, and if you belong to no organization yet, a page tells you to ask your administrator to invite you.') }}
+        </x-docs.callout>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/creating-a-company/invited.png') }}"
             alt="{{ __('The You’ve been invited page with a Join Demo Company Inc. button, a Set up a new organization instead link, and the address you are signed in as') }}"

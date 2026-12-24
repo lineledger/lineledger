@@ -28,6 +28,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('The register is read-only: a green tick means the row has been cleared, and rows are ticked off during reconciliation rather than here, so there is nothing to keep in step by hand. Toggle Show cleared to hide the rows you have already accounted for. A voided cheque and the reversing entry its void posted are greyed out with a void mark instead of a box: they cancel each other out and never reach the bank, so they are not waiting to clear, and hiding cleared rows hides them too. When you are ready to work through the statement, choose Reconcile from the Actions menu.') }}
+            {{ __('The two balances and the Balance column show only to members with View balance on Bank register, imports and rules.') }}
         </flux:text>
 
         {{-- ───────────────────────── Import a statement ───────────────────────── --}}
@@ -176,6 +177,9 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <flux:text>
             {{ __('For Review is a standing queue of imported bank transactions, across every account, that are still waiting to be categorized. Any line you left Unmatched, Suggested or as a Possible match when you imported a statement waits here until you decide what it is — so you can import now and categorize later. Open the Import statement screen and select Go to For Review at the top.') }}
         </flux:text>
+        <flux:text>
+            {{ __('Working the feed needs the Modify permission on Bank register, imports and rules. Without it you can read the feed, but the category, contact and tax on each line can’t be changed and nothing can be accepted.') }}
+        </flux:text>
 
         <p><strong>{{ __('To work the For Review feed:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
@@ -261,6 +265,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <x-docs.callout type="tip" heading="{{ __('Edit the starting figures mid-reconciliation') }}">
             {{ __('Caught a typo in the statement date or opening balance after you have already ticked off twenty transactions? Select Edit details on the reconciliation panel and change the statement date, beginning balance, ending balance, service charge, or interest in place — your cleared ticks are kept. Saving without touching the service charge or interest leaves those entries exactly as they are — no reversal, no re-post. Change an amount, date or account and the app voids the old adjustment entry and posts a new one so the books stay correct; the voided entry and its reversal never reach the bank, so they drop off the reconcile list. Only the date wrong? You can also open the adjustment’s journal entry from the bank register and edit its date, number, or memo there — the accounts and amounts stay locked to the reconciliation.') }}
             {{ __('The old entry is reversed on its own date, so the statement’s month shows only the corrected amount. If that date is in a closed period, the app refuses the change, and cancelling or undoing the reconciliation, until you move the closing date back.') }}
+            {{ __('The same goes for an entry that a filed tax return includes, until you void the return.') }}
         </x-docs.callout>
 
         <x-docs.figure

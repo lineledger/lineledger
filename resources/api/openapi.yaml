@@ -3,19 +3,21 @@ info:
   title: LineLedger REST API
   version: "1.6.0"
   description: >
-    Programmatic access to a single company's accounting data over REST.
+    Programmatic access to a single organization's accounting data over REST.
 
-    **Authentication** — every request carries a company API key, either as
+    **Authentication** — every request carries an organization's API key, either as
     `Authorization: Bearer <key>` or `X-Api-Key: <key>`. The key resolves the
-    company server-side; there is no company id in the URL. Manage keys under
-    Settings → API keys. `GET /me` tests a key: it names the organization and
+    organization server-side; there is no organization id in the URL. Manage keys under
+    Settings → Security → API keys. `GET /me` tests a key: it names the organization and
     reports what the key can do with each resource.
 
     **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
     `settings`), or to one resource (`invoices:write`), which its domain also
     covers. `webhook-endpoints` is under no domain: a key needs
-    `webhook-endpoints:read` or `webhook-endpoints:write` by name. A `write`
+    `webhook-endpoints:read` or `webhook-endpoints:write` by name. Neither is
+    `reports`: `reports:read` opens every report, and each report also accepts its
+    own domain's scope. A `write`
     scope implies the matching `read`. A key with no scopes has full access. Read endpoints require `:read`; writes require `:write`.
     Whatever its scopes, a key can do no more than the person who created it may
     do in the organization.
@@ -133,7 +135,7 @@ info:
     Document numbers (`invoice_no`, `receipt_no`, `sales_receipt_no`,
     `credit_memo_no`, `bill_no`, `payment_no`, `deposit_no`, `transfer_no`,
     `entry_no`, …) are optional on
-    create — omit one and the next number in the company's sequence is
+    create — omit one and the next number in the organization's sequence is
     assigned — and, except where a schema says otherwise, ignored on update.
 
     **Edit locks** — while a member has a record open for editing in the web app,
@@ -4102,7 +4104,7 @@ components:
       required: [contact_id, invoice_date, lines]
       properties:
         post: { type: boolean, default: true, description: "Set false to create a draft. Create only." }
-        invoice_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        invoice_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A customer contact." }
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         invoice_date: { type: string, format: date }
@@ -4163,7 +4165,7 @@ components:
       required: [contact_id, receipt_date, deposit_to_account_id, amount_cents]
       properties:
         post: { type: boolean, default: true, description: "Create only." }
-        receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A customer contact." }
         receipt_date: { type: string, format: date }
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on." }
@@ -4295,7 +4297,7 @@ components:
       required: [contact_id, credit_memo_date, lines]
       properties:
         post: { type: boolean, default: true, description: "Create only." }
-        credit_memo_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        credit_memo_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A customer contact." }
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         credit_memo_date: { type: string, format: date }
@@ -4309,7 +4311,7 @@ components:
       required: [refund_date, amount_cents, deposit_to_account_id]
       properties:
         refund_date: { type: string, format: date }
-        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the organization. Omit for the next number in sequence." }
         amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "Positive amount to refund, in the credit memo's currency; may not exceed the memo's remaining refundable balance." }
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account the refund is paid from. For a credit memo in a foreign currency: a Bank account in that currency or in the home currency, and not Undeposited Funds, which only a home-currency deposit can clear." }
         fx_rate: { type: [string, number, "null"], description: "Only for a credit memo in a foreign currency: the exchange rate the bank used for the refund, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on the refund receipt alone; it never changes the organization's exchange rates. Left out or null, the refund takes the rate on file for refund_date (manual rate first, then the fetched rate); with none on file it is a 422 on fx_rate. 422 on a home-currency credit memo." }
@@ -4323,7 +4325,7 @@ components:
       properties:
         refunded_receipt_id: { type: integer, description: "The payment (customer receipt) whose unapplied credit is paid back: a posted, home-currency payment by the invoice's customer." }
         refund_date: { type: string, format: date, description: "Not before the payment's receipt_date." }
-        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the organization. Omit for the next number in sequence." }
         amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "Positive amount to refund; may not exceed the payment's unapplied_cents." }
         deposit_to_account_id: { type: integer, description: "Home-currency Bank or Undeposited Funds account the refund is paid from." }
         payment_method_id: { type: [integer, "null"] }
@@ -4411,7 +4413,7 @@ components:
       properties:
         post: { type: boolean, default: true, description: "Create only." }
         bill_type: { type: string, enum: [vendor, reimbursement], default: vendor, description: "Create only. A reimbursement is owed to an employee; a vendor bill to a vendor." }
-        bill_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        bill_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A vendor contact — or an employee contact when bill_type is reimbursement." }
         vendor_reference: { type: [string, "null"], maxLength: 100, description: "The supplier's own invoice number." }
         bill_date: { type: string, format: date }
@@ -4461,7 +4463,7 @@ components:
       properties:
         post: { type: boolean, default: true, description: "Create only." }
         payment_type: { type: string, enum: [vendor, reimbursement], default: vendor, description: "Create only; must match the bills being paid." }
-        payment_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        payment_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A vendor contact — or an employee contact when payment_type is reimbursement." }
         payment_date: { type: string, format: date }
         paid_from_account_id: { type: integer, description: "Bank or credit-card account the payment comes from. An update may also keep the account the payment is already saved on." }
@@ -4601,7 +4603,7 @@ components:
       properties:
         post: { type: boolean, default: true, description: "Create only." }
         bank_account_id: { type: integer, description: "An account with subtype bank." }
-        deposit_no: { type: [string, "null"], maxLength: 40, description: "Must be unique within the company; accepted on update too. Omit for the next number in sequence." }
+        deposit_no: { type: [string, "null"], maxLength: 40, description: "Must be unique within the organization; accepted on update too. Omit for the next number in sequence." }
         deposit_date: { type: string, format: date }
         memo: { type: [string, "null"] }
         fx_rate: { type: [string, number, "null"], description: "Only when bank_account_id is in a foreign currency: this deposit's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this deposit alone; it never changes the organization's exchange rates. Left out or null on create, the rate on file for deposit_date is locked when it first posts. Left out or null on update, the saved rate is kept (even when deposit_date changes) unless bank_account_id moves to an account in another currency, which drops it so the new currency's rate on file is locked. 422 for a home-currency bank account." }
@@ -4650,16 +4652,16 @@ components:
     TransferInput:
       type: object
       description: >
-        Moves money between two of the company's bank or credit-card accounts,
+        Moves money between two of the organization's bank or credit-card accounts,
         or accounts switched on with Include in transfers in the Chart of
         Accounts. For two accounts in the same currency send the same value in
         both amount fields; two different values are a **422**. For a
         cross-currency transfer send each side in its own account's currency;
         the rate is **not** derived from the pair. Each foreign side is
-        converted to home currency at the company's exchange rate for that
+        converted to home currency at the organization's exchange rate for that
         account's currency on `transfer_date` (locked into `from_fx_rate` /
         `to_fx_rate` at posting), and any difference between the two home values
-        is posted as a realized gain or loss to the company's Exchange Gain/Loss
+        is posted as a realized gain or loss to the organization's Exchange Gain/Loss
         account — which must exist, or posting fails with **422**.
       required: [from_account_id, to_account_id, transfer_date, from_amount_cents, to_amount_cents]
       properties:
@@ -4788,7 +4790,7 @@ components:
       type: object
       required: [code, name, subtype]
       properties:
-        code: { type: string, maxLength: 20, description: "Unique within the company." }
+        code: { type: string, maxLength: 20, description: "Unique within the organization." }
         name: { type: string, maxLength: 255 }
         subtype: { $ref: '#/components/schemas/AccountSubtype' }
         parent_id: { type: [integer, "null"], description: "A parent account of a compatible subtype (validated)." }
@@ -4797,7 +4799,7 @@ components:
         default_tax_code_id: { type: [integer, "null"], description: "Tax code pre-selected when this account is chosen on a line." }
         default_secondary_tax_code_id: { type: [integer, "null"], description: "A second tax code pre-selected beside default_tax_code_id (e.g. QST beside GST); must differ from it. When the account ends up with no default_tax_code_id, this code moves into that slot." }
         business_use_percent: { type: [number, string, "null"], description: "Expense accounts only: the business share of a mixed-use cost (above 0, at most 100), pre-filled on expense, bill, cheque and reimbursement lines in the app. Null or 100 clears it; it is cleared on any other type of account." }
-        currency_code: { type: [string, "null"], description: "Three-letter code of one of the company's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
+        currency_code: { type: [string, "null"], description: "Three-letter code of one of the organization's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
         is_active: { type: boolean }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
 
@@ -4902,7 +4904,7 @@ components:
       type: object
       required: [name, asset_account_id, acquired_date, cost_cents]
       properties:
-        asset_no: { type: string, maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        asset_no: { type: string, maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         name: { type: string, maxLength: 255 }
         description: { type: [string, "null"] }
         asset_category_id: { type: [integer, "null"] }
@@ -4942,7 +4944,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: { type: string, maxLength: 255, description: "Unique within the company." }
+        name: { type: string, maxLength: 255, description: "Unique within the organization." }
         description: { type: [string, "null"] }
         default_asset_account_id: { type: [integer, "null"], description: "An account with subtype fixed_asset." }
         default_accumulated_depreciation_account_id: { type: [integer, "null"], description: "An account with subtype fixed_asset." }
@@ -5033,7 +5035,7 @@ components:
       required: [adjustment_date, reason, lines]
       properties:
         post: { type: boolean, default: true, description: "Create only." }
-        adjustment_no: { type: string, maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        adjustment_no: { type: string, maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         adjustment_date: { type: string, format: date }
         reason: { type: string, enum: [opening_balance, shrinkage, damage, recount, write_off, other] }
         notes: { type: [string, "null"], maxLength: 2000 }
@@ -5071,7 +5073,7 @@ components:
       type: object
       required: [code, name, rate_basis_points, applies_to]
       properties:
-        code: { type: string, maxLength: 20, description: "Unique within the company." }
+        code: { type: string, maxLength: 20, description: "Unique within the organization." }
         name: { type: string, maxLength: 255 }
         rate_basis_points: { type: number, minimum: 0, maximum: 100000, description: "Rate in basis points (500 = 5%); decimals allowed." }
         agency_id: { type: [integer, "null"], description: "The tax agency the tax is owed to or claimed from. Required (422 without it) on an active code with a rate above zero that applies to sales, or that is recoverable: its tax posts to the agency's payable account. A zero rate, or a purchase_only code that is not recoverable, needs none. Omit it on an update to keep the saved agency." }
@@ -5110,7 +5112,7 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/FlatRateScheme' }
             - { type: "null" }
-        flat_rate_income_account_id: { type: [integer, "null"], description: "An account of this company that is not an AR/AP control account or the agency's payable account. Omit or send null with the scheme on and the agency keeps its current account, or a \"Flat Rate Scheme VAT Adjustment\" income account is found or created when it has none. Null with the scheme off clears it." }
+        flat_rate_income_account_id: { type: [integer, "null"], description: "An account of this organization that is not an AR/AP control account or the agency's payable account. Omit or send null with the scheme on and the agency keeps its current account, or a \"Flat Rate Scheme VAT Adjustment\" income account is found or created when it has none. Null with the scheme off clears it." }
         flat_rate_expense_account_id: { type: [integer, "null"], description: "As flat_rate_income_account_id; the account found or created is an \"Irrecoverable VAT\" expense account." }
         is_active: { type: boolean }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -5224,7 +5226,7 @@ components:
       required: [tax_agency_id, period_start, period_end]
       properties:
         tax_agency_id: { type: integer }
-        tax_return_no: { type: string, maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        tax_return_no: { type: string, maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         period_start: { type: string, format: date }
         period_end: { type: string, format: date, description: "On or after period_start." }
         filing_reference: { type: [string, "null"], maxLength: 120 }
@@ -5348,7 +5350,7 @@ components:
       properties:
         post: { type: boolean, default: true, description: "Create only." }
         tax_return_id: { type: integer, description: "Create only (required there); the return must be filed." }
-        payment_no: { type: string, maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        payment_no: { type: string, maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence." }
         payment_date: { type: string, format: date }
         direction: { type: string, enum: [outgoing, incoming] }
         bank_account_id: { type: integer, description: "An account with subtype bank." }
@@ -5904,7 +5906,7 @@ components:
         detail: Too Many Attempts.
         message: Too Many Attempts.
     NotFoundError:
-      summary: Resource not found in this company
+      summary: Resource not found in this organization
       value:
         type: https://ledger.example.com/docs/api/problems/not-found
         title: Not found
@@ -9087,7 +9089,7 @@ components:
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectTooManyRequestsError' } } }
       x-problem-types: [rate-limited]
     NotFound:
-      description: Resource not found in this company.
+      description: Resource not found in this organization.
       content:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } }

@@ -809,7 +809,7 @@ has the problems 1.5.10 fixes.
   next to `−$252` in recent activity. Both now read `-$5,525` and `-$252`, as Insights does.
 
 - **Dependencies updated.** `laravel/framework` 13.48.0, `laravel/passport` 13.14.0,
-  `symfony/yaml` 8.2.2, `openspout/openspout` 5.16.0, `setasign/fpdi` 2.6.12,
+  `symfony/yaml` 8.2.2, `setasign/fpdi` 2.6.12,
   `resend/resend-php` 1.21.0 and Vite 8.4.4. The unused
   `@rollup/rollup-linux-x64-gnu` package is gone: Vite builds with Rolldown.
 
@@ -2001,14 +2001,15 @@ has the problems 1.5.10 fixes.
 
 - **A payment line on an invoice now needs permission on payments.** Adding a Payment item to
   an invoice, on a draft too, needs Create on payments received; changing its item or amount
-  needs Modify, and removing it needs Delete. The Sales role can therefore no longer record a
-  payment that way, but can still edit the rest of such an invoice, except its customer, date
-  and exchange rate, which belong to the payment too. An API key needs `receipts:write` as well
-  as `invoices:write`. Voiding or deleting the whole invoice is unchanged.
+  needs Modify, and removing it needs Delete. The Sales role therefore can't record a payment
+  that way, as it could in 1.6.0-rc.1, but can edit the rest of such an invoice, except its
+  customer, date and exchange rate, which belong to the payment too. An API key needs
+  `receipts:write` as well as `invoices:write`. Voiding or deleting the whole invoice needs no
+  permission on payments.
 
-- **API: `accounting:read` no longer opens every report.** Reports are now a scope of their
-  own, `reports:read`, which no domain scope covers. Each report still accepts its own domain's
-  scope, as the API guide says: `accounting:read` opens the trial balance, profit and loss,
+- **API: `accounting:read` doesn't open every report, as it did in 1.6.0-rc.1.** Reports are a
+  scope of their own, `reports:read`, which no domain scope covers. Each report also accepts its
+  own domain's scope, as the API guide says: `accounting:read` opens the trial balance, profit and loss,
   balance sheet, cash flow and general ledger, but not the agings or sales tax. The API keys
   page lists Reports on its own.
 

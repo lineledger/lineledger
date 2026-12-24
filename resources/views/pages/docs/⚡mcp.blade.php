@@ -267,7 +267,7 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/mcp-agentic-consent.png') }}"
-            alt="{{ __('The OAuth consent screen headed Authorize and the client name, stating the application will be able to use available MCP functionality, showing the signed-in email and the Use MCP server permission, with Cancel and Authorize buttons') }}"
+            alt="{{ __('The OAuth consent screen headed Authorize and the client name, stating the application will be able to use available MCP functionality, showing the signed-in email, the address you will be sent to, the access you are giving, your organizations and the Use MCP server permission, with Cancel and Authorize buttons') }}"
             caption="{{ __('The OAuth consent screen, shown here for Claude. Both servers show the same screen, with your client\'s name. Approve once and the client manages the tokens from then on.') }}"
         />
 

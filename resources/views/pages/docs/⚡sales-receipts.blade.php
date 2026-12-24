@@ -103,7 +103,7 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
             <li>{{ __('A line sells more of an inventory-tracked item than you have on hand. The message names the item, the quantity requested, and the quantity available; receive the stock first, or reduce the quantity.') }}</li>
         </ul>
         <flux:text>
-            {{ __('Editing a posted receipt runs the same checks against both its original date and its new one, so a receipt cannot be moved into or out of a locked or filed period. Voiding is refused, too, if today’s date is on or before the lock date, or if the receipt has already been ticked off in a completed bank reconciliation.') }}
+            {{ __('Editing a posted receipt runs the same checks against both its original date and its new one, so a receipt cannot be moved into or out of a locked or filed period. Voiding is refused, too, if today’s date is on or before the lock date, or if the receipt has already been ticked off in a completed bank reconciliation.') }} {{ __('While the receipt is on a deposit, its page says On deposit with a link. You can’t void it or change its total or its Deposit to account until you take it off the deposit; you can still correct the rest, such as the memo.') }}
         </flux:text>
 
         {{-- ─────────────── Deposit the money ─────────────── --}}
