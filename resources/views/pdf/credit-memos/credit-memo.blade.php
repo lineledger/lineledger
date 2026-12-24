@@ -132,10 +132,12 @@
             </tr>
         </thead>
         <tbody>
+            {{-- Where prices include tax, each amount is the gross one its price multiplies out to. --}}
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($creditMemo->lines, withTax: (bool) $creditMemo->prices_include_tax); @endphp
             @foreach ($creditMemo->lines as $line)
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
+                        <td class="num">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => \App\Support\DocumentNumbers::quantity($q)) }}</td>
                     @endif
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
@@ -150,16 +152,20 @@
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
                     <td class="num">
-                        {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
+                        {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2)) }}
                         @if ($line->line_discount_cents)
                             <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
                         @endif
                     </td>
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($lineAmounts[$loop->index] / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
+
+    @if ($creditMemo->prices_include_tax)
+        <div class="muted" style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
 
     <table class="totals">
         <tr>

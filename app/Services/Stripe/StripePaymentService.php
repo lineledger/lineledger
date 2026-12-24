@@ -77,7 +77,7 @@ class StripePaymentService
         $currency = $company->currency_code ?: 'usd';
 
         if (! Currency::isSelectable($currency)) {
-            throw new DomainException("Card payments are not supported in [{$currency}].");
+            throw new DomainException(__('Card payments are not supported in [:currency].', ['currency' => $currency]));
         }
 
         return $this->stripe->paymentIntents->create([

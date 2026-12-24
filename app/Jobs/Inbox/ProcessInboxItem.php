@@ -49,7 +49,8 @@ class ProcessInboxItem implements ShouldQueue
         app()->instance('current_company', $company);
 
         try {
-            $item->forceFill(['status' => InboxItemStatus::Processing->value])->save();
+            // A reason left by an earlier run goes now; runOcr() notes this run's own.
+            $item->forceFill(['status' => InboxItemStatus::Processing->value, 'ocr_error' => null])->save();
 
             $extracted = $this->runOcr($intelligence, $company, $item);
 
@@ -62,7 +63,6 @@ class ProcessInboxItem implements ShouldQueue
 
             $item->status = InboxItemStatus::NeedsReview;
             $item->suggested_document_type ??= 'bill';
-            $item->ocr_error = null;
             $item->save();
         } finally {
             if ($previous !== null) {

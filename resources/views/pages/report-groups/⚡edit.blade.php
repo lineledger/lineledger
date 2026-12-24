@@ -62,13 +62,13 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
         abort_unless(ReportGroup::canReportOn(Auth::user(), $company), 403);
 
         if ($this->reportGroup->companies()->count() >= 10) {
-            $this->addError('addCompanyId', __('A group can combine at most ten companies.'));
+            $this->addError('addCompanyId', __('A group can combine at most ten organizations.'));
 
             return;
         }
 
         if ($company->currency_code !== $this->reportGroup->currency_code) {
-            $this->addError('addCompanyId', __('That company uses a different currency.'));
+            $this->addError('addCompanyId', __('That organization uses a different currency.'));
 
             return;
         }
@@ -77,7 +77,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
         $seed->handle($this->reportGroup);
 
         $this->reset('addCompanyId');
-        Flux::toast(variant: 'success', text: __('Company added.'));
+        Flux::toast(variant: 'success', text: __('Organization added.'));
     }
 
     public function removeCompany(int $companyId): void
@@ -90,7 +90,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
             ->whereDoesntHave('accountMaps')
             ->delete();
 
-        Flux::toast(variant: 'success', text: __('Company removed.'));
+        Flux::toast(variant: 'success', text: __('Organization removed.'));
     }
 
     public function reseed(SeedReportGroupMappings $seed): void
@@ -242,7 +242,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
             <flux:heading size="xl" level="1">{{ __('Combined report group') }}</flux:heading>
-            <flux:subheading>{{ __('Map accounts across companies into combined lines.') }}</flux:subheading>
+            <flux:subheading>{{ __('Map accounts across organizations into combined lines.') }}</flux:subheading>
         </div>
         <div class="flex items-center gap-2">
             <flux:button icon="chart-bar" :href="route('report-groups.balance-sheet', $reportGroup)" wire:navigate>{{ __('View reports') }}</flux:button>
@@ -261,7 +261,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
             </div>
 
             <div class="rounded-lg border border-border p-4">
-                <flux:heading size="sm" class="mb-3">{{ __('Companies') }} <flux:badge size="sm" color="zinc">{{ $reportGroup->currency_code }}</flux:badge></flux:heading>
+                <flux:heading size="sm" class="mb-3">{{ __('Organizations') }} <flux:badge size="sm" color="zinc">{{ $reportGroup->currency_code }}</flux:badge></flux:heading>
 
                 <div class="space-y-2">
                     @foreach ($this->members as $company)
@@ -272,7 +272,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
                                 size="xs"
                                 icon="x-mark"
                                 wire:click="removeCompany({{ $company->id }})"
-                                wire:confirm="{{ __('Remove this company and its mappings from the group?') }}"
+                                wire:confirm="{{ __('Remove this organization and its mappings from the group?') }}"
                             />
                         </div>
                     @endforeach
@@ -281,7 +281,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
                 @php($eligible = $this->eligibleCompanies())
                 @if ($eligible->isNotEmpty())
                     <div class="mt-3 flex items-end gap-2">
-                        <flux:select wire:model="addCompanyId" :label="__('Add company')" size="sm" class="flex-1">
+                        <flux:select wire:model="addCompanyId" :label="__('Add organization')" size="sm" class="flex-1">
                             <flux:select.option value="">{{ __('Select…') }}</flux:select.option>
                             @foreach ($eligible as $company)
                                 <flux:select.option
@@ -361,7 +361,7 @@ new #[Title('Edit combined report group')] #[AuthorizesReportGroup('update')] cl
                         </div>
                     </div>
                 @empty
-                    <flux:text class="py-8 text-center text-muted-foreground">{{ __('No lines yet. Add a company to auto-map its accounts.') }}</flux:text>
+                    <flux:text class="py-8 text-center text-muted-foreground">{{ __('No lines yet. Add an organization to auto-map its accounts.') }}</flux:text>
                 @endforelse
             </div>
         </div>

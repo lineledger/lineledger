@@ -82,7 +82,7 @@ new #[Title('Documents')] class extends Component {
     <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <flux:heading size="xl" level="1">{{ __('Documents') }}</flux:heading>
-            <flux:subheading>{{ __('Your company document repository.') }}</flux:subheading>
+            <flux:subheading>{{ __('Your organization’s document repository.') }}</flux:subheading>
             @if ($this->storageUsage !== null)
                 <flux:text class="mt-1 text-sm" data-test="attachment-storage-usage">{{ __('File storage: :usage', ['usage' => $this->storageUsage]) }}</flux:text>
             @endif

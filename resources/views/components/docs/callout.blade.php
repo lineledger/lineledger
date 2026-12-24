@@ -12,7 +12,11 @@
         'warning' => ['variant' => 'warning', 'icon' => 'exclamation-triangle', 'heading' => __('Heads up')],
     ];
     $preset = $presets[$type] ?? $presets['note'];
-    $resolvedHeading = $heading ?? $preset['heading'];
+    // Pages pass heading="{{ __('…') }}", which escapes it once already: decode
+    // it here, or an apostrophe prints as "&#039;".
+    $resolvedHeading = $heading === null
+        ? $preset['heading']
+        : html_entity_decode((string) $heading, ENT_QUOTES | ENT_HTML5);
 @endphp
 
 <flux:callout

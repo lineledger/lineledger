@@ -5,6 +5,7 @@ namespace App\Actions\Banking;
 use App\Enums\StatementLineMatchStatus;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Models\BankStatementLine;
+use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Posting\TransferPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -20,17 +21,11 @@ final class PairStatementTransfer
     public function __construct(
         private readonly SaveTransfer $saveTransfer,
         private readonly TransferPoster $poster,
+        private readonly KnownTransactions $known,
     ) {}
 
     public function handle(BankStatementLine $outLine, BankStatementLine $inLine): void
     {
-        if ($outLine->created_journal_entry_id !== null || $inLine->created_journal_entry_id !== null) {
-            throw new PostingValidationException(__('One of these transactions has already been categorized.'));
-        }
-
-        $outLine->ensureNotPossibleMatch();
-        $inLine->ensureNotPossibleMatch();
-
         if ($outLine->account_id === $inLine->account_id) {
             throw new PostingValidationException(__('A transfer must move between two different accounts.'));
         }
@@ -40,6 +35,18 @@ final class PairStatementTransfer
         }
 
         DB::transaction(function () use ($outLine, $inLine): void {
+            // Somebody else may have categorized either since it was read.
+            $this->known->lock($outLine, $inLine);
+
+            if ($outLine->created_journal_entry_id !== null || $inLine->created_journal_entry_id !== null) {
+                throw new PostingValidationException(__('One of these transactions has already been categorized.'));
+            }
+
+            $outLine->ensureNotPossibleMatch();
+            $inLine->ensureNotPossibleMatch();
+            $this->known->ensureNotInBooks($outLine);
+            $this->known->ensureNotInBooks($inLine);
+
             $fromAccount = $outLine->account()->firstOrFail();
             $toAccount = $inLine->account()->firstOrFail();
 

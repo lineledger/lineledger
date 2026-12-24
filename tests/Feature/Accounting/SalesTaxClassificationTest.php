@@ -1,9 +1,13 @@
 <?php
 
+use App\Actions\Banking\SaveCheque;
+use App\Actions\Banking\SaveDeposit;
+use App\Actions\Purchasing\SaveExpense;
 use App\Enums\AccountSubtype;
 use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
+use App\Models\BankStatementImport;
 use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\CreditMemo;
@@ -15,9 +19,12 @@ use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\VendorCredit;
 use App\Services\Posting\ChequePoster;
+use App\Services\Posting\DepositPoster;
+use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\JournalPoster;
 use App\Services\Posting\TaxReturnPaymentPoster;
 use App\Services\Reporting\ReportCalculator;
+use App\Services\Tax\TaxReturnCalculator;
 use Carbon\CarbonImmutable;
 
 /**
@@ -54,10 +61,6 @@ function stcEntry(?string $sourceType, array $legs, string $date = '2026-08-15')
         'entry_no' => 'JE-'.uniqid(),
         'entry_date' => CarbonImmutable::parse($date),
         'memo' => 'Test',
-        'source_type' => $sourceType,
-        // A document source points at a (here, absent) record; a QuickBooks
-        // replay carries only the 'qbd_import' marker, never an id.
-        'source_id' => $sourceType !== null && class_exists($sourceType) ? 999999 : null,
     ]);
 
     foreach ($legs as $i => [$account, $debit, $credit]) {
@@ -69,7 +72,17 @@ function stcEntry(?string $sourceType, array $legs, string $date = '2026-08-15')
         ]);
     }
 
-    return app(JournalPoster::class)->post($entry->refresh());
+    $entry = app(JournalPoster::class)->post($entry->refresh());
+
+    // A document source points at a (here, absent) record, so it is named once
+    // the entry is posted: posting looks for the document. A QuickBooks replay
+    // carries only the 'qbd_import' marker, never an id.
+    $entry->forceFill([
+        'source_type' => $sourceType,
+        'source_id' => $sourceType !== null && class_exists($sourceType) ? 999999 : null,
+    ])->saveQuietly();
+
+    return $entry;
 }
 
 /**
@@ -227,4 +240,101 @@ it('takes a voided manual entry back out of the bucket it went into', function (
         ->and(stcBuckets())->toBe(['collected' => 0, 'paid' => 0])
         ->and(app(ReportCalculator::class)->salesTaxForAgency($this->agency, CarbonImmutable::parse('2026-08-01'), CarbonImmutable::parse('2026-08-31')))
         ->toBe(['collected' => 0, 'paid' => 0, 'net' => 0]);
+});
+
+/**
+ * Post a cheque or an expense on 20 August.
+ *
+ * @param  list<array<string, mixed>>  $lines
+ */
+function stcPaid(string $kind, array $lines): JournalEntry
+{
+    return $kind === 'cheque'
+        ? app(ChequePoster::class)->post(app(SaveCheque::class)->handle([
+            'bank_account_id' => test()->bank->id, 'cheque_no' => '3001', 'cheque_date' => '2026-08-20', 'payee_name' => 'Receiver General', 'lines' => $lines,
+        ]))
+        : app(ExpensePoster::class)->post(app(SaveExpense::class)->handle([
+            'payment_account_id' => test()->bank->id, 'expense_date' => '2026-08-20', 'payee_name' => 'Receiver General', 'lines' => $lines,
+        ]));
+}
+
+it('counts a payment to the agency as a payment when interest is paid with it', function (string $kind) {
+    [$tax, $extra] = [100000, 1234];
+    $entry = stcPaid($kind, [
+        ['account_id' => $this->payable->id, 'description' => 'GST owing', 'amount_cents' => $tax],
+        ['account_id' => $this->expense->id, 'description' => 'Interest and penalty', 'amount_cents' => $extra],
+    ]);
+
+    expect(stcBuckets())->toBe(['payment' => $tax]);
+
+    $figures = app(TaxReturnCalculator::class)->calculate($this->agency, CarbonImmutable::parse('2026-08-01'), CarbonImmutable::parse('2026-08-31'));
+    expect($figures->paidCents)->toBe(0)
+        ->and($figures->reconciliation['payments_cents'])->toBe(-$tax);
+
+    // Its void is the same payment taken back.
+    app(JournalPoster::class)->void($entry->fresh(), CarbonImmutable::parse('2026-08-25'));
+    expect(stcBuckets())->toBe(['payment' => 0]);
+})->with(['cheque', 'expense']);
+
+it('tells the tax on a taxed line from a payment coded straight to the account on the same document', function (string $kind) {
+    stcPaid($kind, [
+        ['account_id' => $this->payable->id, 'description' => 'GST owing', 'amount_cents' => 40000],
+        ['account_id' => $this->expense->id, 'description' => 'Courier', 'amount_cents' => 2000, 'tax_code_id' => $this->gst->id],
+    ]);
+
+    expect(stcBuckets())->toBe(['payment' => 40000, 'paid' => 100]);
+})->with(['cheque', 'expense']);
+
+it('counts a refund deposited with its interest as a refund, and tax typed on a sale as tax', function () {
+    $deposit = fn (array $lines) => app(DepositPoster::class)->post(app(SaveDeposit::class)->handle([
+        'bank_account_id' => $this->bank->id, 'deposit_date' => '2026-08-25', 'lines' => $lines,
+    ]));
+
+    $deposit([
+        ['account_id' => $this->payable->id, 'description' => 'GST refund', 'amount_cents' => 30000],
+        ['account_id' => $this->income->id, 'description' => 'Refund interest', 'amount_cents' => 567],
+    ]);
+    expect(stcBuckets())->toBe(['payment' => -30000]);
+
+    // A deposit has no tax codes, so tax on a sale can only be typed in.
+    $deposit([
+        ['account_id' => $this->income->id, 'description' => 'Market sales', 'amount_cents' => 10000],
+        ['account_id' => $this->payable->id, 'description' => 'GST', 'amount_cents' => 500],
+    ]);
+    expect(stcBuckets())->toBe(['payment' => -30000, 'collected' => 500]);
+});
+
+it('counts tax typed into a journal entry as tax', function () {
+    // A purchase with its tax, and an adjustment with no money in it.
+    stcEntry(null, [[$this->expense, 10000, 0], [$this->payable, 500, 0], [$this->bank, 0, 10500]]);
+    stcEntry(null, [[$this->expense, 7000, 0], [$this->payable, 0, 7000]]);
+    expect(stcBuckets())->toBe(['paid' => 500, 'collected' => 7000]);
+});
+
+it('counts a journal line tagged with a tax code as tax however large it is', function () {
+    // GST paid to a customs broker: the tax is on the goods, not on the fee beside it.
+    $entry = JournalEntry::create(['entry_no' => 'JE-CUSTOMS', 'entry_date' => '2026-08-15', 'memo' => 'Customs']);
+    $entry->lines()->create(['account_id' => $this->payable->id, 'debit_cents' => 50000, 'credit_cents' => 0, 'tax_code_id' => $this->gst->id, 'line_order' => 0]);
+    $entry->lines()->create(['account_id' => $this->expense->id, 'debit_cents' => 7500, 'credit_cents' => 0, 'line_order' => 1]);
+    $entry->lines()->create(['account_id' => $this->bank->id, 'debit_cents' => 0, 'credit_cents' => 57500, 'line_order' => 2]);
+    app(JournalPoster::class)->post($entry->refresh());
+
+    expect(stcBuckets())->toBe(['paid' => 50000]);
+});
+
+it('treats a bank-feed entry coded to the payable account as a payment', function () {
+    stcEntry(BankStatementImport::class, [[$this->payable, 50000, 0], [$this->bank, 0, 50000]]);
+
+    expect(stcBuckets())->toBe(['payment' => 50000]);
+});
+
+it('keeps the tax on an imported cheque that was made into a cheque here', function () {
+    $cheque = Cheque::create(['bank_account_id' => $this->bank->id, 'cheque_no' => '77', 'cheque_date' => '2026-08-15', 'payee_name' => 'Supplier']);
+    $cheque->lines()->create(['account_id' => $this->expense->id, 'amount_cents' => 10000, 'tax_cents' => 0, 'line_order' => 0]);
+    $cheque->lines()->create(['account_id' => $this->payable->id, 'amount_cents' => 500, 'tax_cents' => 0, 'line_order' => 1]);
+
+    $entry = stcEntry('qbd_import', [[$this->expense, 10000, 0], [$this->payable, 500, 0], [$this->bank, 0, 10500]]);
+    $entry->forceFill(['source_type' => Cheque::class, 'source_id' => $cheque->id, 'source_external_id' => 'hash-77'])->saveQuietly();
+
+    expect(stcBuckets())->toBe(['paid' => 500]);
 });

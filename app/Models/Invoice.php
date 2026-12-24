@@ -4,9 +4,13 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Support\Currency;
+use App\Support\Sales\DocumentDiscount;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -23,11 +27,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $fx_rate
  * @property int|null $home_total_cents
  * @property InvoiceStatus|null $status
+ * @property bool $prices_include_tax
+ * @property string|null $document_discount_pct
+ * @property bool $document_discount_reduces_tax
  */
 #[Fillable([
     'company_id', 'contact_id', 'sales_rep_id', 'sales_order_id', 'invoice_no', 'invoice_date', 'due_date',
     'terms_id', 'status', 'subtotal_cents', 'tax_cents', 'total_cents',
-    'document_discount_cents', 'document_discount_pct',
+    'document_discount_cents', 'document_discount_pct', 'document_discount_reduces_tax', 'prices_include_tax',
     'currency_code', 'fx_rate', 'home_total_cents',
     'amount_paid_cents', 'reconciled_cents', 'memo', 'is_opening_balance',
     'customer_po', 'contract_contact', 'ship_date', 'ship_via', 'fob', 'tracking_no', 'customer_message',
@@ -37,7 +44,7 @@ use Illuminate\Support\Carbon;
 ])]
 class Invoice extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>
@@ -235,6 +242,59 @@ class Invoice extends Model
     }
 
     /**
+     * Whether the customer may see it: it was posted at some point. Not a
+     * draft, whose figures the organization is still working on.
+     */
+    public function isIssued(): bool
+    {
+        return $this->status !== InvoiceStatus::Draft;
+    }
+
+    /**
+     * Each line's share of the discount on the whole invoice, in line order: what it
+     * takes off the line's amount as shown (before tax, or including it where prices
+     * include tax). Zeros when there is no discount.
+     *
+     * @return list<int>
+     */
+    public function documentDiscountShares(): array
+    {
+        $this->loadMissing('lines');
+        $inclusive = (bool) $this->prices_include_tax;
+
+        // What was taken off the prices: where they include tax, their sum less the total
+        // (the discount stored is the part of that which isn't tax, and can be zero or less).
+        $off = $inclusive
+            ? (int) $this->lines->sum('line_total_cents') - (int) $this->total_cents
+            : (int) $this->document_discount_cents;
+
+        return DocumentDiscount::share(
+            $off,
+            $this->lines->map(fn (InvoiceLine $line): int => (int) ($inclusive ? $line->line_total_cents : $line->line_subtotal_cents))->values()->all(),
+        );
+    }
+
+    /**
+     * What each line's tax was charged on, in line order: its amount before tax, less
+     * its share of the discount on the whole invoice. On an older invoice, taxed
+     * before its discount, that is the amount before the discount.
+     *
+     * @return list<int>
+     */
+    public function taxedAmounts(): array
+    {
+        $this->loadMissing('lines');
+        $shares = $this->document_discount_reduces_tax ? $this->documentDiscountShares() : [];
+        $inclusive = (bool) $this->prices_include_tax;
+
+        return $this->lines->values()->map(fn (InvoiceLine $line, int $i): int => match (true) {
+            ($shares[$i] ?? 0) === 0 => (int) $line->line_subtotal_cents,
+            $inclusive => (int) $line->line_total_cents - $shares[$i] - (int) $line->line_tax_cents - (int) $line->secondary_tax_cents,
+            default => (int) $line->line_subtotal_cents - $shares[$i],
+        })->all();
+    }
+
+    /**
      * Recalculate totals from line items and persist.
      */
     public function recalculateTotals(): void
@@ -249,6 +309,7 @@ class Invoice extends Model
             'tax_cents' => $tax,
             // A document-level discount reduces what the customer owes; it posts
             // separately to a contra-revenue account, so gross income is unchanged.
+            // The lines' tax already takes it into account (see DocumentDiscount).
             'total_cents' => $subtotal + $tax - (int) $this->document_discount_cents,
         ])->save();
     }
@@ -269,6 +330,8 @@ class Invoice extends Model
             'total_cents' => 'integer',
             'document_discount_cents' => 'integer',
             'document_discount_pct' => 'decimal:4',
+            'document_discount_reduces_tax' => 'boolean',
+            'prices_include_tax' => 'boolean',
             'home_total_cents' => 'integer',
             'amount_paid_cents' => 'integer',
             'reconciled_cents' => 'integer',

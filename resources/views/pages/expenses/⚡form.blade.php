@@ -10,6 +10,7 @@ use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesPayeeCombo;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Attachment;
 use App\Models\Classification;
@@ -29,6 +30,7 @@ use App\Support\Tax\LineTaxOverrides;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -110,7 +112,7 @@ new #[Title('Expense')] class extends Component
 
         if ($expense && $expense->exists) {
             abort_if($expense->status === ExpenseStatus::Void, 403);
-            abort_if($expense->journal_entry_id, 403, 'Posted expenses cannot be edited. Void and re-create.');
+            abort_if($expense->journal_entry_id, 403, __('Posted expenses cannot be edited. Void and re-create.'));
 
             $this->expense = $expense->load('lines');
             $this->payment_account_id = $expense->payment_account_id;
@@ -184,12 +186,13 @@ new #[Title('Expense')] class extends Component
     /**
      * Default the memo to the supplier's account number, mirroring the cheque
      * flow, and fill blank lines with their default account and tax. The user
-     * can still overwrite any of it.
+     * can still overwrite any of it. A payee who is only a customer has no
+     * such number (Contact::paymentMemoDefault()).
      */
     protected function afterPayeeSelected(Contact $contact): void
     {
-        if ($this->memo === '' && $contact->account_no) {
-            $this->memo = $contact->account_no;
+        if ($this->memo === '' && ($memo = $contact->paymentMemoDefault()) !== null) {
+            $this->memo = $memo;
         }
 
         $this->fillVendorLineDefaults($contact);
@@ -312,10 +315,11 @@ new #[Title('Expense')] class extends Component
             return;
         }
 
-        $this->persist();
-
         try {
-            $poster->post($this->expense);
+            DocumentSave::andPost($this, $this->expense,
+                save: fn () => $this->persist(),
+                post: fn () => $poster->post($this->expense),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postExpense')) {
                 $this->addError('lines', $e->getMessage());
@@ -413,11 +417,14 @@ new #[Title('Expense')] class extends Component
             ], $validated['lines']),
         ], $this->expense);
 
-        if ($this->newAttachments !== []) {
-            app(AttachmentService::class)->upload($this->expense, $this->newAttachments, Auth::id());
-            $this->newAttachments = [];
-            unset($this->attachments);
-        }
+        // Not before the save is committed.
+        DB::afterCommit(function (): void {
+            if ($this->newAttachments !== []) {
+                app(AttachmentService::class)->upload($this->expense, $this->newAttachments, Auth::id());
+                $this->newAttachments = [];
+                unset($this->attachments);
+            }
+        });
     }
 
     /**

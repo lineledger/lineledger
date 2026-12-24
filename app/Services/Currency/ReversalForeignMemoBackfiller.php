@@ -14,6 +14,7 @@ use App\Services\Posting\BillReconciler;
 use App\Services\Posting\CurrencyRevaluationService;
 use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\JournalPoster;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -57,7 +58,7 @@ use stdClass;
  * with: the original's currency and rate, its foreign credit as the debit and its
  * foreign debit as the credit — {@see JournalLine::reversingForeignMemo()}, the
  * same mirror a void now writes. Home amounts are never touched, so balances,
- * reports and the audit chain (whose snapshots hold no foreign columns) are
+ * reports and the audit chain (whose rows are never rewritten) are
  * unchanged. Then each customer and vendor whose control-account lines changed is
  * re-checked once with releaseExcessReconciliation(), which re-opens an invoice or
  * bill a voided credit had closed: the step the void took at the time, but
@@ -171,7 +172,7 @@ class ReversalForeignMemoBackfiller
             ];
         };
 
-        return $dryRun ? $run() : DB::transaction($run);
+        return $dryRun ? $run() : OrganizationTurn::aside(fn (): mixed => DB::transaction($run));
     }
 
     /**

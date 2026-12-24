@@ -2,12 +2,14 @@
 
 use App\Enums\AccountSubtype;
 use App\Exceptions\Inventory\InsufficientStockException;
+use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockLayer;
 use App\Services\Inventory\FifoCostingService;
 use App\Services\Inventory\MovementContext;
+use App\Services\Inventory\StockValuation;
 use Carbon\CarbonImmutable;
 
 beforeEach(function () {
@@ -102,5 +104,37 @@ it('refuses to reverse a receipt whose layer has been consumed', function () {
     $this->fifo->recordIssue($this->item, '10', MovementContext::for($this->today));
 
     expect(fn () => $this->fifo->reverse($receipt))
-        ->toThrow(RuntimeException::class, 'partially consumed');
+        ->toThrow(StockInUseException::class, '10 of 100');
+});
+
+it('gives back exactly what a layer cost when all of it is sold', function () {
+    $this->fifo->recordReceipt($this->item, '3', 333, MovementContext::for($this->today), 1000);
+
+    $costs = [];
+    foreach (range(1, 3) as $_) {
+        $costs[] = $this->fifo->recordIssue($this->item, '1', MovementContext::for($this->today))['cost_cents'];
+    }
+
+    expect(array_sum($costs))->toBe(1000)
+        ->and(StockLayer::query()->where('item_id', $this->item->id)->value('value_remaining_cents'))->toBe(0);
+});
+
+it('values a layer from before its value was kept at quantity times unit cost', function () {
+    $this->fifo->recordReceipt($this->item, '10', 500, MovementContext::for($this->today));
+    $this->fifo->recordIssue($this->item, '4', MovementContext::for($this->today));
+    StockLayer::query()->where('item_id', $this->item->id)->update(['value_remaining_cents' => null]);
+
+    expect(app(StockValuation::class)->ofLayers($this->item->id))->toBe(['qty' => 6.0, 'value_cents' => 3000])
+        ->and($this->fifo->recordIssue($this->item, '2', MovementContext::for($this->today))['cost_cents'])->toBe(1000)
+        ->and(app(StockValuation::class)->ofLayers($this->item->id))->toBe(['qty' => 4.0, 'value_cents' => 2000]);
+});
+
+it('refuses to reverse the same movement twice', function () {
+    $this->fifo->recordReceipt($this->item, '10', 500, MovementContext::for($this->today));
+    $issue = $this->fifo->recordIssue($this->item, '4', MovementContext::for($this->today))['movement'];
+
+    $this->fifo->reverse($issue);
+
+    expect(fn () => $this->fifo->reverse($issue))->toThrow(RuntimeException::class, 'already been reversed');
+    expect((float) $this->item->fresh()->qty_on_hand_cached)->toBe(10.0);
 });

@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Actions\Webhooks\PauseWebhookEndpoints;
 use App\Concerns\BelongsToCompany;
 use App\Enums\ApiResource;
+use App\Support\Locales;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -11,12 +13,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /**
+ * @property list<string>|null $abilities
+ * @property string|null $connected_app_host where a key made on the connect screen was sent; null for one created by hand
  * @property CarbonInterface|null $last_used_at
  * @property CarbonInterface|null $revoked_at
  * @property CarbonInterface|null $expires_at
  */
 #[Fillable([
-    'company_id', 'created_by_user_id', 'unattributed', 'label',
+    'company_id', 'created_by_user_id', 'unattributed', 'label', 'connected_app_host',
     'prefix', 'token_hash', 'last_four', 'abilities',
     'last_used_at', 'revoked_at', 'expires_at',
 ])]
@@ -67,7 +71,8 @@ class CompanyApiKey extends Model
      *  - an exact grant matches;
      *  - a `:write` grant satisfies the matching `:read` requirement;
      *  - a parent-domain grant satisfies any resource scope under it (so
-     *    `sales:write` covers `invoices:write`, `customers:read`, …).
+     *    `sales:write` covers `invoices:write`, `customers:read`, …). A resource
+     *    with no domain (ApiResource::domain()) is only ever granted by name.
      */
     public function hasAbility(string $required): bool
     {
@@ -104,6 +109,22 @@ class CompanyApiKey extends Model
         return false;
     }
 
+    /**
+     * Whether these scopes would let the key do something it can't do now. No
+     * scopes at all is full access, so clearing them widens every key that has
+     * any.
+     *
+     * @param  array<int, string>  $abilities
+     */
+    public function isWidenedBy(array $abilities): bool
+    {
+        if (empty($this->abilities)) {
+            return false;
+        }
+
+        return $abilities === [] || array_any($abilities, fn (string $ability): bool => ! $this->hasAbility($ability));
+    }
+
     public function isActive(): bool
     {
         return $this->revoked_at === null
@@ -115,6 +136,11 @@ class CompanyApiKey extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
+    /**
+     * Revoke the key. The webhook endpoints it registered are paused with it:
+     * a revoked (or rotated) key must not leave a feed of events running to an
+     * address its holder chose.
+     */
     public function revoke(): void
     {
         if ($this->revoked_at) {
@@ -122,6 +148,8 @@ class CompanyApiKey extends Model
         }
 
         $this->forceFill(['revoked_at' => now()])->save();
+
+        app(PauseWebhookEndpoints::class)->forApiKey($this, Locales::storedReason(fn (): string => __('The API key that registered this endpoint was revoked or replaced.')));
     }
 
     public function touchUsage(): void

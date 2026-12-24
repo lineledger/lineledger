@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Enums\AccountRole;
 use App\Enums\AccountSubtype;
 use App\Enums\Country;
 use App\Enums\TaxAppliesTo;
@@ -113,6 +114,8 @@ class CompanyObserver
                 'subtype' => $subtype,
                 'normal_balance' => $subtype->type()->normalBalance(),
                 'is_system' => $row['is_system'] ?? false,
+                // Only a copied chart names it: its account may have been renamed.
+                'system_role' => AccountRole::tryFrom($row['system_role'] ?? ''),
                 'is_active' => true,
                 'description' => $row['description'] ?? null,
                 'gifi_code' => $row['gifi_code'] ?? null,
@@ -238,7 +241,9 @@ class CompanyObserver
      * company in a province that levies it — a provincial tax agency pointed at the
      * PST Payable account (2210) plus its tax code. Gated on that account existing,
      * so a company that opted out (no 2210 in its chart) is left untouched,
-     * mirroring how the federal codes are gated on the GST/HST account.
+     * mirroring how the federal codes are gated on the GST/HST account. An account
+     * copied from another organization that was for another province's tax is left
+     * alone too: the province's agency on it would contradict its name.
      * Recoverability follows the tax: PST/RST are not input credits; QST is.
      */
     protected function seedProvincialSalesTax(Company $company): void
@@ -260,7 +265,7 @@ class CompanyObserver
             ->where('code', '2210')
             ->first();
 
-        if (! $pstPayable) {
+        if (! $pstPayable || ! $this->collectsTax($company, $pstPayable, $pst)) {
             return;
         }
 
@@ -281,5 +286,25 @@ class CompanyObserver
             'applies_to' => TaxAppliesTo::Both,
             'is_active' => true,
         ]);
+    }
+
+    /**
+     * Whether the 2210 account is for this province's tax. Always, unless the
+     * chart was copied from an organization in another province: then the account
+     * must have the name this province's account gets, or have collected for its
+     * agency there. Within a province the names don't matter, since people change
+     * them.
+     */
+    private function collectsTax(Company $company, Account $account, ProvincialSalesTax $pst): bool
+    {
+        foreach ($company->pendingChartAccounts ?? [] as $row) {
+            if ((string) $row['code'] === $account->code && isset($row['tax_agencies'])) {
+                return ($row['source_region'] ?? null) === $pst->value
+                    || $row['name'] === $pst->payableAccountName()
+                    || in_array($pst->agencyName(), $row['tax_agencies'], true);
+            }
+        }
+
+        return true;
     }
 }

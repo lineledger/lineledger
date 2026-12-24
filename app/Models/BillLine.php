@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int|null $line_discount_cents
+ * @property string|null $line_discount_pct
+ * @property int|null $class_id
+ * @property int|null $location_id
  */
 #[Fillable([
     'bill_id', 'item_id', 'purchase_order_line_id', 'account_id', 'description',

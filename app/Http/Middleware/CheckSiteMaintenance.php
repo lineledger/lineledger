@@ -30,6 +30,7 @@ class CheckSiteMaintenance
         'login',
         'logout',
         'two-factor-challenge',
+        'auth/sso/*',      // Single sign-on.
         'forgot-password',
         'reset-password',
         'reset-password/*',

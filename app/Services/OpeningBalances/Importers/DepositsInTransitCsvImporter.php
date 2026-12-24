@@ -6,12 +6,12 @@ use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\OpeningBalanceState;
+use App\Services\Migration\Csv\CsvDates;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\Importers\CompanyCsvImporter;
 use App\Services\Migration\ImportResult;
 use App\Services\OpeningBalances\DepositInTransitSync;
 use App\Services\OpeningBalances\OpeningBalanceJournalSynchronizer;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -59,7 +59,7 @@ class DepositsInTransitCsvImporter implements CompanyCsvImporter
         $state = OpeningBalanceState::for($company);
 
         if (! $state) {
-            return new ImportResult($dryRun, [], [['row' => 0, 'message' => 'Open the Opening Balances workspace first.']]);
+            return new ImportResult($dryRun, [], [['row' => 0, 'message' => __('Open the Opening Balances workspace first.')]]);
         }
 
         try {
@@ -78,39 +78,38 @@ class DepositsInTransitCsvImporter implements CompanyCsvImporter
             ->get()
             ->keyBy('code');
 
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['amount']));
+        $dates = CsvDates::inRows($company->jurisdiction, $rows, ['deposit_date']);
+
         foreach ($rows as $i => $row) {
             $rowNum = $i + 2;
             $bank = $banks->get($row['bank_account_code']);
-            $amount = CsvParser::parseCents($row['amount']);
+            $amount = CsvParser::parseCents($row['amount'], $mark);
 
             if (! $bank) {
-                $errors[] = ['row' => $rowNum, 'message' => "Bank account code '{$row['bank_account_code']}' not found (must be a bank-subtype account)."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Bank account code \':code\' not found (must be a bank-subtype account).', ['code' => $row['bank_account_code']])];
 
                 continue;
             }
 
             if ($bank->currency_code !== null && ! $company->isHomeCurrency($bank->currency_code)) {
-                $errors[] = ['row' => $rowNum, 'message' => "Bank '{$bank->name}' is a foreign-currency account — record its opening items with a journal entry instead."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Bank \':name\' is a foreign-currency account — record its opening items with a journal entry instead.', ['name' => $bank->name])];
 
                 continue;
             }
 
             if ($amount === null || $amount <= 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'amount must be greater than zero.'];
+                $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['amount' => $amount]) ?? __('amount must be greater than zero.')];
 
                 continue;
             }
 
-            $date = null;
-
-            try {
-                $date = $row['deposit_date'] ? CarbonImmutable::parse($row['deposit_date']) : null;
-            } catch (Throwable) {
-                // handled below
-            }
+            $date = $dates->read($row['deposit_date']);
 
             if (! $date) {
-                $errors[] = ['row' => $rowNum, 'message' => 'deposit_date is required (YYYY-MM-DD).'];
+                $errors[] = ['row' => $rowNum, 'message' => $row['deposit_date'] === null
+                    ? __('deposit_date is required (YYYY-MM-DD).')
+                    : CsvDates::error('deposit_date', $row['deposit_date'])];
 
                 continue;
             }
@@ -125,7 +124,7 @@ class DepositsInTransitCsvImporter implements CompanyCsvImporter
 
             $preview[] = [
                 'row' => $rowNum,
-                'name' => trim(($row['description'] ?? '') !== '' ? $row['description'] : 'Deposit').' — '.$date->toDateString(),
+                'name' => trim(($row['description'] ?? '') !== '' ? $row['description'] : __('Deposit')).' — '.CsvDates::label($date),
                 'action' => 'create',
                 'amount' => CsvParser::centsLabel($amount),
             ];
@@ -138,7 +137,7 @@ class DepositsInTransitCsvImporter implements CompanyCsvImporter
         ];
 
         if ($dryRun || $errors !== [] || $accepted === []) {
-            return new ImportResult($dryRun, $preview, $errors, [], $summary);
+            return new ImportResult($dryRun, $preview, $errors, [], $summary, $dates->warnings());
         }
 
         try {
@@ -150,7 +149,7 @@ class DepositsInTransitCsvImporter implements CompanyCsvImporter
 
             $this->synchronizer->applyQuietly($state->refresh());
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult($dryRun, $preview, $errors, [], $summary);

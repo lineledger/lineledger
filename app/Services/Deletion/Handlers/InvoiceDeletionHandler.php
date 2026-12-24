@@ -4,13 +4,16 @@ namespace App\Services\Deletion\Handlers;
 
 use App\Enums\DeletableDocumentType;
 use App\Enums\EstimateStatus;
+use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Services\Deletion\BankFeedReferences;
 use App\Services\Deletion\DeletionBlocker;
 use App\Services\Deletion\DeletionHandler;
 use App\Services\Deletion\DeletionWork;
+use App\Services\Deletion\OwnsChildEntries;
 use App\Services\Deletion\SnapshotValue;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -21,9 +24,16 @@ use InvalidArgumentException;
  * and payment requests go with it; the estimate it was converted from, the
  * time entries billed on it and refunds started from it are freed, and bank-feed
  * suggestions to apply a payment to it are dropped.
+ *
+ * The payments its own Payment lines recorded (paid_on_invoice_id, see
+ * InvoicePaymentLineSync) are the invoice's: they and their entries go with it,
+ * unless one of them is blocked the way a payment deleted on its own would be
+ * (a deposit holding it, a refund of it, ...).
  */
-final class InvoiceDeletionHandler implements DeletionHandler
+final class InvoiceDeletionHandler implements DeletionHandler, OwnsChildEntries
 {
+    public function __construct(private readonly CustomerReceiptDeletionHandler $receipts) {}
+
     public function type(): DeletableDocumentType
     {
         return DeletableDocumentType::Invoice;
@@ -33,7 +43,22 @@ final class InvoiceDeletionHandler implements DeletionHandler
     {
         $entryId = $document->getAttribute('journal_entry_id');
 
-        return $entryId !== null ? [(int) $entryId] : [];
+        return array_values(array_unique(array_merge(
+            $entryId !== null ? [(int) $entryId] : [],
+            $this->ownPayments($document)->whereNotNull('journal_entry_id')->pluck('journal_entry_id')->map(fn ($id): int => (int) $id)->all(),
+        )));
+    }
+
+    /**
+     * The payments its Payment lines recorded, posted or voided.
+     */
+    public function childEntrySources(Model $document): array
+    {
+        return $this->ownPayments($document)
+            ->pluck('id')
+            ->map(fn ($id): array => [CustomerReceipt::class, (int) $id])
+            ->values()
+            ->all();
     }
 
     public function blockers(Model $document): array
@@ -46,6 +71,9 @@ final class InvoiceDeletionHandler implements DeletionHandler
         $applications = DB::table('receipt_applications as a')
             ->join('customer_receipts as r', 'r.id', '=', 'a.customer_receipt_id')
             ->where('a.invoice_id', $invoice->id)
+            // Its own payments go with it; what would block deleting one of
+            // them on its own blocks this delete instead (below).
+            ->where(fn ($query) => $query->whereNull('r.paid_on_invoice_id')->orWhere('r.paid_on_invoice_id', '!=', $invoice->id))
             ->orderBy('r.id')
             ->get(['r.id', 'r.receipt_no', 'r.deleted_at']);
 
@@ -54,6 +82,10 @@ final class InvoiceDeletionHandler implements DeletionHandler
                 __('Receipt :no is applied to this invoice. Delete that receipt, or take this invoice off it, first.', ['no' => (string) $receipt->receipt_no]),
                 $receipt->deleted_at === null ? route('receipts.show', ['company' => $company->slug, 'receipt' => $receipt->id]) : null,
             );
+        }
+
+        foreach ($this->ownPayments($invoice) as $payment) {
+            array_push($blockers, ...$this->receipts->dependentBlockers($payment));
         }
 
         if ((int) $invoice->reconciled_cents > 0) {
@@ -157,6 +189,11 @@ final class InvoiceDeletionHandler implements DeletionHandler
         DB::table('invoice_payment_requests')->where('invoice_id', $invoice->id)->delete();
         DB::table('invoice_lines')->where('invoice_id', $invoice->id)->delete();
 
+        foreach ($this->ownPayments($invoice) as $payment) {
+            DB::table('receipt_applications')->where('customer_receipt_id', $payment->id)->delete();
+            $payment->forceDelete();
+        }
+
         $invoice->forceDelete();
     }
 
@@ -179,6 +216,19 @@ final class InvoiceDeletionHandler implements DeletionHandler
         }
 
         return array_values(array_unique($ids));
+    }
+
+    /**
+     * @return Collection<int, CustomerReceipt>
+     */
+    private function ownPayments(Model $document): Collection
+    {
+        return CustomerReceipt::withoutGlobalScopes()
+            ->withTrashed()
+            ->where('company_id', $document->getAttribute('company_id'))
+            ->where('paid_on_invoice_id', $document->getKey())
+            ->orderBy('id')
+            ->get();
     }
 
     private function own(Model $document): Invoice

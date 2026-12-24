@@ -1,16 +1,15 @@
 <?php
 
-use App\Concerns\PasswordValidationRules;
 use App\Livewire\Actions\Logout;
 use App\Models\Company;
 use App\Models\User;
+use App\Support\Security\IdentityConfirmation;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 new class extends Component {
-    use PasswordValidationRules;
-
     public string $password = '';
 
     /**
@@ -34,8 +33,12 @@ new class extends Component {
         }
 
         $this->validate([
-            'password' => $this->currentPasswordRules(),
+            'password' => [Rule::requiredIf(! IdentityConfirmation::usesProvider($user)), 'string'],
         ]);
+
+        if (! IdentityConfirmation::passes($user, $this->password)) {
+            throw ValidationException::withMessages(['password' => IdentityConfirmation::refusal($user)]);
+        }
 
         tap(Auth::user(), $logout(...))->delete();
 
@@ -49,7 +52,7 @@ new class extends Component {
             <flux:heading size="lg">{{ __('Are you sure you want to delete your account?') }}</flux:heading>
 
             <flux:subheading>
-                {{ __('Once your account is deleted, all of its resources and data will be permanently deleted. Please enter your password to confirm you would like to permanently delete your account.') }}
+                {{ __('Once your account is deleted, all of its resources and data will be permanently deleted. Please confirm it\'s you to permanently delete your account.') }}
             </flux:subheading>
         </div>
 
@@ -59,7 +62,7 @@ new class extends Component {
             </flux:callout>
         @enderror
 
-        <flux:input wire:model="password" :label="__('Password')" type="password" viewable />
+        <x-identity-confirmation model="password" viewable />
 
         <div class="flex justify-end space-x-2 rtl:space-x-reverse">
             <flux:modal.close>

@@ -24,6 +24,7 @@ final class PaymentMethodReferenceRegistry
             ['table' => 'expenses', 'column' => 'payment_method_id'],
             ['table' => 'tax_return_payments', 'column' => 'payment_method_id'],
             ['table' => 'contacts', 'column' => 'preferred_payment_method_id'],
+            ['table' => 'items', 'column' => 'payment_method_id'],
         ];
     }
 

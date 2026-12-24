@@ -91,7 +91,7 @@ final class BundleExtractor
                 || in_array('..', explode('/', $normalized), true)
             ) {
                 throw new BundleValidationException(
-                    "Refusing to extract unsafe archive entry: {$name}"
+                    __('Refusing to extract unsafe archive entry: :name', ['name' => $name])
                 );
             }
         }
@@ -180,7 +180,7 @@ final class BundleExtractor
 
             // A damaged entry reads short; one that lied about its size, long.
             if ($written === false || $written !== (int) ($zip->statIndex($i)['size'] ?? -1)) {
-                throw new BundleValidationException("The backup is damaged: {$name} could not be read in full.");
+                throw new BundleValidationException(__('The backup is damaged: :name could not be read in full.', ['name' => $name]));
             }
 
             $budget -= $written;

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CompanyRole;
@@ -12,6 +13,7 @@ use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\MemorizedReport;
+use App\Models\TaxCode;
 use App\Models\User;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\BillPoster;
@@ -66,6 +68,7 @@ function cashBasisInvoice(Contact $customer, CarbonImmutable $date, array $lines
             'unit_price_cents' => $cents,
             'line_subtotal_cents' => $cents,
             'line_tax_cents' => $i === 0 ? $taxCents : 0,
+            'tax_code_id' => $i === 0 && $taxCents > 0 ? TaxCode::query()->where('code', 'GST')->value('id') : null,
             'line_total_cents' => $cents + ($i === 0 ? $taxCents : 0),
             'line_order' => $i,
         ]);
@@ -218,8 +221,8 @@ it('drops income from the cash basis when the receipt is voided', function () {
 it('converts a foreign invoice slice at the invoice locked rate', function () {
     $income = Account::query()->where('subtype', AccountSubtype::Income->value)->first();
 
-    // Built directly (no posting stack): step 2 only reads the application,
-    // the posted receipt's date, and the invoice's lines/total/rate.
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+
     $invoice = Invoice::create([
         'contact_id' => $this->customer->id,
         'invoice_no' => 'INV-FX',
@@ -227,9 +230,6 @@ it('converts a foreign invoice slice at the invoice locked rate', function () {
         'due_date' => $this->p1Start->addDays(32),
         'currency_code' => 'USD',
         'fx_rate' => '1.35',
-        'status' => 'posted',
-        'subtotal_cents' => 100000,
-        'total_cents' => 100000,
     ]);
     $invoice->lines()->create([
         'account_id' => $income->id,
@@ -241,6 +241,7 @@ it('converts a foreign invoice slice at the invoice locked rate', function () {
         'line_total_cents' => 100000,
         'line_order' => 0,
     ]);
+    app(InvoicePoster::class)->post($invoice);
 
     $receipt = CustomerReceipt::create([
         'contact_id' => $this->customer->id,
@@ -249,10 +250,10 @@ it('converts a foreign invoice slice at the invoice locked rate', function () {
         'amount_cents' => 100000,
         'currency_code' => 'USD',
         'fx_rate' => '1.40',
-        'status' => 'posted',
         'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->value('id'),
     ]);
     $receipt->applications()->create(['invoice_id' => $invoice->id, 'amount_cents' => 100000]);
+    app(ReceiptPoster::class)->post($receipt->fresh('applications'));
 
     $p2 = cashBasisMap($this->company, $this->p2Start, $this->p2End);
 

@@ -3,7 +3,9 @@
 use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -39,17 +41,14 @@ new #[Title('Dues Revenue by Level')] class extends Component {
         return Invoice::query()
             ->whereNotNull('member_id')
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value, InvoiceStatus::Paid->value])
-            ->whereBetween('invoice_date', [
-                CarbonImmutable::parse($this->from)->toDateString(),
-                CarbonImmutable::parse($this->to)->toDateString(),
-            ])
+            ->whereBetween('invoice_date', DateBounds::between(CarbonImmutable::parse($this->from), CarbonImmutable::parse($this->to)))
             ->with('member.level:id,name')
-            ->get(['id', 'member_id', 'total_cents'])
+            ->get(['id', 'member_id', 'total_cents', 'currency_code', 'fx_rate'])
             ->groupBy(fn (Invoice $i) => $i->member?->level?->name ?? __('No level'))
             ->map(fn ($group, string $level) => [
                 'level' => $level,
                 'count' => $group->count(),
-                'total_cents' => (int) $group->sum('total_cents'),
+                'total_cents' => (int) $group->sum(fn (Invoice $i): int => HomeCurrency::of($this->company, $i, (int) $i->total_cents)),
             ])
             ->sortByDesc('total_cents')
             ->values()

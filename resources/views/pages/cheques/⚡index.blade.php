@@ -141,7 +141,7 @@ new #[Title('Cheques')] class extends Component {
                     @switch($cheque['status'])
                         @case('draft') <flux:badge size="sm" color="amber">{{ __('Draft') }}</flux:badge> @break
                         @case('posted') <flux:badge size="sm" color="green">{{ __('Posted') }}</flux:badge> @break
-                        @case('void') <flux:badge size="sm" color="zinc">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge size="sm" color="zinc">{{ \App\Enums\ChequeStatus::Void->label() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ $cheque['payee_name'] }}</div>
@@ -203,7 +203,7 @@ new #[Title('Cheques')] class extends Component {
                             @switch($cheque['status'])
                                 @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                 @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Enums\ChequeStatus::Void->label() }}</flux:badge> @break
                             @endswitch
                         </td>
                         <td class="px-4 py-2 text-right">

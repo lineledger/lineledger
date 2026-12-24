@@ -7,6 +7,9 @@ use App\Enums\Country;
 use App\Enums\Industry;
 use App\Enums\OrganizationType;
 use App\Models\Account;
+use App\Models\Company;
+use App\Models\TaxAgency;
+use App\Scopes\CompanyScope;
 use App\Support\Tax\ProvincialSalesTax;
 use LogicException;
 
@@ -137,7 +140,7 @@ class ChartTemplateBuilder
      *
      * @param  list<array<string, mixed>>  $previewRows
      * @param  list<string>  $selectedCodes
-     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, description?: string, gifi_code?: string, parent_code?: string}>
+     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, system_role?: string, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>, source_region?: string}>
      */
     public static function toSeedRows(array $previewRows, array $selectedCodes): array
     {
@@ -157,9 +160,12 @@ class ChartTemplateBuilder
                     'name' => $row['name'],
                     'subtype' => $row['subtype'],
                     'is_system' => $row['is_system'],
+                    'system_role' => $row['system_role'] ?? null,
                     'description' => $row['description'] ?? null,
                     'gifi_code' => $row['gifi_code'] ?? null,
                     'parent_code' => $row['parent_code'] ?? null,
+                    'tax_agencies' => $row['tax_agencies'] ?? null,
+                    'source_region' => $row['source_region'] ?? null,
                 ],
                 fn ($value) => $value !== null,
             );
@@ -175,16 +181,31 @@ class ChartTemplateBuilder
      * and additionally carries gifi_code and the parent link (as parent_code,
      * since account ids differ in the new company but codes are unique per
      * company). System accounts are locked on, exactly like a built core chart.
+     * Each row also names the source's province and the tax agencies that collect
+     * into the account, so the new organization can tell whose tax a copied
+     * account was for.
      *
      * @param  iterable<Account>  $accounts
-     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, description: string|null, gifi_code: string|null, parent_code: string|null, locked: bool, default_selected: bool}>
+     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, system_role: string|null, description: string|null, gifi_code: string|null, parent_code: string|null, tax_agencies: list<string>, source_region: string|null, locked: bool, default_selected: bool}>
      */
     public static function fromCompanyAccounts(iterable $accounts): array
     {
         $codeById = [];
+        $companyIds = [];
         foreach ($accounts as $a) {
             $codeById[$a->id] = $a->code;
+            $companyIds[$a->company_id] = true;
         }
+
+        $regionByCompany = Company::query()->whereKey(array_keys($companyIds))->pluck('address_region', 'id');
+
+        // The source is another organization, so its agencies are outside the
+        // tenant scope; its own accounts are what limits them.
+        $agenciesByAccount = TaxAgency::withoutGlobalScope(CompanyScope::class)
+            ->whereIn('payable_account_id', array_keys($codeById))
+            ->orderBy('id')
+            ->get(['id', 'name', 'payable_account_id'])
+            ->groupBy('payable_account_id');
 
         $rows = [];
         foreach ($accounts as $a) {
@@ -195,9 +216,12 @@ class ChartTemplateBuilder
                 // to AccountSubtype, but static analysis reads the raw string column.
                 'subtype' => AccountSubtype::from((string) $a->getRawOriginal('subtype')),
                 'is_system' => (bool) $a->is_system,
+                'system_role' => $a->getRawOriginal('system_role'),
                 'description' => $a->description,
                 'gifi_code' => $a->gifi_code,
                 'parent_code' => $a->parent_id !== null ? ($codeById[$a->parent_id] ?? null) : null,
+                'tax_agencies' => array_values($agenciesByAccount->get($a->id)?->pluck('name')->all() ?? []),
+                'source_region' => $regionByCompany->get($a->company_id),
                 'locked' => (bool) $a->is_system,
                 'default_selected' => true,
             ];

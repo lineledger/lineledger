@@ -244,16 +244,18 @@ final class BackupTableRegistry
             // classifications/locations, all in core above), so order among sales is free.
             ['table' => 'invoice_templates', 'model' => InvoiceTemplate::class, 'group' => 'sales'],
             ['table' => 'invoice_template_lines', 'model' => InvoiceTemplateLine::class, 'group' => 'sales'],
+            // Pay-now sales receipts. Exported before credit memos, because the
+            // credit memo of a refund names the receipt it gives back
+            // (credit_memos.sales_receipt_id), and before deposits so a UF-parked
+            // receipt that a deposit_line references resolves on restore.
+            ['table' => 'sales_receipts', 'model' => SalesReceipt::class, 'group' => 'sales'],
+            ['table' => 'sales_receipt_lines', 'model' => SalesReceiptLine::class, 'group' => 'sales'],
             ['table' => 'credit_memos', 'model' => CreditMemo::class, 'group' => 'sales'],
             ['table' => 'credit_memo_lines', 'model' => CreditMemoLine::class, 'group' => 'sales'],
             ['table' => 'customer_receipts', 'model' => CustomerReceipt::class, 'group' => 'sales'],
             // receipt_applications has no company_id (scoped via parent receipt) but
             // is included to round-trip the AR application graph.
             ['table' => 'receipt_applications', 'model' => ReceiptApplication::class, 'group' => 'sales'],
-            // Pay-now sales receipts. Exported before deposits so a UF-parked
-            // receipt that a deposit_line references resolves on restore.
-            ['table' => 'sales_receipts', 'model' => SalesReceipt::class, 'group' => 'sales'],
-            ['table' => 'sales_receipt_lines', 'model' => SalesReceiptLine::class, 'group' => 'sales'],
             ['table' => 'deposits', 'model' => Deposit::class, 'group' => 'sales'],
             ['table' => 'deposit_lines', 'model' => DepositLine::class, 'group' => 'sales'],
             ['table' => 'donation_receipts', 'model' => DonationReceipt::class, 'group' => 'sales'],
@@ -495,6 +497,37 @@ final class BackupTableRegistry
             // Edit-lock leases (who is editing which record right now). Short-lived
             // coordination state keyed by record ids that change on restore.
             ['table' => 'edit_locks', 'reason' => 'ephemeral edit-lock leases'],
+
+            // Idempotency-Key claims and the responses a retry replays. Kept a
+            // day, keyed by API keys and record ids that change on restore.
+            ['table' => 'api_idempotency_keys', 'reason' => 'ephemeral API retry state; expires after 24 hours'],
+
+            // One-time codes from the connect screen, each good for 10 minutes.
+            // A restored copy must not hand out a key for a connection approved
+            // in the original.
+            ['table' => 'api_connect_codes', 'reason' => 'ephemeral connect codes; each expires after 10 minutes'],
+            // The row an organization's API writes lock to take turns. No data in
+            // it; a restored organization's first API write makes its own.
+            ['table' => 'api_write_locks', 'reason' => 'lock row that writes take turns on; holds no data and is made on first use'],
+
+            // Deletion tombstones for API sync clients. They name record ids,
+            // which change on restore, so a restored organization starts a
+            // fresh sync instead (documented in the API guide).
+            ['table' => 'api_tombstones', 'reason' => 'API sync tombstones; ids change on restore, so clients resync'],
+
+            // Who asked to join, and which email domains may ask. A restored copy
+            // must not start offering itself to people beside the original; its
+            // owner turns that on again.
+            ['table' => 'company_join_requests', 'reason' => 'pending requests to join; they grant nothing and name people on this install'],
+            ['table' => 'company_join_domains', 'reason' => 'who may ask to join; a restored copy must not be offered beside the original'],
+
+            // Webhook endpoints, their signing secrets and their delivery log. A
+            // restored copy of an organization must not start calling the
+            // original's receivers, least of all with the original's secrets, so
+            // endpoints are registered afresh after a restore. Deliveries first:
+            // they reference endpoints, and PurgeCompany deletes in this order.
+            ['table' => 'webhook_deliveries', 'reason' => 'webhook delivery log and retry queue; belongs to endpoints that are not restored'],
+            ['table' => 'webhook_endpoints', 'reason' => 'outbound webhook endpoints and secrets; a restored copy must not call the original\'s receivers'],
         ];
     }
 }

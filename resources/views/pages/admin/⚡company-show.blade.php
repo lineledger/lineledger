@@ -13,7 +13,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Site Admin — Company')] class extends Component {
+new #[Title('Site Admin — Organization')] class extends Component {
     public Company $company;
 
     public string $purgeName = '';
@@ -108,9 +108,11 @@ new #[Title('Site Admin — Company')] class extends Component {
         // surviving trace of the company.
         $recorder->record(SecurityEvent::CompanyPurged, auth()->user(), metadata: $this->companyMetadata());
 
-        app(PurgeCompany::class)->handle($this->company);
+        $left = app(PurgeCompany::class)->handle($this->company);
 
-        Flux::toast(variant: 'success', text: __(':name permanently deleted.', ['name' => $this->company->name]));
+        $left === []
+            ? Flux::toast(variant: 'success', text: __(':name permanently deleted.', ['name' => $this->company->name]))
+            : Flux::toast(variant: 'warning', duration: 0, text: trans_choice(':name was permanently deleted, but :count of its files could not be deleted from storage. The log names it.|:name was permanently deleted, but :count of its files could not be deleted from storage. The log names them.', count($left), ['name' => $this->company->name, 'count' => count($left)]));
 
         $this->redirectRoute('admin.companies', navigate: true);
     }
@@ -137,12 +139,12 @@ new #[Title('Site Admin — Company')] class extends Component {
 
 <x-pages::admin.layout
     :heading="$company->name"
-    :subheading="__('Operator-only controls for this specific company.')"
+    :subheading="__('Operator-only controls for this specific organization.')"
     content-class="max-w-3xl"
 >
     <div class="mb-4">
         <flux:link :href="route('admin.companies')" wire:navigate variant="ghost">
-            ← {{ __('All companies') }}
+            ← {{ __('All organizations') }}
         </flux:link>
     </div>
 
@@ -205,7 +207,7 @@ new #[Title('Site Admin — Company')] class extends Component {
                     @endif
                 </div>
                 <flux:text class="mt-1 text-sm text-muted-foreground">
-                    {{ __('Grant payroll to this company even when the platform-wide Payroll section is turned off. Implicitly enables the per-company payroll feature.') }}
+                    {{ __('Grant payroll to this organization even when the platform-wide Payroll section is turned off. Implicitly enables the per-organization payroll feature.') }}
                 </flux:text>
                 @if ($company->payroll_admin_enabled_at)
                     <flux:text class="mt-2 text-xs text-muted-foreground">

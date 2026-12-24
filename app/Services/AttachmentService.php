@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Attachment;
 use App\Rules\WithinAttachmentQuota;
+use App\Support\Database\OrganizationTurn;
 use App\Support\Storage\AttachmentQuota;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Database\Eloquent\Model;
@@ -77,7 +78,9 @@ class AttachmentService
 
         $created = 0;
 
-        DB::transaction(function () use ($attachable, $uploads, $uploaderId, &$created) {
+        // Aside: the files may go to object storage over the network, and
+        // nobody's save should wait for that. Nothing here takes a number.
+        OrganizationTurn::aside(fn () => DB::transaction(function () use ($attachable, $uploads, $uploaderId, &$created) {
             foreach ($uploads as $upload) {
                 if (! $upload instanceof TemporaryUploadedFile) {
                     continue;
@@ -118,7 +121,7 @@ class AttachmentService
 
                 $created++;
             }
-        });
+        }));
 
         return $created;
     }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Support\Http\CanonicalUrl;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\Yaml\Yaml;
 
@@ -13,6 +14,10 @@ use Symfony\Component\Yaml\Yaml;
  * Operation objects cannot be JSON references, so reusable operation fragments
  * are stored under the `components.x-ops` extension and inlined here before the
  * document is returned.
+ *
+ * `$self` (OpenAPI 3.2) names the document's own public URL. It is built on
+ * APP_URL rather than the request's host, and only here, because the YAML
+ * can't know which install serves it.
  */
 class OpenApiController extends Controller
 {
@@ -43,6 +48,8 @@ class OpenApiController extends Controller
         unset($item);
 
         unset($spec['components']['x-ops']);
+
+        $spec = ['openapi' => $spec['openapi'], '$self' => CanonicalUrl::route('api.v1.openapi')] + $spec;
 
         return response()->json($spec, 200, [], JSON_UNESCAPED_SLASHES);
     }

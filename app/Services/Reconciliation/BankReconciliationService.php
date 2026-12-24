@@ -4,19 +4,25 @@ namespace App\Services\Reconciliation;
 
 use App\Actions\Accounting\UpdateJournalEntryHeader;
 use App\Enums\BankReconciliationStatus;
+use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReconciliationOutOfBalanceException;
 use App\Models\Account;
 use App\Models\BankReconciliation;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Models\TaxAgency;
+use App\Models\TaxCode;
 use App\Models\User;
 use App\Services\Banking\AccountCurrencyAmounts;
 use App\Services\Currency\ExchangeRateService;
 use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
+use App\Services\Tax\TaxPeriodLockGuard;
 use App\Support\Currency;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -33,6 +39,13 @@ use RuntimeException;
  *                linked line, and delete the rec row. Only the latest completed
  *                rec for an account may be undone.
  *
+ * A service charge or interest entry that is replaced or taken back is reversed
+ * on its own date, so the statement's period is left with what the bank really
+ * charged or paid. When that period is closed, the change is refused.
+ *
+ * A ledger line belongs to one reconciliation: one that another has cleared can
+ * be neither ticked nor counted ({@see self::ownLines()}).
+ *
  * Every figure is in the account's own currency, the one its statement is in:
  * the beginning, ending, service-charge and interest amounts, and the cleared
  * balance, which sums each ticked line's amount in that currency
@@ -46,6 +59,7 @@ class BankReconciliationService
         protected JournalPoster $journalPoster,
         protected EntryNumberGenerator $entryNumbers,
         protected ExchangeRateService $exchangeRates,
+        protected TaxPeriodLockGuard $taxPeriods,
     ) {}
 
     /**
@@ -66,7 +80,7 @@ class BankReconciliationService
                 ->first();
 
             if ($existing) {
-                throw new RuntimeException("Account {$account->code} already has an in-progress reconciliation (#{$existing->id}). Finish or cancel it first.");
+                throw new RuntimeException(__('Account :code already has a reconciliation in progress, for the statement dated :date. Finish or cancel it first.', ['code' => $account->code, 'date' => $existing->statementDay()]));
             }
 
             $beginningBalanceCents = $this->lastEndingBalanceCents($account);
@@ -132,7 +146,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             $difference = $this->differenceCents($rec);
@@ -141,7 +155,7 @@ class BankReconciliationService
                 throw ReconciliationOutOfBalanceException::from($difference);
             }
 
-            $ids = $rec->markedLineIds();
+            $ids = $this->ownLineIds($rec, $rec->markedLineIds());
 
             if (! empty($ids)) {
                 JournalLine::query()
@@ -168,6 +182,7 @@ class BankReconciliationService
                 ->all());
 
             $rec->forceFill([
+                'marked_line_ids' => $ids,
                 'status' => BankReconciliationStatus::Completed->value,
                 'completed_at' => now(),
                 'completed_by_user_id' => $user?->id,
@@ -205,7 +220,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             /** @var Account $account */
@@ -238,33 +253,24 @@ class BankReconciliationService
             $rec->loadMissing('serviceChargeEntry', 'interestEarnedEntry');
 
             if (! $rec->isCompleted()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not completed.");
+                throw new RuntimeException(__('This reconciliation is not completed: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
-            $latest = BankReconciliation::query()
-                ->forAccount($rec->account_id)
-                ->completed()
-                ->orderByDesc('completed_at')
-                ->orderByDesc('id')
-                ->first();
-
-            if (! $latest || $latest->id !== $rec->id) {
-                throw new RuntimeException('Only the most recent reconciliation for this account can be undone.');
+            if (BankReconciliation::latestCompletedFor($rec->account_id)?->id !== $rec->id) {
+                throw new RuntimeException(__('Only the most recent reconciliation for this account can be undone.'));
             }
 
             if ($rec->serviceChargeEntry && ! $rec->serviceChargeEntry->isVoided()) {
-                $this->journalPoster->void(
+                $this->reverseAdjustment(
                     $rec->serviceChargeEntry,
-                    null,
-                    "Undo reconciliation #{$rec->id} — service charge reversal",
+                    "Undo reconciliation of {$rec->statementDay()} — service charge reversal",
                 );
             }
 
             if ($rec->interestEarnedEntry && ! $rec->interestEarnedEntry->isVoided()) {
-                $this->journalPoster->void(
+                $this->reverseAdjustment(
                     $rec->interestEarnedEntry,
-                    null,
-                    "Undo reconciliation #{$rec->id} — interest earned reversal",
+                    "Undo reconciliation of {$rec->statementDay()} — interest earned reversal",
                 );
             }
 
@@ -285,7 +291,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             $line = JournalLine::query()
@@ -296,6 +302,8 @@ class BankReconciliationService
 
             if (in_array($line->id, $ids, true)) {
                 $ids = array_values(array_diff($ids, [$line->id]));
+            } elseif ($this->ownLineIds($rec, [(int) $line->id]) === []) {
+                throw new PostingValidationException(__('This transaction is already on another reconciliation, or is not posted.'));
             } else {
                 $ids[] = (int) $line->id;
             }
@@ -310,7 +318,8 @@ class BankReconciliationService
      * Bulk companion to {@see toggleMark()}: merge a set of journal-line ids into the
      * rec's marked set in one shot. Used by the bank-statement importer to pre-tick
      * every auto-matched line before handing the user the reconcile screen. Only ids
-     * that genuinely belong to this account's ledger are accepted.
+     * that genuinely belong to this account's ledger are accepted, and not those another
+     * reconciliation has cleared since they were matched.
      *
      * @param  list<int>  $lineIds
      */
@@ -320,7 +329,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
@@ -329,14 +338,7 @@ class BankReconciliationService
                 return $rec->fresh();
             }
 
-            $valid = JournalLine::query()
-                ->where('account_id', $rec->account_id)
-                ->whereIn('id', $lineIds)
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->all();
-
-            $merged = array_values(array_unique([...$rec->markedLineIds(), ...$valid]));
+            $merged = array_values(array_unique([...$rec->markedLineIds(), ...$this->ownLineIds($rec, $lineIds)]));
 
             $rec->forceFill(['marked_line_ids' => $merged])->save();
 
@@ -354,22 +356,20 @@ class BankReconciliationService
             $rec->loadMissing('serviceChargeEntry', 'interestEarnedEntry');
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('This reconciliation is not in progress: :reconciliation', ['reconciliation' => $rec->accountAndStatementDate()]));
             }
 
             if ($rec->serviceChargeEntry && ! $rec->serviceChargeEntry->isVoided()) {
-                $this->journalPoster->void(
+                $this->reverseAdjustment(
                     $rec->serviceChargeEntry,
-                    null,
-                    "Cancel reconciliation #{$rec->id} — service charge reversal",
+                    "Cancel reconciliation of {$rec->statementDay()} — service charge reversal",
                 );
             }
 
             if ($rec->interestEarnedEntry && ! $rec->interestEarnedEntry->isVoided()) {
-                $this->journalPoster->void(
+                $this->reverseAdjustment(
                     $rec->interestEarnedEntry,
-                    null,
-                    "Cancel reconciliation #{$rec->id} — interest earned reversal",
+                    "Cancel reconciliation of {$rec->statementDay()} — interest earned reversal",
                 );
             }
 
@@ -426,6 +426,31 @@ class BankReconciliationService
     }
 
     /**
+     * The posted lines of the reconciliation's account that it may count: those
+     * no other reconciliation has cleared.
+     *
+     * @return Builder<JournalLine>
+     */
+    protected function ownLines(BankReconciliation $rec): Builder
+    {
+        return JournalLine::query()
+            ->where('account_id', $rec->account_id)
+            ->where('is_posted', true)
+            ->where(fn (Builder $q) => $q->whereNull('bank_reconciliation_id')->orWhere('bank_reconciliation_id', $rec->id));
+    }
+
+    /**
+     * @param  array<int, int>  $lineIds
+     * @return list<int> those of them in {@see self::ownLines()}, in the order given
+     */
+    protected function ownLineIds(BankReconciliation $rec, array $lineIds): array
+    {
+        $own = $this->ownLines($rec)->whereIn('id', $lineIds)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+
+        return array_values(array_intersect($lineIds, $own));
+    }
+
+    /**
      * The beginning balance plus every ticked line, in the account's currency.
      */
     public function clearedBalanceCents(BankReconciliation $rec): int
@@ -436,9 +461,7 @@ class BankReconciliationService
             return $rec->beginning_balance_cents;
         }
 
-        $sum = $this->amountsFor($rec)->sum(JournalLine::query()
-            ->where('account_id', $rec->account_id)
-            ->whereIn('id', $ids));
+        $sum = $this->amountsFor($rec)->sum($this->ownLines($rec)->whereIn('id', $ids));
 
         return $rec->beginning_balance_cents + $sum;
     }
@@ -453,14 +476,7 @@ class BankReconciliationService
 
     protected function lastEndingBalanceCents(Account $account): int
     {
-        $previous = BankReconciliation::query()
-            ->forAccount($account->id)
-            ->completed()
-            ->orderByDesc('completed_at')
-            ->orderByDesc('id')
-            ->first();
-
-        return $previous?->ending_balance_cents ?? 0;
+        return BankReconciliation::latestCompletedFor($account->id)?->ending_balance_cents ?? 0;
     }
 
     /**
@@ -496,7 +512,7 @@ class BankReconciliationService
                 $this->unstamp($rec, $bankLineIds);
 
                 if (! $existing->isVoided()) {
-                    $this->journalPoster->void($existing, null, "Edit reconciliation #{$rec->id} — service charge replaced");
+                    $this->reverseAdjustment($existing, "Edit reconciliation of {$rec->statementDay()} — service charge replaced");
                 }
             }
 
@@ -550,7 +566,7 @@ class BankReconciliationService
                 $this->unstamp($rec, $bankLineIds);
 
                 if (! $existing->isVoided()) {
-                    $this->journalPoster->void($existing, null, "Edit reconciliation #{$rec->id} — interest replaced");
+                    $this->reverseAdjustment($existing, "Edit reconciliation of {$rec->statementDay()} — interest replaced");
                 }
             }
 
@@ -574,6 +590,31 @@ class BankReconciliationService
 
             $marked[] = (int) $bankLineId;
         }
+    }
+
+    /**
+     * Reverse a service-charge or interest entry on its own date. Reversing it
+     * on today's would leave the statement's period with a charge that was
+     * corrected or taken back, and put the correction in a period it has nothing
+     * to do with. So a closed period, or a filed tax return the entry is on,
+     * refuses the change instead.
+     *
+     * @throws PeriodLockedException
+     */
+    protected function reverseAdjustment(JournalEntry $entry, string $memo): void
+    {
+        $date = CarbonImmutable::parse($entry->entry_date);
+
+        if ($entry->company->isLockedFor($date)) {
+            throw new PeriodLockedException(__('The service charge or interest on this reconciliation is dated :date, in a closed period, so it can’t be changed or taken back. Move the closing date back first.', ['date' => $date->toDateString()]));
+        }
+
+        // A tax return is worked out from its agency's payable account, so the
+        // entry is on one only when it posted there.
+        $agencies = TaxAgency::query()->whereIn('payable_account_id', $entry->lines()->pluck('account_id'))->pluck('id');
+        $this->taxPeriods->ensureNotFiled((int) $entry->company_id, TaxCode::query()->whereIn('agency_id', $agencies)->pluck('id')->all(), $date);
+
+        $this->journalPoster->void($entry, $date, $memo);
     }
 
     /**
@@ -647,7 +688,7 @@ class BankReconciliationService
             'company_id' => $account->company_id,
             'entry_no' => $this->entryNumbers->next($account->company),
             'entry_date' => $date->toDateString(),
-            'memo' => "Bank service charge — reconciliation #{$rec->id}",
+            'memo' => "Bank service charge — {$account->name} reconciliation",
             'source_type' => BankReconciliation::class,
             'source_id' => $rec->id,
         ]);
@@ -695,7 +736,7 @@ class BankReconciliationService
             'company_id' => $account->company_id,
             'entry_no' => $this->entryNumbers->next($account->company),
             'entry_date' => $date->toDateString(),
-            'memo' => "Interest earned — reconciliation #{$rec->id}",
+            'memo' => "Interest earned — {$account->name} reconciliation",
             'source_type' => BankReconciliation::class,
             'source_id' => $rec->id,
         ]);

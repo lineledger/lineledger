@@ -5,6 +5,7 @@ namespace App\Services\Reporting;
 use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\Company;
+use App\Support\Reporting\DateBounds;
 use App\Support\Statutory\UkStatutoryCatalog;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -615,7 +616,7 @@ class UkStatutoryAccountsBuilder
             $rows = DB::table('journal_lines')
                 ->where('journal_lines.is_posted', true)
                 ->whereIn('journal_lines.account_id', array_keys($kindOf))
-                ->whereBetween('journal_lines.entry_date', [$start->toDateString(), $end->toDateString()])
+                ->whereBetween('journal_lines.entry_date', DateBounds::between($start, $end))
                 ->groupBy('journal_lines.journal_entry_id', 'journal_lines.account_id')
                 ->selectRaw('journal_lines.journal_entry_id AS entry_id, journal_lines.account_id, SUM(journal_lines.debit_cents - journal_lines.credit_cents) AS raw')
                 ->get();
@@ -771,7 +772,7 @@ class UkStatutoryAccountsBuilder
     private function rawBalances(CarbonImmutable $date): array
     {
         return $this->ledgerReads['balance:'.$date->toDateString()] ??= $this->rawQuery()
-            ->where('journal_lines.entry_date', '<=', $date->toDateString())
+            ->where('journal_lines.entry_date', '<=', DateBounds::through($date))
             ->pluck('raw', 'account_id')
             ->map(fn ($v) => (int) $v)
             ->all();
@@ -785,7 +786,7 @@ class UkStatutoryAccountsBuilder
     private function rawMovements(CarbonImmutable $start, CarbonImmutable $end): array
     {
         return $this->ledgerReads['movement:'.$start->toDateString().':'.$end->toDateString()] ??= $this->rawQuery()
-            ->whereBetween('journal_lines.entry_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('journal_lines.entry_date', DateBounds::between($start, $end))
             ->pluck('raw', 'account_id')
             ->map(fn ($v) => (int) $v)
             ->all();

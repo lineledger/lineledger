@@ -6,6 +6,8 @@ use App\Enums\AuditAction;
 use App\Enums\TransferStatus;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
+use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\Transfer;
 use App\Services\Audit\AccountingAuditRecorder;
@@ -56,12 +58,15 @@ class TransferPoster
             }
 
             if ($transfer->from_account_id === $transfer->to_account_id) {
-                throw new RuntimeException('A transfer must move money between two different accounts.');
+                throw new RuntimeException(__('A transfer must move money between two different accounts.'));
             }
 
             if ($transfer->from_amount_cents <= 0 || $transfer->to_amount_cents <= 0) {
-                throw new RuntimeException('Transfer has a zero amount; cannot post.');
+                throw new RuntimeException(__('Transfer has a zero amount; cannot post.'));
             }
+
+            // For a draft saved before SaveTransfer checked this.
+            $this->ensureAmountsAgree($transfer->company, $transfer->fromAccount?->currency_code, $transfer->toAccount?->currency_code, (int) $transfer->from_amount_cents, (int) $transfer->to_amount_cents);
 
             $entry = JournalEntry::create([
                 'entry_no' => $this->entryNumbers->next($transfer->company),
@@ -112,11 +117,11 @@ class TransferPoster
             $transfer->loadMissing('journalEntry');
 
             if (! $transfer->journal_entry_id) {
-                throw new RuntimeException('Transfer is not posted.');
+                throw new RuntimeException(__('Transfer is not posted.'));
             }
 
             if ($transfer->status === TransferStatus::Void) {
-                throw new RuntimeException('Transfer is already voided.');
+                throw new RuntimeException(__('Transfer is already voided.'));
             }
 
             $this->journalPoster->void($transfer->journalEntry, $voidDate, "Void of transfer {$transfer->transfer_no}");
@@ -139,6 +144,29 @@ class TransferPoster
                 $transfer->journalEntry,
             );
         }));
+    }
+
+    /**
+     * Refuse two different amounts between accounts in the same currency: what
+     * leaves one arrives in the other, and the difference would post as an
+     * exchange gain or loss nobody made. A null currency is the home currency.
+     *
+     * @throws PostingValidationException
+     */
+    public function ensureAmountsAgree(Company $company, ?string $fromCurrency, ?string $toCurrency, int $fromCents, int $toCents): void
+    {
+        if ($fromCents === $toCents) {
+            return;
+        }
+
+        $currencies = array_map(
+            fn (?string $code): string => mb_strtoupper($code ?? (string) $company->currency_code),
+            [$fromCurrency, $toCurrency],
+        );
+
+        if ($currencies[0] === $currencies[1]) {
+            throw new PostingValidationException(__('Both accounts are in :currency, so the amount received must equal the amount sent.', ['currency' => $currencies[0]]));
+        }
     }
 
     /**
@@ -235,7 +263,7 @@ class TransferPoster
         $accountId = $transfer->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$transfer->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Organization :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $transfer->company_id]));
         }
 
         return (int) $accountId;

@@ -40,11 +40,11 @@ final class RecordInterfundTransfer
         ?string $memo = null,
     ): JournalEntry {
         if ($amountCents <= 0) {
-            throw new InvalidArgumentException('The transfer amount must be greater than zero.');
+            throw new InvalidArgumentException(__('The transfer amount must be greater than zero.'));
         }
 
         if ($fromFundId === $toFundId) {
-            throw new InvalidArgumentException('A transfer must be between two different funds.');
+            throw new InvalidArgumentException(__('A transfer must be between two different funds.'));
         }
 
         $this->assertFund($company, $fromFundId);
@@ -77,7 +77,7 @@ final class RecordInterfundTransfer
             ->exists();
 
         if (! $exists) {
-            throw new InvalidArgumentException("Fund {$fundId} is not an active fund for this company.");
+            throw new InvalidArgumentException(__('Fund :fund is not an active fund for this organization.', ['fund' => $fundId]));
         }
     }
 
@@ -90,7 +90,7 @@ final class RecordInterfundTransfer
             : (clone $query)->where('subtype', AccountSubtype::Bank->value)->where('is_active', true)->orderBy('code')->first();
 
         if ($account === null) {
-            throw new InvalidArgumentException('No cash account is available for the transfer.');
+            throw new InvalidArgumentException(__('No cash account is available for the transfer.'));
         }
 
         return $account;

@@ -21,10 +21,12 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('Each customer or vendor transacts in one declared currency. All of their invoices, bills, and payments use it, and the app keeps separate receivable and payable control accounts per currency so foreign balances stay visible. Bank and credit-card accounts can be denominated in a foreign currency too, and the cheques, expenses, and deposits that move through them take that currency.') }}
+            {{ __('An invoice, bill, credit memo, vendor credit or payment stays in the currency it was entered in, so it can’t be moved to a customer or vendor who uses another one: enter it again for them.') }}
+            {{ __('A payment only pays invoices and bills in its own currency. An earlier version could leave one in another currency than its customer or vendor uses: Receive payment and Pay bills leave it out and say why. Void it and enter it again for somebody who uses its currency. A payment already applied to one stays as it is, and can still be voided or deleted.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Three things that lock') }}">
-            {{ __('Your home currency is set when you create the organization, and Settings → Currencies treats it as fixed. The Currency box on Settings → Organizations still lets you pick another two-decimal currency (the Japanese yen and other currencies without cents aren’t offered), but changing it converts nothing — every posted amount keeps the value it was booked at — so leave it alone once the books have any activity. A customer’s or vendor’s currency locks once they have an invoice, bill, receipt, or payment on the books. And a bank or credit-card account’s currency is fixed once the account has activity. Set all three up correctly from the start.') }}
+            {{ __('Your home currency is set when you create the organization, and Settings → Currencies treats it as fixed. The Currency box on Settings → Organizations still lets you pick another two-decimal currency (the Japanese yen and other currencies without cents aren’t offered), but changing it converts nothing — every posted amount keeps the value it was booked at — so leave it alone once the books have any activity. A customer’s or vendor’s currency locks once they have an invoice, bill, credit, receipt, or payment on the books. And a bank or credit-card account’s currency is fixed once the account has activity. Set all three up correctly from the start.') }}
             {{ __('An organization that already kept its books in a currency without cents, such as the yen, before that rule keeps it and can still save its other settings, but it cannot enable foreign currencies or take card payments, and an organization backup from it cannot be restored.') }}
         </x-docs.callout>
 
@@ -56,7 +58,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Set a customer’s or vendor’s currency') }}</flux:heading>
         <flux:text>
-            {{ __('The Currency box on the customer form (on the Payment & billing tab, shown once a foreign currency is enabled) and on the vendor form lists your home currency plus every active foreign currency. Leave it on the home currency unless that contact bills or pays in another one. Once the contact has an invoice, bill, receipt, or payment — draft or posted — the box is greyed out. The customer form explains “Currency is locked once the customer has transactions.”; the vendor form’s note reads “Currency is locked once a vendor has posted transactions.”, though a draft locks it just the same. Two customers, or two vendors, can only be merged when they share a currency. See') }}
+            {{ __('The Currency box on the customer form (on the Payment & billing tab, shown once a foreign currency is enabled) and on the vendor form lists your home currency plus every active foreign currency. Leave it on the home currency unless that contact bills or pays in another one. Once the contact has an invoice, bill, credit memo, vendor credit, receipt, or payment — draft or posted — the box is greyed out. The customer form explains “Currency is locked once the customer has transactions.”; the vendor form’s note reads “Currency is locked once a vendor has posted transactions.”, though a draft locks it just the same. Two customers, or two vendors, can only be merged when they share a currency. See') }}
             <a class="underline" href="{{ route('docs.customers') }}" wire:navigate>{{ __('Customers') }}</a>
             {{ __('and') }}
             <a class="underline" href="{{ route('docs.vendors') }}" wire:navigate>{{ __('Vendors') }}</a>{{ __('.') }}
@@ -132,21 +134,22 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
             <li>{{ __('Select Save rate.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Each rate you save (and each one the app fetches) shows up in the recent-rates table below the form — Date, Pair (for example USD → CAD), Rate, and a Source badge reading Manual or Api so you can tell which is which. Every foreign transaction converts at a rate saved on it. Its form has an Exchange rate box filled in with the rate in force on its date, and you can type another instead (see Use your bank’s rate on a payment and Change the rate on a document below). Once a transaction is posted, its rate never moves by itself, even if the rate changes the next day.') }}
+            {{ __('Each rate you save (and each one the app fetches) shows up in the rate list below the form: one row per date, newest first, with a column for each of your foreign currencies. About a week shows at a glance; scroll down the list for older days, and select Show older rates at its foot for rates from before then. A rate you entered carries a Manual badge, and a fetched rate has no badge. Every foreign transaction converts at a rate saved on it. Its form has an Exchange rate box filled in with the rate in force on its date, and you can type another instead (see Use your bank’s rate on a payment and Change the rate on a document below). Once a transaction is posted, its rate never moves by itself, even if the rate changes the next day.') }}
         </flux:text>
 
         <flux:text>
-            {{ __('A manual rate applies from its date until you enter a newer one, and only to transactions entered after you save it. Saving a rate re-works nothing already saved: an invoice, bill, or payment keeps the rate saved on it. To take a manual rate back, select Remove on its row in the recent-rates table and confirm. Only your own Manual rows have the button — fetched rates are shared by every organization on the server, so they stay — and once the rate is gone the next one in line applies: an older manual rate if you have one, otherwise the fetched rate.') }}
+            {{ __('A manual rate applies from its date until you enter a newer one, and only to transactions entered after you save it. Saving a rate re-works nothing already saved: an invoice, bill, or payment keeps the rate saved on it. To take a manual rate back, select Remove beside it in the rate list and confirm. Only your own manual rates have the button — fetched rates are shared by every organization on the server, so they stay — and once the rate is gone the next one in line applies: an older manual rate if you have one, otherwise the fetched rate. A manual rate from before the dates the list covers is listed at its end, under Older manual rates, so you can always find it.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('No rate for that exact date?') }}">
             {{ __('A date with no rate of its own — a weekend, a market holiday, or a date still in the future — simply uses the most recent rate on or before it: your latest manual rate if you have one, otherwise the latest fetched rate. You are not asked to confirm it. Because a manual rate always comes first, an older manual rate keeps winning over newer fetched rates until you enter a more recent one. The app stops only when there is no rate at all on or before the date and the one-time fetch comes back empty too — for example, on a self-hosted server with automatic rates switched off. Then a form’s Exchange rate box comes up empty, and the transaction saves once you type a rate. A transaction saved without a form, such as one created through the API or from a recurring template, is refused when it posts with the message “No exchange rate available for USD→CAD on or before <date>.”, and a revaluation reports “Missing a closing rate — enter a manual rate for that date first.” For those, enter a manual rate for that date under Exchange rates and try again.') }}
+            {{ __('The same happens when the rate service can’t be reached.') }}
         </x-docs.callout>
 
         {{-- ──────────────────────── Foreign documents ──────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Foreign documents') }}</flux:heading>
         <flux:text>
-            {{ __('A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A cheque, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency.') }}
+            {{ __('A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A cheque, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency.') }} {{ __('A bank account in a foreign currency only takes a sales receipt in that currency.') }}
         </flux:text>
 
         <flux:text>
@@ -202,6 +205,10 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
             {{ __('Paying a foreign vendor bill works the same way in reverse: the payable is cleared at each bill’s locked rate, the bank is credited at the payment’s own rate, and the difference lands in Exchange Gain or Loss. A cross-currency transfer between two of your own accounts books its spread there too. A sales receipt never produces a gain or loss, because the sale and the cash settle at the same moment.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('A payment that arrived before its invoice or bill works the same way once you apply it, or once Auto-apply customer credits on invoice post does: the receivable or payable comes off at the document’s rate, and the difference posts to Exchange Gain or Loss in the payment’s own entry. Auto-apply leaves a payment dated in a closed period on the customer’s account, unless it has the same rate as the invoice. When you pay an invoice or bill in parts, the last payment clears it to the cent.') }}
+        </flux:text>
+
         <x-docs.callout type="note" heading="{{ __('Settling a foreign balance by cheque') }}">
             {{ __('A cheque line coded to a control account — Accounts Receivable (USD) when you refund a US customer’s credit balance, say — asks for the customer or vendor whose balance it settles, prefilled from the payee when the payee holds that role, and it carries no sales tax, because the balance already includes the tax the original invoice or bill recorded. The name is required when you post, not when you save a draft.') }}
         </x-docs.callout>
@@ -250,7 +257,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('The API takes the same rate as fx_rate on invoices, bills, credit memos, cheques and deposits. Left out of an update, the saved rate is kept, even when the date changes.') }}
+            {{ __('The API takes the same rate as fx_rate on invoices, sales receipts, bills, credit memos, cheques and deposits. Left out of an update, the saved rate is kept, even when the date changes.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Saved a rate in Settings and nothing changed?') }}">
@@ -273,6 +280,14 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         <x-docs.callout type="note">
             {{ __('Revaluation restates open foreign balances at the closing rate and posts the difference as an unrealized gain or loss to the Unrealized Gain or Loss account, in a journal entry titled “Home currency adjustment” for the As of date. A second entry dated the next day reverses it automatically, so the adjustment never compounds into the new period or double-counts with the realized gain or loss booked when the balance eventually settles. If every balance already matches the closing rates, nothing posts and the page tells you so. A given date can only be revalued once.') }}
         </x-docs.callout>
+
+        <flux:text>
+            {{ __('Revaluation also clears what settled balances left behind: home-currency cents still on a foreign bank or credit-card account, or on one customer’s or vendor’s balance, that is at zero in its own currency. These go to Exchange Gain or Loss in the same entry and are not reversed. A customer or vendor who still had an invoice or bill to settle on the As of date is estimated like any other open balance, even if it has been settled since. An amount recorded without its foreign amount, such as a cheque in home currency, is left as it is, because it may be a real balance. Only a journal entry that took off part of what a settled customer or vendor had left doesn’t stand in the way: the rest is cleared.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('If the As of date is in a closed period, the page says so. Someone allowed to change a closed period can confirm and run it anyway, as on any other form.') }}
+        </flux:text>
 
         <flux:text>
             {{ __('Each run is listed in the history table below the form: the As of date, the rates it used (one badge per currency), and the number of the entry it created. The closing rate for each currency is found the same way as any other rate — your latest manual rate on or before the As of date, otherwise the latest fetched rate on or before it — and the app asks for one only when it finds none. So a run for a date that hasn’t arrived yet (the default As of date, the last day of the current month, usually hasn’t) quietly uses the most recent rate on file, typically today’s, and an older manual rate beats a newer fetched one. Because a date can only be revalued once, wait until the period has ended, or enter the closing rate for the As of date under Exchange rates first, and check the Rates used badges afterward.') }}

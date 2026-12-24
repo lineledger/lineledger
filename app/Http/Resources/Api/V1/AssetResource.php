@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Asset;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class AssetResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -40,7 +43,7 @@ class AssetResource extends JsonResource
             'is_active' => (bool) $this->is_active,
             'source_type' => $this->source_type,
             'source_id' => $this->source_id,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

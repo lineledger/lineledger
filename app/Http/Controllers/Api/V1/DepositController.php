@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Banking\SaveDeposit;
 use App\Enums\DepositStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreDepositRequest;
 use App\Http\Requests\Api\V1\UpdateDepositRequest;
 use App\Http\Resources\Api\V1\DepositResource;
 use App\Models\Deposit;
 use App\Services\Posting\DepositPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,11 +26,7 @@ class DepositController extends ApiController
     {
         $query = Deposit::query()->with(['lines', 'bankAccount']);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'deposit_date',
-            'search' => ['deposit_no', 'memo'],
-            'sortable' => ['deposit_date', 'deposit_no', 'amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('deposits'));
 
         return DepositResource::collection($this->paginateApi($query, $request));
     }
@@ -65,17 +63,19 @@ class DepositController extends ApiController
             $this->conflict('A voided deposit cannot be edited.');
         }
 
-        $wasPosted = $deposit->journal_entry_id !== null;
+        $data = $request->validated();
 
-        $deposit = $this->posting(function () use ($request, $deposit, $wasPosted): Deposit {
-            $deposit = app(SaveDeposit::class)->handle($request->validated(), $deposit);
+        $deposit = $this->posting(function () use ($data, $deposit): Deposit {
+            $deposit = app(SaveDeposit::class)->handle($data, $deposit);
 
-            if ($wasPosted) {
+            // Asked of the deposit as its locked row has it, not as it was when
+            // the request began.
+            if ($deposit->journal_entry_id !== null) {
                 $this->poster->repost($deposit);
             }
 
             return $deposit->fresh(['lines']);
-        });
+        }, $deposit, $data['lines']);
 
         return new DepositResource($deposit);
     }
@@ -90,14 +90,14 @@ class DepositController extends ApiController
         }
 
         if ($deposit->journal_entry_id !== null) {
-            $this->conflict('Deposit is already posted; edit it with PATCH to change it.');
+            $this->conflict('Deposit is already posted; edit it with PATCH to change it.', ProblemType::AlreadyPosted);
         }
 
         $deposit = $this->posting(function () use ($deposit): Deposit {
             $this->poster->post($deposit);
 
             return $deposit->fresh(['lines']);
-        });
+        }, $deposit);
 
         return new DepositResource($deposit);
     }

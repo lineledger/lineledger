@@ -13,6 +13,7 @@ use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\Invoice;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -79,11 +80,11 @@ class ContactStatementBuilder
             ->where('jl.contact_id', $contact->id);
 
         $opening = (int) $base()
-            ->where('je.entry_date', '<', $start)
+            ->where('je.entry_date', '<', DateBounds::from($start))
             ->sum(DB::raw('jl.debit_cents - jl.credit_cents'));
 
         $rows = $base()
-            ->whereBetween('je.entry_date', [$start, $end])
+            ->whereBetween('je.entry_date', DateBounds::between($start, $end))
             ->orderBy('je.entry_date')
             ->orderBy('je.entry_no')
             ->get([

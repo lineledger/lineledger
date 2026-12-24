@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Contact;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ContactResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -20,6 +23,7 @@ class ContactResource extends JsonResource
             'id' => $this->id,
             'display_name' => $this->display_name,
             'company_name' => $this->company_name,
+            'account_no' => $this->account_no,
             'first_name' => $this->first_name,
             'last_name' => $this->last_name,
             'email' => $this->email,
@@ -28,6 +32,7 @@ class ContactResource extends JsonResource
             'is_customer' => (bool) $this->is_customer,
             'is_vendor' => (bool) $this->is_vendor,
             'is_employee' => (bool) $this->is_employee,
+            'is_active' => (bool) $this->is_active,
             'invoice_emails_enabled' => (bool) $this->invoice_emails_enabled,
             'invoice_email_message' => $this->invoice_email_message,
             'estimate_email_message' => $this->estimate_email_message,
@@ -52,8 +57,9 @@ class ContactResource extends JsonResource
             'default_tax_code_id' => $this->default_tax_code_id,
             'default_secondary_tax_code_id' => $this->default_secondary_tax_code_id,
             'default_income_account_id' => $this->default_income_account_id,
+            'default_expense_account_id' => $this->default_expense_account_id,
             'notes' => $this->notes,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

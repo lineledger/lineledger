@@ -25,6 +25,17 @@ enum SecurityEvent: string
     // ReclaimAccountOnPasswordReset.
     case AccountReclaimed = 'account_reclaimed';
 
+    // Single sign-on: an account was connected to its owner's identity at the
+    // provider (`how` says by whom: settings, email or created), or
+    // disconnected; or a trip to the provider didn't go through, with why under
+    // `detail`.
+    case SsoConnected = 'sso_connected';
+    case SsoDisconnected = 'sso_disconnected';
+    case SsoFailed = 'sso_failed';
+    // The provider said someone logged out there, and their logins through it
+    // ended here too (`sessions` says how many).
+    case SsoLoggedOutByProvider = 'sso_logged_out_by_provider';
+
     case TwoFactorEnabled = 'two_factor_enabled';
     case TwoFactorDisabled = 'two_factor_disabled';
     case TwoFactorChallenged = 'two_factor_challenged';
@@ -36,6 +47,13 @@ enum SecurityEvent: string
     case CompanyMemberInvited = 'company_member_invited';
     case CompanyInvitationCancelled = 'company_invitation_cancelled';
     case CompanyMemberJoined = 'company_member_joined';
+    // Someone single sign-on vouches for asked to join, and the answer: the
+    // person let in or turned down is `target_user_id`. The owner chooses which
+    // email domains may ask (CompanyJoinDomainChanged).
+    case CompanyJoinRequested = 'company_join_requested';
+    case CompanyJoinRequestApproved = 'company_join_request_approved';
+    case CompanyJoinRequestDeclined = 'company_join_request_declined';
+    case CompanyJoinDomainChanged = 'company_join_domain_changed';
     case CompanyMemberRoleChanged = 'company_member_role_changed';
     case CompanyMemberRemoved = 'company_member_removed';
     case RoleCreated = 'role_created';
@@ -46,6 +64,34 @@ enum SecurityEvent: string
     case ApiKeyUpdated = 'api_key_updated';
     case ApiKeyRotated = 'api_key_rotated';
     case ApiKeyRevoked = 'api_key_revoked';
+
+    // A member approved an app on the connect screen (/connect/authorize): a
+    // one-time code went to the app's redirect address, and no key exists
+    // until the app swaps it. The app's name as it gave it, the host the code
+    // went to and the scopes live in the metadata. The key itself is logged as
+    // ApiKeyCreated (`via` => connect) when the code is swapped, and as
+    // ApiKeyRevoked (`reason` => connect_code_replayed) if the whole exchange
+    // is made a second time.
+    case ApiConnectApproved = 'api_connect_approved';
+
+    // Someone presented an organization's live connect code with the wrong
+    // redirect address or the wrong verifier (`reason` says which). The code
+    // is spent and no key was made. Nobody was signed in, so the row has no
+    // user: it carries the caller's address, and the app and approver the
+    // code belonged to in the metadata.
+    case ApiConnectRefused = 'api_connect_refused';
+
+    // Webhook endpoints (Settings → Webhooks, or /api/v1/webhook-endpoints).
+    // The metadata names the endpoint by id and host, and says whether the
+    // change came from the web app or an API key (`via`, `api_key_id`). Never
+    // the secret, and never the full address, which may carry a token.
+    // Disabled is LineLedger switching one off after a run of failed
+    // deliveries: no user.
+    case WebhookEndpointCreated = 'webhook_endpoint_created';
+    case WebhookEndpointUpdated = 'webhook_endpoint_updated';
+    case WebhookEndpointSecretRotated = 'webhook_endpoint_secret_rotated';
+    case WebhookEndpointDeleted = 'webhook_endpoint_deleted';
+    case WebhookEndpointDisabled = 'webhook_endpoint_disabled';
 
     // Company inbound-email integration settings (Settings → Inbox email).
     // Enabling mints an ingest token; rotating invalidates the old forwarding
@@ -82,6 +128,10 @@ enum SecurityEvent: string
     case UserEnabled = 'user_enabled';
     case UserUpdatedByAdmin = 'user_updated_by_admin';
 
+    // A site admin set up, changed or removed the single sign-on provider. What
+    // changed is in the metadata, never the client secret.
+    case SsoSettingsChanged = 'sso_settings_changed';
+
     // Company lifecycle: from the site admin portal, from an owner deleting
     // their own organization (CompanyDeleted, with the scheduled purge_at), and
     // from companies:purge-deleted (CompanyPurged, no user, actor "scheduler").
@@ -99,7 +149,7 @@ enum SecurityEvent: string
     public function isPlatform(): bool
     {
         return in_array($this, [
-            self::UserDisabled, self::UserEnabled, self::UserUpdatedByAdmin,
+            self::UserDisabled, self::UserEnabled, self::UserUpdatedByAdmin, self::SsoSettingsChanged,
             self::CompanyDeleted, self::CompanyRestored, self::CompanyPurged,
         ], true);
     }
@@ -115,7 +165,8 @@ enum SecurityEvent: string
             self::OtherDeviceLoggedOut, self::SessionRevoked, self::PasswordChanged, self::PasswordResetRequested,
             self::PasswordReset, self::EmailVerified, self::AccountReclaimed, self::TwoFactorEnabled,
             self::TwoFactorDisabled, self::TwoFactorChallenged, self::TwoFactorPassed, self::TwoFactorFailed,
-            self::RecoveryCodeUsed, self::McpConnectionRevoked,
+            self::RecoveryCodeUsed, self::McpConnectionRevoked, self::SsoConnected, self::SsoDisconnected,
+            self::SsoFailed, self::SsoLoggedOutByProvider,
         ], true);
     }
 }

@@ -23,7 +23,7 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
         {{-- ───────────────────────── Summary cards ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The four summary cards') }}</flux:heading>
         <flux:text>
-            {{ __('Each card shows one headline number in whole dollars and links into the report behind it, so the Dashboard doubles as a launchpad — select a card to jump straight to the detail.') }}
+            {{ __('Each card shows one headline number in whole dollars and links into the report behind it, so the Dashboard doubles as a launchpad — select a card to jump straight to the detail. Amounts are in your home currency.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li><strong>{{ __('Cash on hand') }}</strong> — {{ __('every bank and undeposited-funds balance added up as of today, with the percent change versus 30 days ago (green with an up arrow when it grew, red with a down arrow when it shrank; “No prior data” until there is a balance to compare with). Select the card to open the Cash on Hand report, which lists each account behind the total.') }}</li>
@@ -31,6 +31,10 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             <li><strong>{{ __('Accounts payable') }}</strong> — {{ __('the balance of your Accounts Payable account as of today, with how many open bills fall due within the next seven days (“None due this week” otherwise). Select the card to open the AP Aging report.') }}</li>
             <li><strong>{{ __('Net income (MTD)') }}</strong> — {{ __('income minus expenses so far this month, with the change versus the same number of days into last month. Select the card to open the Income Statement.') }}</li>
         </ul>
+
+        <x-docs.callout type="note" heading="{{ __('What you see depends on your role') }}">
+            {{ __('Someone with a narrower role sees only the cards their permissions cover: Cash on hand and the Cash flow chart need View balance on banking, Accounts receivable on customers, Accounts payable on vendors, and Net income (MTD) and the Income & expenses chart need View on Organization and financial reports. The Cash, receivables & payables chart needs all three balances. Recent transactions lists only the kinds of document the person can view.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('AR card → Open Invoices') }}">
             {{ __('Selecting the Accounts receivable card opens the Open Invoices report — a faster, current-balance view than AR Aging when you just need to see who still owes you. See the') }}
@@ -59,12 +63,12 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
         {{-- ───────────────────────── Cash flow forecast ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Cash flow forecast') }}</flux:heading>
         <flux:text>
-            {{ __('The Cash flow forecast is the forward-looking companion to the Dashboard’s Cash on hand card. It projects where your cash is headed over the next 13 weeks or 6 months from four inputs already in your books — open invoices, open bills, post-dated entries, and your recent run-rate — and warns you before the balance would fall below a floor you choose. Open it from Reports → Company & Financial → Cash Flow Forecast, or from the View forecast button on a cash-runway insight. It is deterministic: the same books always produce the same forecast, and every figure can be traced to the documents behind it.') }}
+            {{ __('The Cash flow forecast is the forward-looking companion to the Dashboard’s Cash on hand card. It projects where your cash is headed over the next 13 weeks or 6 months from four inputs already in your books — open invoices, open bills, post-dated entries, and your recent run-rate — and warns you before the balance would fall below a floor you choose. Open it from Reports → Organization & Financial → Cash Flow Forecast, or from the View forecast button on a cash-runway insight. It is deterministic: the same books always produce the same forecast, and every figure can be traced to the documents behind it.') }}
         </flux:text>
 
         <p><strong>{{ __('To run the forecast:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Reports and select Cash Flow Forecast from the Company & Financial group.') }}</li>
+            <li>{{ __('Open Reports and select Cash Flow Forecast from the Organization & Financial group.') }}</li>
             <li>{{ __('Choose Weekly for the next 13 weeks (each period a week starting today) or Monthly for the next 6 months (the rest of this month, then whole calendar months).') }}</li>
             <li>{{ __('Optionally type a figure into Low-cash alert at — the balance you never want to drop below. Leave it blank to be warned only when cash would go negative.') }}</li>
             <li>{{ __('Optionally change Ignore receivables overdue past — how many days overdue an invoice can be before the forecast stops counting on it. The default is 90 days.') }}</li>
@@ -117,7 +121,7 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Where the forecast lives') }}">
-            {{ __('The forecast is one of the cash-focused reports under Reports → Company & Financial. The') }}
+            {{ __('The forecast is one of the cash-focused reports under Reports → Organization & Financial. The') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>
             {{ __('page covers the rest of the reporting suite, including the historical Cash Flow statement that explains where cash already went.') }}
         </x-docs.callout>
@@ -162,9 +166,13 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             {{ __('A brand-new organization shows a couple of one-time helpers above the cards. Both are per organization, and both go away on their own once you are done with them.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li><strong>{{ __('Finish setting up your company') }}</strong> — {{ __('if you started a QuickBooks import and did not finish, an amber banner offers a Continue import button. Dismiss it with the × and it stays hidden for good; you can still resume the import from the Import from QuickBooks page in the organization’s settings.') }}</li>
+            <li><strong>{{ __('Finish setting up your organization') }}</strong> — {{ __('if you started a QuickBooks import and did not finish, an amber banner offers a Continue import button. Dismiss it with the × and it stays hidden for good; you can still resume the import from the Import from QuickBooks page in the organization’s settings.') }}</li>
             <li><strong>{{ __('Getting-started tips') }}</strong> — {{ __('a blue box that walks through a few short tips one at a time — customizing the sidebar, the bank register, and on an organization that tracks membership, such as Demo Community Society, the Members and Membership Levels pages — each with a button that opens the page in question. Tick Mark as done as you work through them; the box closes itself once every tip is checked. Close it early with the × and you can bring it back later from Settings → Organizations → your organization → Getting-started tips → Show tips.') }}</li>
         </ul>
+
+        <flux:text>
+            {{ __('An organization restored from a backup next to its original shows a Paused in this copy notice. It lists the schedules on hold in the copy, such as recurring invoices and payment reminders, each linked to the page where you turn it on.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Company switcher ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The organization switcher') }}</flux:heading>

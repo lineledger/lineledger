@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\User;
+use App\Support\Sso\SsoSettings;
 
 class CompanyPolicy
 {
@@ -18,9 +19,13 @@ class CompanyPolicy
         return $user->belongsToCompany($company);
     }
 
+    /**
+     * Every page that sets up or restores an organization asks this. A site
+     * admin can keep it to site admins under Site Admin → Single sign-on.
+     */
     public function create(User $user): bool
     {
-        return true;
+        return $user->site_admin || SsoSettings::allowsNewOrganizations();
     }
 
     public function update(User $user, Company $company): bool

@@ -3,18 +3,26 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Enums\DocumentLineType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property DocumentLineType $line_type
+ * @property string|null $rate_pct
+ */
 #[Fillable([
-    'invoice_template_id', 'company_id', 'item_id', 'account_id', 'description',
-    'quantity', 'unit_price_cents', 'line_discount_pct', 'line_markup_pct',
+    'line_type', 'rate_pct', 'invoice_template_id', 'company_id', 'item_id', 'account_id', 'description',
+    'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'line_markup_pct',
     'tax_code_id', 'secondary_tax_code_id', 'class_id', 'location_id', 'line_order',
 ])]
 class InvoiceTemplateLine extends Model
 {
     use BelongsToCompany;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['line_type' => 'standard'];
 
     /**
      * @return BelongsTo<InvoiceTemplate, $this>
@@ -79,7 +87,10 @@ class InvoiceTemplateLine extends Model
     {
         return [
             'quantity' => 'decimal:4',
+            'line_type' => DocumentLineType::class,
+            'rate_pct' => 'decimal:4',
             'unit_price_cents' => 'integer',
+            'line_discount_cents' => 'integer',
             'line_discount_pct' => 'decimal:4',
             'line_markup_pct' => 'decimal:4',
             'line_order' => 'integer',

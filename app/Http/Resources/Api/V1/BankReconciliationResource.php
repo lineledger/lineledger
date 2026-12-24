@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\BankReconciliation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class BankReconciliationResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -34,6 +37,7 @@ class BankReconciliationResource extends JsonResource
             'marked_line_ids' => $this->markedLineIds(),
             'completed_at' => optional($this->completed_at)->toIso8601String(),
             'completed_by_user_id' => $this->completed_by_user_id,
+            ...$this->versionFields(),
         ];
     }
 }

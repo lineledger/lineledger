@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Assets\SaveAsset;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreAssetRequest;
 use App\Http\Requests\Api\V1\UpdateAssetRequest;
@@ -20,12 +21,7 @@ class AssetController extends ApiController
     {
         $query = Asset::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'acquired_date',
-            'search' => ['asset_no', 'name', 'serial_number', 'location'],
-            'sortable' => ['acquired_date', 'asset_no', 'name', 'cost_cents', 'id'],
-            'default_sort' => ['id', 'desc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('assets'));
 
         return AssetResource::collection($this->paginateApi($query, $request));
     }
@@ -37,21 +33,21 @@ class AssetController extends ApiController
 
     public function store(StoreAssetRequest $request): JsonResponse
     {
-        $asset = app(SaveAsset::class)->handle($request->validated());
+        $asset = $this->writing(fn (): Asset => app(SaveAsset::class)->handle($request->validated()));
 
         return (new AssetResource($asset))->response()->setStatusCode(201);
     }
 
     public function update(UpdateAssetRequest $request, Asset $asset): AssetResource
     {
-        $asset = app(SaveAsset::class)->handle($request->validated(), $asset);
+        $asset = $this->writing(fn (): Asset => app(SaveAsset::class)->handle($request->validated(), $asset));
 
         return new AssetResource($asset);
     }
 
     public function destroy(Asset $asset): JsonResponse
     {
-        $asset->delete();
+        $this->writing(fn () => $asset->delete());
 
         return response()->json(null, 204);
     }

@@ -16,6 +16,16 @@ it('parses decimal strings to cents', function (string $input, int $cents) {
     'bare cents' => ['.05', 5],
     'bare tenths' => ['.5', 50],
     'negative bare cents' => ['-.25', -25],
+    'thousands comma' => ['1,234', 123400],
+    'two thousands commas' => ['1,234,567.89', 123456789],
+    'decimal comma' => ['50,00', 5000],
+    'decimal comma, one digit' => ['50,5', 5050],
+    'decimal comma, bare cents' => [',50', 50],
+    'negative decimal comma' => ['-1234,56', -123456],
+    'French thousands, space' => ['1 234,56', 123456],
+    'French thousands, no-break space' => ["1\u{00A0}234,56", 123456],
+    'French thousands, narrow no-break space' => ["1\u{202F}234\u{202F}567,89", 123456789],
+    'European thousands' => ['1.234.567,89', 123456789],
 ]);
 
 it('rejects invalid money strings', function () {
@@ -30,7 +40,29 @@ it('returns null instead of throwing for unparseable input', function (string $i
     'non-numeric' => ['not money'],
     'empty' => [''],
     'lone dot' => ['.'],
+    'half-typed decimal comma' => ['6,'],
+    'decimal comma after a thousands comma' => ['1,234,56'],
+    'comma in the wrong place' => ['1,2345'],
+    'point thousands without cents' => ['1.234'],
+    'not UTF-8' => ["12\xA0345"],
 ]);
+
+it('treats an amount too large for integer cents as unparseable', function (string $input) {
+    expect(Money::tryFromString($input))->toBeNull()
+        ->and(fn () => Money::fromString($input))->toThrow(InvalidArgumentException::class);
+})->with([
+    'one cent past the limit' => ['10000000000000'],
+    'past what an integer holds' => ['92233720368547758.08'],
+    'pasted digits' => ['99999999999999999999'],
+    'negative' => ['-123456789012345678'],
+    'with separators' => ['99,999,999,999,999,999,999.99'],
+]);
+
+it('parses the largest amount it takes exactly, whatever zeros lead it', function () {
+    expect(Money::tryFromString('9,999,999,999,999.99')?->cents)->toBe(Money::MAX_CENTS)
+        ->and(Money::tryFromString('-9999999999999.99')?->cents)->toBe(-Money::MAX_CENTS)
+        ->and(Money::tryFromString('00000000000000000000001.25')?->cents)->toBe(125);
+});
 
 it('parses valid input the same as fromString', function () {
     expect(Money::tryFromString('1,234.56')?->cents)->toBe(123456);

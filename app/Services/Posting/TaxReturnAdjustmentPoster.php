@@ -60,7 +60,7 @@ class TaxReturnAdjustmentPoster
 
         foreach ($figures->flatRatePostings() as $posting) {
             if (! $posting['account_id']) {
-                throw new RuntimeException('Tax agency has no Flat Rate Scheme account configured.');
+                throw new RuntimeException(__('Tax agency has no Flat Rate Scheme account configured.'));
             }
 
             $postings[] = [
@@ -80,7 +80,7 @@ class TaxReturnAdjustmentPoster
         $payableAccountId = (int) $return->taxAgency->payable_account_id;
 
         if (! $payableAccountId) {
-            throw new RuntimeException('Tax agency has no payable account configured.');
+            throw new RuntimeException(__('Tax agency has no payable account configured.'));
         }
 
         $entry = JournalEntry::create([

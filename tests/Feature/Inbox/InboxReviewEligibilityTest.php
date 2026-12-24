@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Documents\PromoteInboxItem;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
@@ -18,6 +19,7 @@ use App\Models\InboxItem;
 use App\Models\User;
 use App\Services\Inbox\OCR\Contracts\ReceiptIntelligence;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 /*
@@ -407,3 +409,74 @@ it('skips a deactivated account when choosing the fallback category', function (
 
     expect($expense->lines->first()->account_id)->toBe($fallback);
 });
+
+/*
+ * The currency read from a document
+ */
+
+it('asks for a vendor in the currency read from a bill, or for the right currency', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $this->company->refresh();
+    $home = $this->company->currency_code;
+    $vendor = Contact::factory()->vendor()->create(['display_name' => 'Local Vendor']);
+    $usVendor = Contact::factory()->vendor()->create(['display_name' => 'US Vendor', 'currency_code' => 'USD']);
+    $read = fn (): InboxItem => reviewableInboxItem($this->user, [
+        'suggested_document_type' => 'bill',
+        'suggested_contact_id' => $vendor->id,
+        'extracted' => ['vendor' => 'Local Vendor', 'amount_cents' => 10000, 'date' => '2026-06-10', 'currency' => 'usd'],
+    ]);
+    $reason = "These amounts are in USD, but Local Vendor uses {$home}. Choose someone who uses USD, or enter the amounts in {$home}.";
+
+    // Nothing is created, and the page says which currency it read.
+    $page = inboxReviewPage($this->company, $item = $read())
+        ->assertSet('currency', 'USD')->assertSee('US Vendor (USD)')
+        ->call('promote')->assertHasErrors(['currency'])->assertSee($reason);
+    expect(Bill::count())->toBe(0)->and($item->refresh()->status)->toBe(InboxItemStatus::NeedsReview);
+
+    // Either the vendor was wrong...
+    $page->set('contactId', $usVendor->id)->call('promote')->assertHasNoErrors();
+    expect(Bill::query()->sole())->contact_id->toBe($usVendor->id)->currency_code->toBe('USD')->total_cents->toBe(10000);
+
+    // ...or the currency.
+    inboxReviewPage($this->company, $read())->set('currency', $home)->call('promote')->assertHasNoErrors();
+    expect(Bill::query()->latest('id')->first())->contact_id->toBe($vendor->id)->currency_code->toBeNull();
+
+    // The Action refuses it too, whoever calls it.
+    expect(fn () => app(PromoteInboxItem::class)->handle($read(), ['document_type' => 'bill']))
+        ->toThrow(ValidationException::class, $reason)
+        ->and(Bill::count())->toBe(2);
+});
+
+it('holds a reimbursement to the employee\'s currency, and an expense to nothing', function () {
+    $employee = Contact::factory()->create(['display_name' => 'Pat', 'is_employee' => true]);
+    $home = $this->company->currency_code;
+    $item = reviewableInboxItem($this->user, [
+        'suggested_document_type' => 'reimbursement',
+        'suggested_contact_id' => $employee->id,
+        'extracted' => ['vendor' => 'Diner', 'amount_cents' => 10000, 'date' => '2026-06-10', 'currency' => 'USD'],
+    ]);
+
+    // Shown even though this organization uses one currency: the read one isn't it.
+    inboxReviewPage($this->company, $item)
+        ->assertSeeHtml('data-test="inbox-currency"')
+        ->set('documentType', 'expense')->assertDontSeeHtml('data-test="inbox-currency"')
+        ->set('documentType', 'reimbursement')
+        ->call('promote')->assertHasErrors(['currency'])
+        ->set('currency', $home)->set('lines.0.amount', '140.00')
+        ->call('promote')->assertHasNoErrors();
+
+    expect(Bill::query()->sole())->bill_type->toBe(BillType::Reimbursement)->currency_code->toBeNull()->total_cents->toBe(14000);
+});
+
+it('doesn\'t ask about a currency that was not read, or is the only one in use', function (?string $read) {
+    $vendor = Contact::factory()->vendor()->create();
+    $item = reviewableInboxItem($this->user, [
+        'suggested_document_type' => 'bill',
+        'suggested_contact_id' => $vendor->id,
+        'extracted' => ['vendor' => 'Coffee Shop', 'amount_cents' => 850, 'date' => '2026-06-10', 'currency' => $read === 'home' ? $this->company->currency_code : $read],
+    ]);
+
+    inboxReviewPage($this->company, $item)->assertDontSeeHtml('data-test="inbox-currency"')->call('promote')->assertHasNoErrors();
+
+    expect(Bill::query()->sole()->currency_code)->toBeNull();
+})->with(['not read' => [null], 'the home currency' => ['home']]);

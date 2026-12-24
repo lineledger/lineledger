@@ -15,7 +15,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -120.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.') }}
+            {{ __('Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -126.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.') }} {{ __('The Open balance column shows only to someone whose role has View balance on customers, and opening a statement needs it too.') }}
         </flux:text>
 
         <x-docs.figure
@@ -23,6 +23,10 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             alt="{{ __('The Customers list showing four customers, their open balances, and a row menu open with Edit, Statement…, Merge…, and Deactivate') }}"
             caption="{{ __('The Customers list. Select an Open balance to generate a statement; the row menu holds Edit, Statement…, Merge…, and Deactivate. Toggle “Show inactive” to include customers you no longer do business with.') }}"
         />
+
+        <flux:text>
+            {{ __('Each customer can carry an Account no.: your own reference for them, such as their ID in your online store. Enter it on the Profile tab of the customer form. The Columns menu above the list switches the Account no., Email, and Phone columns on and off and remembers your choice (Account no. starts switched off). The list’s search box and global search both find a customer by their account number. A contact who is both a customer and a vendor has a single account number — the one the vendor form shows, which prefills the memo on payments to them. The number of a customer who is not a vendor never goes on a payment.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Add a customer ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Add a customer') }}</flux:heading>
@@ -54,7 +58,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/customer-form-billing-tab.png') }}"
-            alt="{{ __('The Payment & billing tab with default terms, tax code, preferred payment method, credit limit, Sub-customer of, the Email preferences switches and default invoice email message, and the Opening balance box') }}"
+            alt="{{ __('The Payment & billing tab with default terms, default tax codes, preferred payment method, credit limit, Sub-customer of, the Email preferences switches and default invoice email message, and the Opening balance box') }}"
             caption="{{ __('The Payment & billing tab. Defaults set here flow onto every new invoice for this customer; the Opening balance box appears only while you are creating the customer.') }}"
         />
 
@@ -103,7 +107,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         <p><strong>{{ __('To create an invoice:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Sales → Invoices from the sidebar, then select New invoice.') }}</li>
-            <li>{{ __('Choose the Customer. The invoice number, date, and due date fill in automatically — adjust them if you need to. You can type your own number, but it must be unique within the organization, and the form tells you if it is already taken. A click anywhere in a date field opens the calendar.') }}</li>
+            <li>{{ __('Choose the Customer. The invoice number, date, and due date fill in automatically — adjust them if you need to. You can type your own number, but it must be unique within the organization, and the form tells you if it is already taken. A click anywhere in a date field opens the calendar.') }} {{ __('If someone else uses the suggested number before you save, your invoice gets the next free one.') }}</li>
             <li>{{ __('On the first line, pick an Item or an Account, type a Description, and enter the Quantity and Unit price. The line total calculates as you type. Picking an item fills the account, and fills the description from the item whenever the Description is still blank. On a line with no price yet it also fills the unit price and tax codes from the item; a line that already carries a price keeps its own price and tax when you tag it with an item.') }}</li>
             <li>{{ __('The line picks up its tax codes from the item, the account, or the customer’s Default tax codes. On a new organization the Tax, Service date, and Disc % columns are hidden: turn on Tax, Service date, or Discount in the Fields menu (see Optional invoice fields and columns below) to choose a tax code by hand, record a service date, or enter a per-line discount.') }}</li>
             <li>{{ __('Select Add line to bill for more than one thing on the same invoice.') }}</li>
@@ -126,6 +130,21 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             caption="{{ __('The amount-field calculator. Type an expression, review the tape, press Enter to commit.') }}"
         />
 
+        <flux:text>
+            {{ __('Three kinds of item shape an invoice instead of selling something. A Subtotal adds up the lines above it. A Discount takes a percentage or an amount off the line just above it: type 10% or 25.00 under Unit price. A Payment records money the customer has already paid, such as a deposit: type the amount under Unit price, and the totals show what was received and the balance due. Posting the invoice records that payment and applies it to the invoice. To set the items up, see') }}
+            <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Subtotal, Discount and Payment items') }}</a>{{ __('.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/customers/special-lines.png') }}"
+            alt="{{ __('A New invoice form with two ordinary lines, a Subtotal line, a 10% discount line and a Deposit payment line, and totals showing Payments received and Balance due') }}"
+            caption="{{ __('Subtotal, Discount and Payment lines on an invoice. The discount comes off the subtotal above it; the deposit lowers the balance due, not the total.') }}"
+        />
+
+        <x-docs.callout type="note" heading="{{ __('Who can use a Payment line') }}">
+            {{ __('A Payment line records a customer payment, so it follows the permissions on Receive payments, on a draft too: adding one needs Create, changing its item or amount needs Modify, and removing it needs Delete. Without Create, Payment items are not in the list. Without Modify, the payment line is read-only and the invoice’s customer, date and exchange rate must stay as they are; you can still change the rest. The Sales role has none of the three.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note" heading="{{ __('In another currency') }}">
             {{ __('When the customer or vendor is in a foreign currency, the form adds an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on the supplier’s invoice, to use it on this document only. See') }}
             <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
@@ -137,17 +156,18 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('What posting does to your books') }}">
             {{ __('Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell.') }}
+            {{ __('An invoice can also come to 0.00, for a free sample or work done for nothing. It is Paid at once, so it never shows as owing and has no payment schedule, and any stock on it still goes out at its cost.') }}
         </x-docs.callout>
 
         <p><strong>{{ __('To send or print an invoice:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open the invoice you want to send.') }}</li>
+            <li>{{ __('Open the invoice you want to send. Post it first if it is a draft: a draft can’t be sent or printed.') }}</li>
             <li>{{ __('Open the Actions menu in the top-right corner.') }}</li>
             <li>{{ __('Choose Send to client to email it — on an invoice raised for a membership member this reads Send to member — or choose Print to open a printable PDF copy in a new tab. The PDF prints on the organization’s Paper size, set under Settings → Organizations: Letter in Canada and the United States unless you choose Legal or A4, and A4 elsewhere.') }}</li>
             <li>{{ __('In the send dialog, confirm the To address, add any CC or BCC recipients, edit the message, and select Send.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. Tick “CC my business email” to send a copy to your organization’s email address, shown under the box: the Email address on the organization’s page, or the reply-to address from Settings → Invoices when that is blank, or your own when both are. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }}
+            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. When What invoice emails contain, under Settings → Invoices, is set to PDF only, with no links, the email leaves the button out. Tick “CC my business email” to send a copy to your organization’s email addresses, shown under the box: the Email address and Additional email addresses on the organization’s page, or the reply-to address from Settings → Invoices when those are blank, or your own when all are. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }} {{ __('To have the box ticked every time, and to copy those addresses on payment reminders and automatic invoice emails too, turn on CC my business email by default under Settings → Invoices.') }}
         </flux:text>
 
         <x-docs.figure
@@ -168,10 +188,16 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="warning">
             {{ __('A posted invoice is not edited the way a draft is. Choose Edit from the Actions menu, make your change, and select Save changes: the app re-posts the same journal entry in place, so your books and audit trail stay in step. It can no longer be saved back to a draft, and a change dated on or before your closing date is refused. Once receipts have been applied to an invoice, its total can’t go below what they applied: reduce the amount applied on the receipt first, or issue a credit memo for the difference. To cancel an invoice and keep it on file, choose Void: the app reverses the ledger entry (and any stock movement) and keeps the voided invoice for your audit trail. If it should never have been entered at all, choose Delete instead, described under Deleting a transaction in the Accounting guide.') }}
+            {{ __('The customer can be changed to another one who uses the same currency, as long as no payment recorded separately is applied to the invoice: take it off those payments first. Payments you received on the invoice itself move with it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Imported books: a balance that was already settled') }}">
             {{ __('If you brought your books in from another system, an invoice can show a balance that a journal entry posted straight to Accounts Receivable already paid off. Choose Close settled balance from the invoice’s Actions menu to clear it without posting anything new. The Open Invoices report offers the same thing for many invoices at once as “Close ledger-settled”.') }}
+            {{ __('If the credit that settled it is later made smaller or taken away (a credit memo is edited down, a payment or a journal entry is voided), the invoice opens again by as much as the ledger no longer covers. With several closed invoices, the newest opens first.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="tip" heading="{{ __('Reuse the same lines with a template') }}">
+            {{ __('To bill the same lines again, select Save as template under the invoice form, give it a Template name, and select Save template. On a new invoice, pick it in the Template box: its lines are added to the form, and you can change them before you save. The box appears once you have an active template, unless Template is switched off in the Fields menu. Sales → Invoice templates lists them, and New template there builds one from scratch.') }}
         </x-docs.callout>
 
         {{-- ──────────────── Optional invoice fields and columns ─────────────── --}}
@@ -189,7 +215,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/field-visibility-settings.png') }}"
-            alt="{{ __('The Fields menu on the New invoice form showing header-field toggles for terms, template, sales rep, customer PO, ship date, ship via, FOB, tracking, memo, and message, and line-column toggles including class and location') }}"
+            alt="{{ __('The Fields menu on the New invoice form showing header-field toggles for terms, template, sales rep, customer PO, contract signed with, ship date, ship via, FOB, tracking, memo, and message, and line-column toggles including class and location') }}"
             caption="{{ __('The Fields menu on the invoice form controls which optional fields and line columns show up on every new invoice.') }}"
         />
 
@@ -197,14 +223,38 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             {{ __('The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Contract signed with, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Contract signed with prints as “Contract with” next to the P.O. number, and an invoice that already has one, such as one carried from an estimate or sales order, always shows the field. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('On the invoice’s own page, the Columns menu beside Actions switches the Item, Account, Qty, Unit, Tax, and Service date columns on and off. It saves for the whole organization too, and hiding Item, Qty, Tax, or Service date there also leaves it off the PDF.') }}
+        </flux:text>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/invoice-extra-fields.png') }}"
-            alt="{{ __('An invoice form with the optional fields enabled — sales rep, customer PO, ship date, ship via, FOB, tracking no, and a per-line discount column') }}"
+            alt="{{ __('An invoice form with the optional fields enabled — sales rep, customer PO, contract signed with, ship date, ship via, FOB, tracking no, and a per-line discount column') }}"
             caption="{{ __('An invoice form with the optional fields turned on. Hide the ones you do not use to keep new invoices fast to fill in.') }}"
         />
 
         <x-docs.callout type="tip">
             {{ __('The Fields menu is the right place to declutter: hide any column the business never fills in, and new invoices stop showing it for everyone on the team. You can turn a column back on later without losing the data on past invoices. Four of these switches are shared with Settings → Invoices: Item, Qty, Tax, and Service date are the same settings as its Line columns section (Show Item column, Show Quantity column, Show Tax column, Show Service date column), and they also decide which columns print on the PDF — so hiding one of them here leaves it off the printed and emailed invoice too. Most of the rest of Settings → Invoices shapes the printed document: your logo, which organization details appear, the tax registration line and footer message, and Hide zero-quantity lines in that same Line columns section, which leaves lines with a quantity of 0 and no amount off the PDF. Three sections reach beyond the PDF: Defaults sets the sales account a line is coded to when it has none (an item’s own income account still wins), Emailing invoices sets the sender name, reply-to address, and default message the send dialog uses, and Payment instructions shows under How to pay when a customer views or pays an invoice online. The registration number in the Tax & footer section reaches further still: it is saved as your organization’s own tax number, which the T4, T4A, RL-1, and ROE filings use as your business number, so change it there only when the number itself has changed.') }}
+        </x-docs.callout>
+
+        {{-- ──────────────── Prices that include tax ─────────────── --}}
+        <flux:heading size="md" class="mt-6">{{ __('Prices that include tax, and sales sent in by an online shop') }}</flux:heading>
+        <flux:text>
+            {{ __('Tick Amounts include tax, above the lines, when the prices you type already include tax. Each line\'s amount is then exactly its quantity times its price, the tax is taken out of that amount instead of added to it, and the invoice prints “Prices include tax.” for the customer. Ticking or clearing the box works every line out again. An invoice sent in by an online shop through the API can also carry the exact tax the shop charged on a line, and a discount that is an amount rather than a percentage. The form keeps both while you change other things: the amount shows under Disc % with a button to remove it, and typing a percentage replaces it. A line\'s tax is worked out from the rate again only when you change that line\'s quantity, price, discount or tax code; the invoice\'s own page marks such a tax “as charged”. Credit memos work the same way, and a credit memo started from an invoice keeps the invoice\'s setting, tax and discounts on the lines you leave as they are.') }}
+        </flux:text>
+
+        {{-- ───────────── A discount on the whole invoice ────────────── --}}
+        <flux:heading size="md" class="mt-6">{{ __('A discount on the whole invoice') }}</flux:heading>
+        <flux:text>
+            {{ __('Type a percentage in Document discount, under the lines, to take it off the whole invoice. The discount is shared over every line by value, and the sales tax is worked out on what is left, because that is what the customer pays: 1,000.00 less 10% with 13% HST is 900.00 plus 117.00. A line with no tax takes its part of the discount too, and tax an online shop sent in as charged is never reduced. The discount posts to Sales Discounts. A credit memo started from the invoice has each line\'s part of the discount already taken off, so crediting every line gives back exactly what was charged. A line with a markup comes as a quantity of 1 at its final price, because a credit memo has no markup.') }}
+        </flux:text>
+
+        <x-docs.callout type="note" heading="{{ __('Invoices saved before version 1.6.0') }}">
+            {{ __('Earlier versions charged tax on the price before the document discount. Such an invoice keeps its tax and its total, even when you edit it, until you change its discount or tick Work out tax after the discount under its totals. Earlier versions also dropped a fraction of a cent from quantity times price, which is now rounded to the nearest cent. A document saved then keeps its amounts; only a line whose quantity or price you change is rounded.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="tip" heading="{{ __('When an older discounted invoice is already paid') }}">
+            {{ __('Work out tax after the discount is refused on an invoice that is paid in full, because its total would drop below what was paid. It is refused in a closed period too. Give the tax back with a credit memo instead. On the first line, enter the amount of the discount with the invoice\'s tax. On a second line, enter the same amount with a quantity of -1 and no tax. What is left is the tax charged on the discount: 13.00 for 1,000.00 less 10% with 13% HST.') }}
         </x-docs.callout>
 
         {{-- ───────────────── Deposits and progress billing ───────────────── --}}
@@ -243,7 +293,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <p><strong>{{ __('To create a credit memo:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Sales → Credit memos, then select New credit memo — or open the posted invoice you are crediting and choose Credit Memo from its Actions menu to start with the customer already chosen.') }}</li>
+            <li>{{ __('Open Sales → Credit memos, then select New credit memo — or open the posted invoice you are crediting and choose Credit Memo from its Actions menu to start with its customer and lines, then change them to what you are crediting.') }}</li>
             <li>{{ __('Choose the Customer and add lines exactly as you would on an invoice — item or account, quantity, price, and tax. The credit memo number is editable and, like an invoice number, must be unique.') }}</li>
             <li>{{ __('Select Post credit memo.') }}</li>
         </ol>
@@ -259,7 +309,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </x-docs.callout>
 
         <flux:text>
-            {{ __('When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By cheque to create a draft refund cheque you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided or edited below the amount refunded, so void the refund first.') }}
+            {{ __('When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By cheque to create a draft refund cheque you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided, edited below the amount refunded or moved to another customer, so void the refund first.') }}
             {{ __('A credit memo in a foreign currency is refunded in that currency, straight from a bank account. See') }}
             <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
         </flux:text>
@@ -286,7 +336,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note">
-            {{ __('Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.') }}
+            {{ __('Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.') }} {{ __('Once a payment is on a deposit, you can’t void it or change its amount or its Deposit to account until you take it off the deposit.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Importing bank statements?') }}">
@@ -295,7 +345,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Credits and partial payments') }}">
-            {{ __('If the customer has credit on account — a credit memo or an earlier overpayment — a green panel on the form shows the available credit and what they actually owe once it is taken off. Any part of a receipt you do not apply to an invoice is kept as customer credit, and the form says so before you post. Once you have typed into an Apply cell, or when you reopen a saved receipt, changing the Amount no longer moves money between invoices, so a payment cannot be silently pulled off the invoice it was meant for.') }}
+            {{ __('If the customer has credit on account — a credit memo or an earlier overpayment — a green panel on the form shows the available credit and what they actually owe once it is taken off. Any part of a receipt you do not apply to an invoice is kept as customer credit, and the form says so before you post. Once you have typed into an Apply cell, or when you reopen a saved receipt, changing the Amount no longer moves money between invoices, so a payment cannot be silently pulled off the invoice it was meant for.') }} {{ __('To have new invoices use up unapplied payments as they post, switch on Auto-apply customer credits on invoice post under Settings → Organizations. It doesn’t apply credit memos.') }}
         </x-docs.callout>
 
         {{-- ─────────────────────── Refund an overpayment ────────────────────── --}}
@@ -336,7 +386,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </ol>
 
         <x-docs.callout type="tip" heading="{{ __('Make your columns the default') }}">
-            {{ __('Column choices apply to the statement in front of you. When the selection differs from the company default, a Save as default columns button appears — select it and every statement of that type starts with those columns, including the PDF and the emailed copy. Saving the default takes the same access as Settings → Invoices. The sales rep is never offered: it is internal, and stays off everything the customer receives.') }}
+            {{ __('Column choices apply to the statement in front of you. When the selection differs from the organization default, a Save as default columns button appears — select it and every statement of that type starts with those columns, including the PDF and the emailed copy. Saving the default takes the same access as Settings → Invoices. The sales rep is never offered: it is internal, and stays off everything the customer receives.') }}
         </x-docs.callout>
 
         <flux:text>
@@ -351,13 +401,13 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         {{-- ────────────────────── Payment reminders ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Payment reminders') }}</flux:heading>
         <flux:text>
-            {{ __('LineLedger can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them.') }}
+            {{ __('LineLedger can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. When a recurring schedule posts an invoice after its due date, the follow-ups count from the day it was posted. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them.') }}
         </flux:text>
         <flux:text>
             {{ __('Automated reminders are off for every customer until you turn them on. Open the customer, go to the Payment & billing tab, and switch on Send payment reminders under Email preferences. The neighbouring switch, Email invoices to this customer, is separate — it covers invoices generated by a recurring schedule. LineLedger never emails a customer unless one of these is on; sending an invoice or a statement by hand always works regardless.') }}
         </flux:text>
         <flux:text>
-            {{ __('After that, a reminder only goes out when it makes sense: the invoice is still open with a balance owing, reminders are switched on for that invoice, and the customer has an email address on file. Every reminder quotes the live balance owing, so a partial payment is always reflected.') }}
+            {{ __('After that, a reminder only goes out when it makes sense: the invoice is still open with a balance owing, reminders are switched on for that invoice, and the customer has an email address on file. Every reminder quotes what is still owed on the invoice after payments and after any credit on the customer’s account, which counts against the oldest invoices first. A customer whose credit covers everything gets no reminder.') }}
         </flux:text>
 
         <p><strong>{{ __('To work today’s reminders by hand:') }}</strong></p>

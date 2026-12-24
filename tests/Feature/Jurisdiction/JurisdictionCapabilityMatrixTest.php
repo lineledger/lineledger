@@ -38,6 +38,8 @@ const CA_ONLY = [
     JurisdictionCapability::CraTaxFiling,
     JurisdictionCapability::CharityDonationReceipts,
     JurisdictionCapability::CanadianCapitalCostAllowance,
+    // Canada, and only Québec within it.
+    JurisdictionCapability::GstQstReturn,
 ];
 
 /** Capabilities that must be false for any CA company (US-locked). */

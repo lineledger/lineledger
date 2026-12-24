@@ -2,6 +2,7 @@
 
 use App\Actions\Companies\CreateCompany;
 use App\Enums\Country;
+use App\Models\Company;
 use App\Rules\CompanyName;
 use App\Support\Companies\NewCompanyCountries;
 use App\Support\Currency;
@@ -65,6 +66,8 @@ new #[Title('Organizations')] class extends Component {
 
     public function createCompany(CreateCompany $createCompany): void
     {
+        $this->authorize('create', Company::class);
+
         $country = $this->countryEnum() ?? Country::Canada;
         $regions = $country->regions();
 
@@ -94,7 +97,7 @@ new #[Title('Organizations')] class extends Component {
 
         $this->reset(['name', 'region']);
 
-        Flux::toast(variant: 'success', text: __('Company created.'));
+        Flux::toast(variant: 'success', text: __('Organization created.'));
 
         $this->redirectRoute('companies.edit', ['company' => $company->slug], navigate: true);
     }
@@ -116,11 +119,13 @@ new #[Title('Organizations')] class extends Component {
 
     <x-pages::settings.layout :heading="__('Organizations')" :subheading="__('Manage your organizations and memberships')">
         <div class="flex items-center justify-end">
+            @can('create', Company::class)
             <flux:modal.trigger name="create-company">
                 <flux:button variant="primary" icon="plus" x-data="" x-on:click.prevent="$dispatch('open-modal', 'create-company')" data-test="companies-new-company-button">
                     {{ __('New organization') }}
                 </flux:button>
             </flux:modal.trigger>
+            @endcan
         </div>
 
         <div class="mt-6 space-y-3">
@@ -183,7 +188,7 @@ new #[Title('Organizations')] class extends Component {
                 <flux:select wire:model="region" :label="$this->countryEnum()?->regionLabel() ?? __('Region')" data-test="create-company-region">
                     <flux:select.option value="">{{ __('Select…') }}</flux:select.option>
                     @foreach ($this->regions as $code => $name)
-                        <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                        <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @else
@@ -191,9 +196,9 @@ new #[Title('Organizations')] class extends Component {
             @endif
 
             <flux:select wire:model="currency" :label="__('Base currency')" data-test="create-company-currency">
-                <flux:select.option value="CAD">CAD &mdash; Canadian Dollar</flux:select.option>
-                <flux:select.option value="USD">USD &mdash; United States Dollar</flux:select.option>
-                <flux:select.option value="GBP">GBP &mdash; British Pound</flux:select.option>
+                <flux:select.option value="CAD">CAD &mdash; {{ \App\Support\Currency::name('CAD') }}</flux:select.option>
+                <flux:select.option value="USD">USD &mdash; {{ \App\Support\Currency::name('USD') }}</flux:select.option>
+                <flux:select.option value="GBP">GBP &mdash; {{ \App\Support\Currency::name('GBP') }}</flux:select.option>
             </flux:select>
 
             <flux:select wire:model="timezone" :label="__('Timezone')" :description="__('Transaction dates default to today in this timezone.')" data-test="create-company-timezone">

@@ -27,7 +27,7 @@ new #[Title('Documentation — Members')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Next, set up at least one Membership level under Settings → Lists → Membership levels. A level carries the default dues, the billing frequency, the revenue account dues are booked to, and optional default payment terms and tax code. Members inherit those defaults, so you only configure them once. See') }}
+            {{ __('Next, set up at least one Membership level under Settings → Lists → Membership levels. A level carries the default dues, the billing frequency, the revenue account dues are booked to, and optionally default payment terms and up to two default tax codes. Members inherit those defaults, so you only configure them once. See') }}
             <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>
             {{ __('for how to create one. Demo Community Society has two levels: Individual at $50 a year and Family at $90 a year.') }}
         </flux:text>
@@ -99,7 +99,7 @@ new #[Title('Documentation — Members')] class extends Component {}; ?>
         <p><strong>{{ __('To bill dues on demand:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open the member and select Bill dues now.') }}</li>
-            <li>{{ __('The app creates a draft dues invoice dated today — one line for the member’s dues (their Dues override, or the level’s default if there is none), using the level’s revenue account, tax code, and default payment terms — and drops you straight into the editable draft.') }}</li>
+            <li>{{ __('The app creates a draft dues invoice dated today — one line for the member’s dues (their Dues override, or the level’s default if there is none), using the level’s revenue account, tax codes, and default payment terms — and drops you straight into the editable draft.') }}</li>
             <li>{{ __('Adjust the lines, or the invoice number, if you need to (the app checks that a number you type is not already in use), then select Post invoice to finalize it.') }}</li>
         </ol>
 

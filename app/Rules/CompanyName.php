@@ -18,7 +18,7 @@ class CompanyName implements ValidationRule
         $name = strtolower(trim($value));
 
         if (in_array($name, $this->reservedNames(), true)) {
-            $fail(__('This company name is reserved and cannot be used.'));
+            $fail(__('This organization name is reserved and cannot be used.'));
         }
     }
 

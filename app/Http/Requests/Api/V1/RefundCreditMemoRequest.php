@@ -18,6 +18,8 @@ use Illuminate\Validation\Rule;
  */
 class RefundCreditMemoRequest extends FormRequest
 {
+    use AcceptsMetadata;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -33,7 +35,7 @@ class RefundCreditMemoRequest extends FormRequest
 
         return [
             'refund_date' => ['required', 'date'],
-            'receipt_no' => ['nullable', 'string', 'max:50', Rule::unique('customer_receipts', 'receipt_no')->where('company_id', $company->id)],
+            'receipt_no' => ['nullable', 'string', 'max:40', Rule::unique('customer_receipts', 'receipt_no')->where('company_id', $company->id)],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'],
             'deposit_to_account_id' => [
                 'required',

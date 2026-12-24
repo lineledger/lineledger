@@ -49,6 +49,17 @@ new #[Title('Documentation — Deadlines')] class extends Component {}; ?>
             {{ __('Suggestions follow the general rules published by CRA, Revenu Québec, the provinces, HMRC, Companies House and the IRS. Your own due dates can differ: an agency may assign you a different filing period, a threshold may not apply, or you may have an extension. Change any deadline after adding it.') }}
         </x-docs.callout>
 
+        <flux:heading size="md" class="mt-6">{{ __('When a deadline no longer fits') }}</flux:heading>
+        <flux:text>
+            {{ __('The income tax and information returns a Canadian organization files follow its type, legal structure and charity registration. If you change those after adding suggested deadlines, a notice at the top of the Deadlines page names the T2, T1, T5013, T3010 or T1044 deadlines that no longer apply, and the returns that do. Nothing is changed for you: the old deadlines stay on your list and keep sending reminders. Select each one to open it and archive it. If a return that applies is not on your list yet, the notice links to Add suggested deadlines.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/deadlines/filing-mismatch.png') }}"
+            alt="{{ __('The Deadlines page for Demo Community Society with a warning above the tabs: the T2 and T1044 deadlines no longer apply, and the T3010 charity information return does') }}"
+            caption="{{ __('Demo Community Society became a registered charity, so it files a T3010 instead of a T2 and a T1044. Each name in the notice opens that deadline.') }}"
+        />
+
         {{-- ───────────────────────── A deadline’s schedule ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Create a deadline by hand') }}</flux:heading>
         <flux:text>
@@ -134,7 +145,7 @@ new #[Title('Documentation — Deadlines')] class extends Component {}; ?>
         {{-- ───────────────────────── Access ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Who can see and do what') }}</flux:heading>
         <flux:text>
-            {{ __('Deadlines has its own permission, under Reports in the role editor (Settings → Users and roles): View to open the page, Create to add deadlines, Modify to edit them and mark due dates done, and Delete to archive. Full Access, Accountant, Bookkeeper and External Accountant have it in full, View-only can look, and Payroll Manager can view and complete. A deadline can only be assigned to someone who can view and complete deadlines. Roles you customized before this feature arrived don’t have it until you add it. When someone leaves the organization, or loses access to Deadlines, their open due dates become unassigned; who completed past ones stays on record.') }}
+            {{ __('Deadlines has its own permission, under Reports in the role editor (Settings → Users and roles): View to open the page, Create to add deadlines, Modify to edit them and mark due dates done, and Delete to archive. Full Access, Accountant, Bookkeeper and External Accountant have it in full, View-only can look, and Payroll Manager can view and complete. A deadline can only be assigned to someone who can view and complete deadlines. Roles you customized before this feature arrived don’t have it until you add it. When someone leaves the organization, or can no longer view and complete deadlines, their open due dates become unassigned; who completed past ones stays on record.') }}
         </flux:text>
     </x-pages::docs.layout>
 </section>

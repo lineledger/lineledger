@@ -107,6 +107,125 @@ unreachable from its nav.
 **Priority:** P2
 **Depends on:** Sync the marketing-site docs mirror to 1.2.0
 
+## API v2
+
+Breaking changes to `/api/v1`, held back so v1 stays additive. None of these is
+implemented. Each lands in a new `/api/v2`, with v1 kept running beside it.
+
+### PATCH as JSON Merge Patch, with lines addressed by id
+
+**What:** `PATCH` takes an RFC 7396 merge patch on the header, and a document's lines
+are addressed by `id`: add, update and remove instead of replacing the whole set.
+`PUT` stays a full replacement.
+
+**Why:** Today `PATCH` and `PUT` are the same full update. An integration must read the
+record, change it and send it all back, and `lines` replaces every line, so a client
+that only changes a memo still rewrites the lines.
+
+**Context:** The Save actions delete a document's lines and rebuild them, so a line's
+id changes on every update today; v2 needs them to update lines in place. A posted
+document reposts in place (`repost()`), so per-line edits still rebuild one journal
+entry. Also needs a line `id` in every line schema.
+
+**Effort:** L
+**Priority:** P2
+**Depends on:** None
+
+### DELETE never voids
+
+**What:** Remove the `Deprecation` path: `DELETE` of a posted document deletes it (as
+`?permanent=true` does now) or refuses it, and only `POST …/void` voids.
+
+**Why:** One verb meaning two things depending on a document's status is the v1
+behaviour integrators most often misread. The `Deprecation` and `Link` headers have
+pointed at `POST …/void` since 1.5.0.
+
+**Context:** `?permanent=true` and the void actions already exist; v2 makes the
+permanent delete the default and drops the query flag.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### If-Match required on writes
+
+**What:** `PATCH`, `PUT`, `DELETE` and actions without `If-Match` answer
+`428 Precondition Required`.
+
+**Why:** In v1 a missing `If-Match` keeps last-write-wins, so two clients can still
+overwrite each other unless both opt in.
+
+**Context:** `CheckIfMatch` and `Preconditions` already run on every conditional route;
+v2 adds a `precondition-required` problem type and refuses an absent header.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### problem+json as the default error type
+
+**What:** Errors are sent as `application/problem+json` unless the client asks for
+`application/json`.
+
+**Why:** v1 sends problem bodies as `application/json` unless `Accept` names
+`problem+json`, to avoid surprising older clients.
+
+**Context:** `ProblemResponse::make()` picks the content type in one place, and the
+legacy `message` field can go too.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Search with the HTTP QUERY method
+
+**What:** A `QUERY` request with a JSON body for list searches (filters, sort, cursor),
+once OpenAPI 3.2 tooling and clients support it.
+
+**Why:** List filters are query-string only, which limits complex filters (several
+statuses, nested conditions) and the length of the URL.
+
+**Context:** The spec is already OpenAPI 3.2.1, which can describe `query` operations.
+Check the validator, Redoc and common client generators first.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** Tooling support for QUERY
+
+### Signed webhooks
+
+**What:** Webhooks signed per the Standard Webhooks spec (`webhook-id`,
+`webhook-timestamp`, `webhook-signature`), with events such as `invoice.posted`,
+`invoice.voided`, `receipt.posted` and `document.deleted`, retries with backoff and an
+endpoint to replay deliveries.
+
+**Why:** Integrations poll `updated_since` and `/deletions` today. Webhooks would let
+them react to changes without polling.
+
+**Context:** The events map onto the posters (`JournalPoster::post()` and `void()`) and
+`TransactionDeleter`. Deliveries go through the queue. Endpoints and secrets would be
+managed per organization in Settings → Security, next to API keys.
+
+**Effort:** L
+**Priority:** P2
+**Depends on:** None
+
+### Money field naming
+
+**What:** Either rename `*_cents` to `*_minor`, or keep `*_cents` and document the minor
+units of currencies that don't have two decimals.
+
+**Why:** `*_cents` reads wrongly for a currency with no or three decimal places
+(JPY, KWD) on a foreign-currency document.
+
+**Context:** Home currencies are held to two decimals (`forceLegacyHomeCurrency`
+exists only for older data), so the question concerns the foreign-currency memo
+columns and document currencies.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
 ## Completed
 
 ## Known limitations in 1.2.0
@@ -165,14 +284,6 @@ Currency symbols and day-first document dates are already per-country.
 
 ## Known issues found during the 1.2.0 docs capture
 
-### Filed and completed timestamps print in UTC
-
-**What:** A filed tax return's "Filed 2026-10-18 05:48:26 by …" stamp and a completed bank
-reconciliation's Completed time show the raw UTC timestamp, not the organization's timezone
-(a BC club saw 05:59 for a reconciliation finished at 22:59 the evening before).
-
-**Effort:** S · **Priority:** P2 · **Depends on:** None
-
 ### Narrow inputs clip their values on line-item forms
 
 **What:** The per-tax amount field on cheque and expense lines shows "26.0(" for 26.00; the
@@ -186,33 +297,5 @@ Dragging a column wider works around it.
 
 **What:** `UkDemoCompanySeeder` creates invoices without payment terms, so TERMS prints "—" even
 when the due date is 30 days out. Seed the UK payment terms on its invoices.
-
-**Effort:** S · **Priority:** P3 · **Depends on:** None
-
-## Known issues found during the 1.1.0 docs audit
-
-### Template-based import steps can't read a Windows-1252 CSV
-
-**What:** The Items, Open invoices (template layout), Open bills, Inventory on hand, Fixed
-assets and Trial balance steps read the file byte for byte through `CsvParser`, which does no
-encoding conversion and does not strip a UTF-8 byte-order mark. Excel's plain "CSV" on
-Windows is Windows-1252, so accented names (Café, Montréal) arrive as invalid UTF-8; Excel's
-"CSV UTF-8" adds a BOM that hides the first column.
-
-**Why:** The QuickBooks-export readers (chart of accounts, contacts, open invoices in the QB
-layout) already convert Windows-1252; the template steps should behave the same. The docs
-currently tell users to export from Google Sheets or LibreOffice instead.
-
-**Effort:** S · **Priority:** P2 · **Depends on:** None
-
-### A copied 2210 account gets the new organization's provincial agency
-
-**What:** When the setup wizard copies another organization's chart, `seedProvincialSalesTax()`
-attaches the NEW organization's provincial agency and tax code to any non-system tax-payable
-account coded 2210, whatever tax it was for (e.g. a BC "PST Payable" copied into a Manitoba
-organization gets Manitoba RST).
-
-**Why:** The account name and the agency then disagree. Either rename the account to match or
-skip the provincial seeding when the copied account's tax does not match the new province.
 
 **Effort:** S · **Priority:** P3 · **Depends on:** None

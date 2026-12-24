@@ -7,8 +7,8 @@ How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
 
 | Branch | Holds | Tags cut from it | Channel |
 | --- | --- | --- | --- |
-| `main` | the stable line (1.5.x today) | `vX.Y.Z` | stable and next |
-| `next` | the next minor release (1.6.0 today) | `vX.Y.0-rc.N` | next only |
+| `main` | the stable line (1.6.x today) | `vX.Y.Z` | stable and next |
+| `next` | the next minor release (1.7.0 today) | `vX.Y.0-rc.N` | next only |
 
 - **Fixes for the stable line** go to `main` as usual. After each stable
   release, merge `main` into `next` so the next release carries the fix too.
@@ -46,7 +46,8 @@ release. So the release flags below matter as much as the tag.
 1. Branch `release/X.Y.Z` from `main` and land the fixes on it (or merge their
    branches into it).
 2. The release commit, `release: LineLedger X.Y.Z`:
-   - the version in `VERSION`, the fallback in `config/version.php`, both MCP
+   - the version in `VERSION`, the fallback and the `released` date (the CHANGELOG
+     heading's) in `config/version.php`, both MCP
      servers (`app/Mcp/Servers/*Server.php`), `resources/api/openapi.yaml`,
      `docs/api-v1.md`, the comment URL in `docker/digitalocean/droplet/install.sh`,
      the in-app docs (`resources/views/pages/docs/⚡api.blade.php`,
@@ -93,7 +94,7 @@ The same steps, with these differences:
 
 - Branch `release/X.Y.0-rc.N` from `next`, and open the pull request into `next`.
 - Bump what names this build's own version to `X.Y.0-rc.N`: `VERSION`, the
-  `config/version.php` fallback, both MCP servers, `openapi.yaml`,
+  `config/version.php` fallback and `released` date, both MCP servers, `openapi.yaml`,
   `docs/api-v1.md` and the API docs page (with its `fr.json` key), the
   `install.sh` comment URL, and the README's install URLs, pins and Status
   paragraph. Examples that explain stable pinning (the image-tag lists in the

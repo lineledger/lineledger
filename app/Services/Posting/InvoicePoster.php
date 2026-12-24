@@ -16,10 +16,12 @@ use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\ReceiptApplication;
-use App\Models\StockMovement;
+use App\Models\TimeEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
+use App\Services\Inventory\DocumentStock;
+use App\Services\Inventory\HeldStock;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\MovementContext;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
@@ -35,10 +37,13 @@ use RuntimeException;
  *   DR  Accounts Receivable                total
  *   CR    Income (per-account, grouped)    line_subtotal
  *   CR    Tax Payable (per-agency, grouped) line_tax
+ *
+ * An invoice that comes to 0.00 posts too ({@see Concerns\PostsNothingOwed}).
  */
 class InvoicePoster
 {
     use Concerns\PlugsForeignRounding;
+    use Concerns\PostsNothingOwed;
     use Concerns\SplitsLineTax;
 
     public function __construct(
@@ -47,10 +52,13 @@ class InvoicePoster
         protected AccountingAuditRecorder $auditRecorder,
         protected TaxPeriodLockGuard $taxLockGuard,
         protected InventoryCostingFactory $costingFactory,
+        protected DocumentStock $stock,
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected ReceiptPoster $receipts,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected InvoicePaymentLineSync $paymentLines,
+        protected ContactBalances $contactBalances,
     ) {}
 
     public function post(Invoice $invoice): JournalEntry
@@ -77,9 +85,7 @@ class InvoicePoster
 
             $invoice->recalculateTotals();
 
-            if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw new RuntimeException('Invoice has no lines or zero total; cannot post.');
-            }
+            $this->ensureSomethingSold($invoice);
 
             $this->preflightStockCheck($invoice);
 
@@ -94,22 +100,26 @@ class InvoicePoster
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
             $order = $this->writeCogsAndIssues($invoice, $entry, $order);
+            $this->dropZeroLines($invoice, $entry);
 
             $entry->refresh();
             $this->journalPoster->post($entry);
 
             $invoice->forceFill([
-                'status' => InvoiceStatus::Posted,
+                // An invoice for 0.00 owes nothing, so it is paid at once.
+                'status' => (int) $invoice->total_cents === 0 ? InvoiceStatus::Paid : InvoiceStatus::Posted,
                 'posted_at' => now(),
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
             ])->save();
 
+            // Payment lines (money taken at the time of sale) become customer
+            // payments applied to the invoice, ahead of any credit auto-applied.
+            $this->paymentLines->sync($invoice);
+
             if ($invoice->company->auto_apply_customer_credits && ! $invoice->is_opening_balance) {
                 $this->autoApplyCustomerCredits($invoice);
             }
-
-            $invoice->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -155,11 +165,11 @@ class InvoicePoster
             $invoice->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'company', 'journalEntry.lines', 'contact');
 
             if (! $invoice->journal_entry_id) {
-                throw new RuntimeException('Invoice has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Invoice has not been posted yet — call post() instead.'));
             }
 
             if ($invoice->status === InvoiceStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided invoice.');
+                throw new RuntimeException(__('Cannot repost a voided invoice.'));
             }
 
             $entry = $invoice->journalEntry;
@@ -177,18 +187,17 @@ class InvoicePoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = TaxPeriodLockGuard::codesOn($invoice->lines)->merge(
-                $entry->lines->pluck('tax_code_id')
-            )->all();
+            // The tax as it was before the edit, then as it is now.
+            $this->journalPoster->ensureTaxNotFiled($entry, $invoice->replacedTaxCodeIds());
+
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($invoice->lines)->all();
 
             $this->taxLockGuard->ensureNotFiled((int) $invoice->company_id, $taxCodeIds, $originalEntryDate);
             $this->taxLockGuard->ensureNotFiled((int) $invoice->company_id, $taxCodeIds, $newEntryDate);
 
             $invoice->recalculateTotals();
 
-            if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw new RuntimeException('Invoice has no lines or zero total; cannot repost.');
-            }
+            $this->ensureSomethingSold($invoice);
 
             $this->receipts->ensureTotalCoversApplications($invoice);
 
@@ -200,25 +209,26 @@ class InvoicePoster
             // recompute their balances after we wipe and rebuild.
             $oldAccountIds = $entry->lines->pluck('account_id')->all();
 
-            // Reverse stock movements created by the original post so on-hand /
-            // FIFO layers reflect the state right before this invoice posted.
-            $this->reverseStockMovementsForInvoice($invoice, $entry);
+            // Put back the stock the edited lines no longer sell. Lines that
+            // still sell the same keep their movement, and the cost it was sold at.
+            $held = $this->stock->releaseChanged($invoice->company, $entry, $invoice->lines, $newEntryDate);
 
             // Now run the pre-flight check against the restored state for the
-            // edited line set. If it fails, the transaction rolls back and the
+            // other lines. If it fails, the transaction rolls back and the
             // stock movement reversals are undone too.
-            $this->preflightStockCheck($invoice);
+            $this->preflightStockCheck($invoice, $held);
 
             $entry->forceFill([
                 'entry_date' => $invoice->invoice_date,
                 'memo' => 'Invoice '.$invoice->invoice_no.' — '.$invoice->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
-            $order = $this->writeCogsAndIssues($invoice, $entry, $order);
+            $order = $this->writeCogsAndIssues($invoice, $entry, $order, $held);
+            $this->dropZeroLines($invoice, $entry);
 
             $entry->refresh();
 
@@ -240,7 +250,9 @@ class InvoicePoster
             // Recompute invoice status against the new total. It can't be
             // lower than what receipts already applied (guarded above).
             $this->recomputeStatus($invoice);
-            $invoice->contact->recomputeArBalance();
+
+            // Bring the payments behind its Payment lines in step with the edit.
+            $this->paymentLines->sync($invoice);
 
             $entry = $entry->fresh();
 
@@ -270,20 +282,30 @@ class InvoicePoster
             $invoice->loadMissing('journalEntry', 'company');
 
             if (! $invoice->journal_entry_id) {
-                throw new RuntimeException('Invoice is not posted.');
+                throw new RuntimeException(__('Invoice is not posted.'));
             }
 
             if ($invoice->status === InvoiceStatus::Void) {
-                throw new RuntimeException('Invoice is already voided.');
+                throw new RuntimeException(__('Invoice is already voided.'));
             }
+
+            // The payments taken on the invoice itself go with it (unless one is
+            // already on a deposit); payments recorded separately still block.
+            $this->paymentLines->void($invoice, $voidDate);
+            $invoice->refresh();
 
             if ($invoice->amount_paid_cents > 0) {
-                throw new RuntimeException('Cannot void an invoice with applied payments. Unapply receipts first.');
+                throw new RuntimeException(__('Cannot void an invoice with applied payments. Unapply receipts first.'));
             }
 
-            $this->reverseStockMovementsForInvoice($invoice, $invoice->journalEntry);
+            $this->stock->undo($invoice->company, $invoice->journalEntry);
 
-            $this->journalPoster->void($invoice->journalEntry, $voidDate, "Void of invoice {$invoice->invoice_no}");
+            $this->journalPoster->void(
+                $invoice->journalEntry,
+                $voidDate,
+                "Void of invoice {$invoice->invoice_no}",
+                $this->stock->correctionLines($invoice->journalEntry),
+            );
 
             $invoice->forceFill([
                 'status' => InvoiceStatus::Void,
@@ -291,7 +313,9 @@ class InvoicePoster
                 'voided_by_user_id' => Auth::id(),
             ])->save();
 
-            $invoice->contact->recomputeArBalance();
+            // Hours billed on it can be billed again (InvoiceDeletionHandler does
+            // the same when it is deleted).
+            TimeEntry::withoutGlobalScopes()->where('invoice_id', $invoice->id)->update(['invoice_id' => null]);
 
             $this->auditRecorder->record(
                 (int) $invoice->company_id,
@@ -339,18 +363,20 @@ class InvoicePoster
         ]);
 
         // A document-level discount posts as its own debit to a "Sales Discounts"
-        // contra-revenue account, so gross income stays visible on the P&L.
+        // contra-revenue account, so gross income stays visible on the P&L. With
+        // prices that include tax, what it takes off before tax can be negative
+        // (see DocumentDiscount): then it is a credit.
         $discountForeign = (int) $invoice->document_discount_cents;
-        $discountHome = $discountForeign > 0 ? Currency::toHomeCents($discountForeign, $rate) : 0;
+        $discountHome = Currency::toHomeCents($discountForeign, $rate);
 
-        if ($discountForeign > 0) {
+        if ($discountForeign !== 0) {
             $entry->lines()->create([
                 'account_id' => $this->salesDiscountsAccount($invoice->company)->id,
-                'debit_cents' => $discountHome,
-                'credit_cents' => 0,
+                'debit_cents' => max(0, $discountHome),
+                'credit_cents' => max(0, -$discountHome),
                 'memo' => 'Sales discount',
                 'line_order' => $order++,
-                ...Currency::lineMemo($currency, $rate, $discountForeign, 0),
+                ...Currency::lineMemo($currency, $rate, max(0, $discountForeign), max(0, -$discountForeign)),
             ]);
         }
 
@@ -370,7 +396,7 @@ class InvoicePoster
             $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax'];
         }
 
-        // Credits must balance the AR debit plus the discount debit.
+        // Credits must balance the AR debit plus the discount.
         $this->applyRoundingPlug($legs, $arHome + $discountHome);
 
         foreach ($legs as $leg) {
@@ -435,6 +461,11 @@ class InvoicePoster
         $grouped = [];
 
         foreach ($invoice->lines as $line) {
+            // Subtotal and Payment lines carry no income of their own.
+            if (! $line->line_type->postsIncome()) {
+                continue;
+            }
+
             $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
@@ -469,7 +500,8 @@ class InvoicePoster
 
     protected function recomputeStatus(Invoice $invoice): void
     {
-        if ($invoice->balanceCents() <= 0 && $invoice->settledCents() > 0) {
+        // With nothing settled only a total of 0.00 leaves no balance: paid too.
+        if ($invoice->balanceCents() <= 0) {
             $invoice->status = InvoiceStatus::Paid;
         } elseif ($invoice->settledCents() > 0) {
             $invoice->status = InvoiceStatus::Partial;
@@ -484,8 +516,14 @@ class InvoicePoster
      * Consume oldest unapplied customer receipts to pay down this invoice.
      *
      * Creates ReceiptApplication rows and updates the invoice's amount_paid /
-     * status. The GL is already correct — receipts originally credited AR — so
-     * this only retroactively attaches the credit to a specific invoice.
+     * status. In the home currency the GL is already correct — receipts
+     * originally credited AR — so this only retroactively attaches the credit to
+     * a specific invoice. A foreign receipt credited AR at its own rate, so its
+     * entry is brought in step: AR comes off at the invoice's rate and the
+     * difference is a realized exchange gain or loss, as when somebody applies
+     * the payment by hand ({@see ReceiptPoster::applyPostedCredit()}). One in a
+     * closed period can't change, so its credit stays on account unless the two
+     * rates are the same. Only credit in the invoice's currency counts.
      *
      * A payment's credit is what it neither applied nor refunded: credit paid
      * back to the customer is gone and must not pay this invoice too. Refund
@@ -510,7 +548,8 @@ class InvoicePoster
             ->orderBy('receipt_date')
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'amount_cents']);
+            ->get()
+            ->filter(fn (CustomerReceipt $receipt): bool => $this->documentCurrency($receipt) === $this->documentCurrency($invoice));
 
         if ($receipts->isEmpty()) {
             return;
@@ -540,11 +579,9 @@ class InvoicePoster
 
             $apply = min($unapplied, $balance);
 
-            ReceiptApplication::create([
-                'customer_receipt_id' => $receipt->id,
-                'invoice_id' => $invoice->id,
-                'amount_cents' => $apply,
-            ]);
+            if (! $this->receipts->applyPostedCredit($receipt, $invoice, $apply)) {
+                continue;
+            }
 
             $balance -= $apply;
             $newlyApplied += $apply;
@@ -562,19 +599,25 @@ class InvoicePoster
         ])->save();
 
         $this->recomputeStatus($invoice);
+        $this->contactBalances->creditApplied($invoice);
+    }
+
+    private function documentCurrency(Invoice|CustomerReceipt $document): ?string
+    {
+        return $document->isForeignCurrency() ? mb_strtoupper((string) $document->currency_code) : null;
     }
 
     /**
      * Before writing any stock movements, verify each tracked-item line can be filled
      * from current on-hand. Throws InsufficientStockException so no JE is created.
      */
-    protected function preflightStockCheck(Invoice $invoice): void
+    protected function preflightStockCheck(Invoice $invoice, HeldStock $held = new HeldStock): void
     {
         $byItem = [];
 
         foreach ($invoice->lines as $line) {
             $item = $line->item;
-            if (! $item?->track_inventory) {
+            if ($item === null || ! $held->covers($line) || $held->keeps($line)) {
                 continue;
             }
             $byItem[$item->id] ??= ['item' => $item, 'qty' => 0.0];
@@ -598,25 +641,24 @@ class InvoicePoster
      * cost) and accumulate the cost grouped by (cogs_account, inventory_account)
      * pair. Then write the COGS/Inventory journal lines. Returns the next line_order.
      */
-    protected function writeCogsAndIssues(Invoice $invoice, JournalEntry $entry, int $order): int
+    protected function writeCogsAndIssues(Invoice $invoice, JournalEntry $entry, int $order, HeldStock $held = new HeldStock): int
     {
         $costing = $this->costingFactory->for($invoice->company);
         $byPair = [];
 
         foreach ($invoice->lines as $line) {
             $item = $line->item;
-            if (! $item?->track_inventory) {
+            if ($item === null || ! $held->covers($line)) {
                 continue;
             }
             if ((float) $line->quantity <= 0) {
                 continue;
             }
 
-            $cogsAccountId = (int) ($item->cogs_account_id ?? $invoice->company->default_cogs_account_id ?? 0);
-            $invAccountId = (int) ($item->inventory_asset_account_id ?? $invoice->company->default_inventory_asset_account_id ?? 0);
+            $accounts = $held->accounts($item, $invoice->company);
 
-            if (! $cogsAccountId || ! $invAccountId) {
-                throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
+            if (! $accounts->cogs || ! $accounts->inventory) {
+                throw new RuntimeException(__('Item \':name\' is tracked but missing COGS or Inventory account configuration.', ['name' => $item->name]));
             }
 
             $ctx = MovementContext::for(
@@ -626,13 +668,14 @@ class InvoicePoster
                 $line->id,
                 $entry->id,
                 "Invoice {$invoice->invoice_no}",
+                $accounts,
             );
 
-            $result = $costing->recordIssue($item, (string) $line->quantity, $ctx);
+            $cost = $held->cost($line) ?? $costing->recordIssue($item, (string) $line->quantity, $ctx)['cost_cents'];
 
-            $key = $cogsAccountId.':'.$invAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
-            $byPair[$key] ??= ['cogs' => $cogsAccountId, 'inv' => $invAccountId, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
-            $byPair[$key]['cost'] += (int) $result['cost_cents'];
+            $key = $accounts->cogs.':'.$accounts->inventory.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            $byPair[$key] ??= ['cogs' => $accounts->cogs, 'inv' => $accounts->inventory, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
+            $byPair[$key]['cost'] += $cost;
         }
 
         foreach ($byPair as $pair) {
@@ -642,8 +685,8 @@ class InvoicePoster
 
             $entry->lines()->create([
                 'account_id' => $pair['cogs'],
-                'debit_cents' => $pair['cost'],
-                'credit_cents' => 0,
+                'debit_cents' => max(0, $pair['cost']),
+                'credit_cents' => max(0, -$pair['cost']),
                 'memo' => 'COGS',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
@@ -651,8 +694,8 @@ class InvoicePoster
             ]);
             $entry->lines()->create([
                 'account_id' => $pair['inv'],
-                'debit_cents' => 0,
-                'credit_cents' => $pair['cost'],
+                'debit_cents' => max(0, -$pair['cost']),
+                'credit_cents' => max(0, $pair['cost']),
                 'memo' => 'Inventory consumed',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
@@ -660,22 +703,12 @@ class InvoicePoster
             ]);
         }
 
-        return $order;
-    }
-
-    protected function reverseStockMovementsForInvoice(Invoice $invoice, JournalEntry $entry): void
-    {
-        $costing = $this->costingFactory->for($invoice->company);
-
-        $movements = StockMovement::query()
-            ->where('journal_entry_id', $entry->id)
-            ->whereNull('reversal_of_movement_id')
-            ->orderByDesc('id')
-            ->get();
-
-        foreach ($movements as $movement) {
-            $costing->reverse($movement);
+        // What an edit changes the cost of units sold since by.
+        foreach ($this->stock->correctionLines($entry) as $line) {
+            $entry->lines()->create($line + ['line_order' => $order++]);
         }
+
+        return $order;
     }
 
     /**

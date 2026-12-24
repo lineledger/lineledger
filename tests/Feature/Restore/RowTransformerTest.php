@@ -206,6 +206,31 @@ it('translates polymorphic source_type/source_id on journal_entries', function (
         ->and($result['row']['source_id'])->toBe(50);
 });
 
+it('resolves a stock movement\'s line in the lines of the document it names', function () {
+    $transformer = buildTransformer(idMap: [
+        'invoice_lines' => [5 => 50],
+        'bill_lines' => [5 => 60],
+    ]);
+    $line = fn (?string $type, ?int $id): array => $transformer->transform('stock_movements', [
+        'id' => 1, 'company_id' => 5, 'source_type' => $type, 'source_id' => null, 'source_line_id' => $id,
+    ]);
+
+    expect($line('App\\Models\\Invoice', 5)['row']['source_line_id'])->toBe(50)
+        ->and($line('App\\Models\\Bill', 5)['row']['source_line_id'])->toBe(60)
+        ->and($line('App\\Models\\Bill', null)['row']['source_line_id'])->toBeNull();
+
+    // Stock adjustments restore later, so theirs is patched in afterwards.
+    $adjustment = $line('App\\Models\\StockAdjustment', 5);
+    expect($adjustment['row']['source_line_id'])->toBeNull()
+        ->and($adjustment['deferred']['source_line_id'])->toBe(['table' => 'stock_adjustment_lines', 'id' => 5]);
+
+    // A line the bundle doesn't hold, or a kind that has none, is never copied through.
+    foreach ([$line('App\\Models\\Invoice', 9), $line('App\\Models\\Transfer', 5), $line(null, 5)] as $result) {
+        expect($result['row']['source_line_id'])->toBeNull()
+            ->and($result['orphans'])->toHaveKey('source_line_id');
+    }
+});
+
 it('treats a polymorphic id of an unknown type as an orphan', function () {
     $transformer = buildTransformer(idMap: ['invoices' => [5 => 50]]);
 

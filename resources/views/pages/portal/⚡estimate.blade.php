@@ -150,17 +150,18 @@ new #[Layout('layouts.portal')] #[Title('Estimate')] class extends Component
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
+                    @php($lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($estimate->lines))
                     @foreach ($estimate->lines as $line)
-                        <tr>
+                        <tr @class(['font-semibold' => \App\Support\Sales\LineDisplay::isSubtotal($line)])>
                             <td class="px-4 py-2">{!! \App\Support\Text\LineDescription::toHtml($line->description) !!}</td>
-                            <td class="px-4 py-2 text-right font-mono">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => \App\Support\DocumentNumbers::quantity($q)) }}</td>
                             <td class="px-4 py-2 text-right font-mono">
-                                {{ $number((int) $line->unit_price_cents) }}
+                                {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => $number((int) $c)) }}
                                 @if ($line->line_discount_cents)
                                     <div class="text-xs text-muted-foreground">{{ __('less :amt disc', ['amt' => $number((int) $line->line_discount_cents)]) }}</div>
                                 @endif
                             </td>
-                            <td class="px-4 py-2 text-right font-mono">{{ $number((int) $line->line_subtotal_cents) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">{{ $number($lineAmounts[$loop->index]) }}</td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -177,7 +178,7 @@ new #[Layout('layouts.portal')] #[Title('Estimate')] class extends Component
                     @endforeach
                     <tr>
                         <td colspan="3" class="px-4 py-2 text-right font-semibold">{{ __('Total') }}</td>
-                        <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-estimate-total">{{ $number($estimate->total_cents) }} {{ $company->currency_code }}</td>
+                        <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-estimate-total">{{ $number($estimate->total_cents) }} {{ $estimate->currencyCode() }}</td>
                     </tr>
                 </tfoot>
             </table>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreBankReconciliationRequest;
 use App\Http\Requests\Api\V1\UpdateBankReconciliationRequest;
@@ -9,6 +10,7 @@ use App\Http\Resources\Api\V1\BankReconciliationResource;
 use App\Models\Account;
 use App\Models\BankReconciliation;
 use App\Services\Reconciliation\BankReconciliationService;
+use App\Support\Api\SingleValueParameters;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,12 +44,9 @@ class BankReconciliationController extends ApiController
     {
         $query = BankReconciliation::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'statement_date',
-            'search' => [],
-            'sortable' => ['statement_date', 'completed_at', 'id'],
-            'default_sort' => ['statement_date', 'desc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('bank-reconciliations'));
+
+        SingleValueParameters::refuseArrays($request, 'account_id');
 
         if ($request->filled('account_id')) {
             $query->where('account_id', $request->integer('account_id'));
@@ -102,7 +101,11 @@ class BankReconciliationController extends ApiController
 
         $ids = array_values(array_unique(array_map('intval', $request->validated('marked_line_ids'))));
 
-        $bankReconciliation->forceFill(['marked_line_ids' => $ids])->save();
+        $this->writing(function () use ($bankReconciliation, $ids): BankReconciliation {
+            $bankReconciliation->forceFill(['marked_line_ids' => $ids])->save();
+
+            return $bankReconciliation;
+        });
 
         return new BankReconciliationResource($bankReconciliation->fresh());
     }

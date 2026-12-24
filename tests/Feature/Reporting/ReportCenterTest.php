@@ -49,7 +49,7 @@ it('translates report hub sections, titles, and descriptions in French', functio
 
     Livewire::actingAs($this->user)
         ->test('pages::reports.index', ['company' => $this->company])
-        ->assertSee('Entreprise et finances')
+        ->assertSee('Organisation et finances')
         ->assertSee('Prévision des flux de trésorerie')
         ->assertSee('Où va votre encaisse au prochain trimestre');
 });

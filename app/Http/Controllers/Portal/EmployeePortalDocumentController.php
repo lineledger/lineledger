@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Portal;
 
 use App\Enums\SlipType;
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Payroll\PrintPayStubController;
 use App\Models\Company;
 use App\Models\PayrollSlipFilingLine;
 use App\Models\PayRunLine;
+use App\Services\Pdf\PdfMerger;
 use App\Services\Pdf\Slips\T4SlipPdfAdapter;
-use App\Services\Reporting\PayStatementYtdCalculator;
+use App\Services\Reporting\PayStatementRenderer;
 use App\Services\Reporting\PdfExporter;
 use Illuminate\Http\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -31,9 +31,8 @@ class EmployeePortalDocumentController extends Controller
     public function payStub(
         Company $company,
         PayRunLine $payRunLine,
-        PrintPayStubController $printer,
+        PayStatementRenderer $statements,
         PdfExporter $pdf,
-        PayStatementYtdCalculator $ytdCalc,
     ): Response {
         abort_unless($payRunLine->company_id === $company->id, 404);
         abort_unless($payRunLine->contact_id === (int) auth('customer')->id(), 404);
@@ -44,11 +43,8 @@ class EmployeePortalDocumentController extends Controller
         // calculated-but-unposted run is still in progress.
         abort_unless($payRunLine->payRun->isPosted(), 404);
 
-        $data = $printer->viewData($company, $payRunLine, $ytdCalc);
-
-        $filename = 'pay-statement-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $payRunLine->payRun->run_no).'-'.$payRunLine->contact_id.'.pdf';
-
-        return $pdf->inline('pdf.reports.pay-stub', $data, $filename);
+        // In the language the employee is reading the portal in.
+        return $pdf->inline('pdf.reports.pay-stub', $statements->viewData($company, $payRunLine), $statements->filename($payRunLine));
     }
 
     public function t4(Company $company, int $year, PdfExporter $pdf): BinaryFileResponse
@@ -62,41 +58,40 @@ class EmployeePortalDocumentController extends Controller
     }
 
     /**
-     * Renders a slip PDF from the finalized filing's snapshot line. The line is
-     * selected by the signed-in contact id (the ownership boundary), and a year
-     * with no finalized filing — or no line for this employee — 404s.
+     * Renders the employee's slips of one type and year from the finalized
+     * filing's snapshot lines, in one PDF: someone who worked in two provinces
+     * has a T4 for each. The lines are selected by the signed-in contact id (the
+     * ownership boundary), and a year with no finalized filing — or no line for
+     * this employee — 404s.
      */
     private function slipPdf(Company $company, SlipType $type, int $year, PdfExporter $pdf, string $view, string $filename): BinaryFileResponse
     {
-        $line = PayrollSlipFilingLine::query()
+        $lines = PayrollSlipFilingLine::query()
             ->where('company_id', $company->id)
             ->where('contact_id', (int) auth('customer')->id())
             ->whereHas('filing', fn ($q) => $q
                 ->where('slip_type', $type->value)
                 ->where('year', $year))
-            ->first();
+            ->orderBy('province')
+            ->orderBy('id')
+            ->get();
 
-        abort_if($line === null, 404);
+        abort_if($lines->isEmpty(), 404);
 
-        // Official CRA template first (same renderer as the staff page, fed by
-        // the finalized snapshot); the labelled facsimile when no template/map
-        // is installed for the year.
-        if ($type === SlipType::T4) {
-            // The LINE's contact_id is remapped on contact merge; the id inside
-            // the JSON snapshot is not — pass the authoritative one so the
-            // full-SIN/address lookups still resolve.
-            $official = app(T4SlipPdfAdapter::class)->render($company, (array) $line->data, $year, (int) $line->contact_id);
+        $documents = $lines->map(fn (PayrollSlipFilingLine $line): string =>
+            // Official CRA template first (same renderer as the staff page, fed by
+            // the finalized snapshot); the labelled facsimile when no template/map
+            // is installed for the year. The LINE's contact_id is remapped on
+            // contact merge; the id inside the JSON snapshot is not — pass the
+            // authoritative one so the full-SIN/address lookups still resolve.
+            ($type === SlipType::T4 ? app(T4SlipPdfAdapter::class)->render($company, (array) $line->data, $year, (int) $line->contact_id) : null)
+            ?? $pdf->raw($view, [
+                'company' => $company,
+                'slip' => $line->data,
+                'year' => $year,
+                'facsimile' => $type === SlipType::T4,
+            ]))->all();
 
-            if ($official !== null) {
-                return $pdf->downloadRaw($official, $filename);
-            }
-        }
-
-        return $pdf->download($view, [
-            'company' => $company,
-            'slip' => $line->data,
-            'year' => $year,
-            'facsimile' => $type === SlipType::T4,
-        ], $filename);
+        return $pdf->downloadRaw(count($documents) === 1 ? $documents[0] : app(PdfMerger::class)->merge(...$documents), $filename);
     }
 }

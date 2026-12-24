@@ -76,7 +76,7 @@ new #[Title('Tax payment')] class extends Component {
                 @switch($payment->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnPaymentStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($payment->journal_entry_id)
@@ -112,7 +112,7 @@ new #[Title('Tax payment')] class extends Component {
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="rounded-lg border border-border p-4">
             <div class="text-xs uppercase text-muted-foreground">{{ __('Bank account') }}</div>
-            <div class="mt-1">{{ optional($payment->bankAccount)->code }} — {{ optional($payment->bankAccount)->name }}</div>
+            <div class="mt-1">{{ optional($payment->bankAccount)->code }} — {{ optional($payment->bankAccount)->displayName() }}</div>
             @if ($payment->paymentMethod)
                 <div class="mt-1 text-sm text-muted-foreground">{{ __('Method') }}: {{ $payment->paymentMethod->displayName() }}</div>
             @endif
@@ -165,13 +165,13 @@ new #[Title('Tax payment')] class extends Component {
 
     @if ($payment->posted_at)
         <div class="mt-4 text-xs text-muted-foreground">
-            {{ __('Posted') }} {{ $payment->posted_at->toDateTimeString() }}
+            {{ __('Posted') }} {{ $company->localTime($payment->posted_at) }}
             {{ optional($payment->postedBy)->name ? __('by').' '.$payment->postedBy->name : '' }}
         </div>
     @endif
     @if ($payment->voided_at)
         <div class="mt-1 text-xs text-rose-500">
-            {{ __('Voided') }} {{ $payment->voided_at->toDateTimeString() }}
+            {{ __('Voided') }} {{ $company->localTime($payment->voided_at) }}
             {{ optional($payment->voidedBy)->name ? __('by').' '.$payment->voidedBy->name : '' }}
         </div>
     @endif

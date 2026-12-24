@@ -163,7 +163,7 @@ new class extends Component
                     variant="ghost"
                     icon="x-mark"
                     wire:click="dismiss"
-                    wire:confirm="{{ __('Close getting-started tips? You can bring them back from company settings.') }}"
+                    wire:confirm="{{ __('Close getting-started tips? You can bring them back from organization settings.') }}"
                     :aria-label="__('Close')"
                     data-test="onboarding-dismiss"
                 />

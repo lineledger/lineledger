@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Purchasing\SaveBill;
 use App\Enums\BillStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreBillRequest;
 use App\Http\Requests\Api\V1\UpdateBillRequest;
 use App\Http\Resources\Api\V1\BillResource;
 use App\Models\Bill;
 use App\Services\Posting\BillPoster;
+use App\Support\Api\SingleValueParameters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,11 +26,11 @@ class BillController extends ApiController
     {
         $query = Bill::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'bill_date',
-            'search' => ['bill_no', 'vendor_reference', 'memo'],
-            'sortable' => ['bill_date', 'due_date', 'bill_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('bills'));
+
+        // bill_type stays lenient (an unknown type matches nothing), but it is
+        // read as text: an array is a 422 on bill_type, like the list's own parameters.
+        SingleValueParameters::refuseArrays($request, 'bill_type');
 
         if ($request->filled('bill_type')) {
             $query->where('bill_type', $request->string('bill_type'));
@@ -77,7 +79,8 @@ class BillController extends ApiController
             return $bill->fresh(['lines']);
         });
 
-        return new BillResource($bill);
+        // Read again: what a save re-opens is settled just after it has committed.
+        return new BillResource($bill->fresh(['lines']));
     }
 
     /**
@@ -97,7 +100,8 @@ class BillController extends ApiController
             return $bill->fresh(['lines']);
         });
 
-        return new BillResource($bill);
+        // Read again: what a save re-opens is settled just after it has committed.
+        return new BillResource($bill->fresh(['lines']));
     }
 
     /**

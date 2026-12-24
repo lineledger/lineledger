@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\AssetCategory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class AssetCategoryResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -25,7 +28,7 @@ class AssetCategoryResource extends JsonResource
             'default_depreciation_expense_account_id' => $this->default_depreciation_expense_account_id,
             'default_useful_life_months' => $this->default_useful_life_months,
             'is_active' => (bool) $this->is_active,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

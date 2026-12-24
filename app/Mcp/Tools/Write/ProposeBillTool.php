@@ -5,8 +5,13 @@ namespace App\Mcp\Tools\Write;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Mcp\Concerns\ProposesWrites;
+use App\Models\Account;
+use App\Models\TaxCode;
+use App\Services\Posting\DocumentCurrencyGuard;
+use App\Services\Posting\TaxCalculator;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -37,14 +42,20 @@ class ProposeBillTool extends Tool
             return $denied;
         }
 
-        $contact = $this->resolveContact($request->get('contact_id') ?? $request->get('vendor'));
-        if ($contact === null) {
-            return Response::error('No matching vendor was found. Provide an existing vendor name or id.');
+        $contact = $this->resolveContact((string) ($request->get('contact_id') ?? $request->get('vendor')), 'vendor');
+        if (is_string($contact)) {
+            return Response::error($contact);
         }
 
         $billDate = $request->get('bill_date');
         if (! is_string($billDate) || $billDate === '') {
             return Response::error('A "bill_date" (YYYY-MM-DD) is required.');
+        }
+
+        $currency = $request->get('currency') ?: null;
+        $otherCurrency = app(DocumentCurrencyGuard::class)->contactRefusal($this->company(), $contact, $currency);
+        if ($otherCurrency !== null) {
+            return Response::error($otherCurrency);
         }
 
         $rawLines = $request->get('lines');
@@ -53,39 +64,43 @@ class ProposeBillTool extends Tool
         }
 
         $accounts = [];
+        $taxCodes = [];
         $dataLines = [];
-        $subtotal = 0;
-        $previewRows = [];
 
         foreach (array_values($rawLines) as $i => $line) {
             $lineNo = $i + 1;
             $account = $this->resolveAccount($line['account'] ?? $line['account_id'] ?? null);
             $accounts[$lineNo] = $account;
 
-            $qty = (string) ($line['quantity'] ?? 1);
             $unitCents = $this->toCents($line['unit_price'] ?? null, $line['unit_price_cents'] ?? null);
             if ($unitCents === null) {
                 return Response::error("Line {$lineNo}: a numeric \"unit_price\" is required.");
             }
 
+            $taxCode = $this->resolveTaxCode($line['tax_code_id'] ?? null, $lineNo);
+            if (is_string($taxCode)) {
+                return Response::error($taxCode);
+            }
+            $taxCodes[] = $taxCode;
+
             $dataLines[] = [
                 'account_id' => $account?->id,
                 'description' => $this->textArgument($line['description'] ?? null),
-                'quantity' => $qty,
+                'quantity' => (string) ($line['quantity'] ?? 1),
                 'unit_price_cents' => $unitCents,
-                'tax_code_id' => $line['tax_code_id'] ?? null,
+                'tax_code_id' => $taxCode?->id,
             ];
-
-            $lineSubtotal = (int) round((float) $qty * $unitCents);
-            $subtotal += $lineSubtotal;
-            $desc = $line['description'] ?? 'Line item';
-            $previewRows[] = "  - {$desc}: {$qty} x ".$this->money($unitCents).' = '.$this->money($lineSubtotal)
-                .($account !== null ? " [{$account->code} {$account->name}]" : '');
         }
 
         if ($denied = $this->rejectSystemAccounts($accounts)) {
             return $denied;
         }
+
+        // The same calculation SaveBill makes on confirm.
+        $amounts = array_map(fn (array $line, ?TaxCode $taxCode): array => Arr::only(
+            app(TaxCalculator::class)->line($line['quantity'], $line['unit_price_cents'], $taxCode),
+            ['subtotal_cents', 'tax_cents'],
+        ), $dataLines, $taxCodes);
 
         $dueDate = $this->dueDateArgument($request->get('due_date'), CarbonImmutable::parse($billDate));
         if ($dueDate instanceof Response) {
@@ -96,6 +111,7 @@ class ProposeBillTool extends Tool
 
         $payload = [
             'contact_id' => $contact->id,
+            'currency_code' => $currency,
             'bill_type' => 'vendor',
             'bill_date' => CarbonImmutable::parse($billDate)->toDateString(),
             'vendor_reference' => $this->textArgument($request->get('vendor_reference')),
@@ -103,6 +119,8 @@ class ProposeBillTool extends Tool
             'memo' => $this->textArgument($request->get('memo')),
             'lines' => $dataLines,
             '_post' => $post,
+            '_total_cents' => array_sum(array_column($amounts, 'subtotal_cents')) + array_sum(array_column($amounts, 'tax_cents')),
+            '_currency' => $this->currencyCode($contact->currency_code),
         ];
 
         $preview = [
@@ -111,10 +129,10 @@ class ProposeBillTool extends Tool
             "Bill date: {$payload['bill_date']}",
             "Due date: {$payload['due_date']}",
             ...$this->previewTexts(['Vendor reference' => $payload['vendor_reference'], 'Memo' => $payload['memo']]),
-            'Lines:',
-            ...$previewRows,
-            'Subtotal (before tax): '.$this->money($subtotal),
-            'Taxes and the final total are computed exactly when you confirm.',
+            ...$this->previewAmounts(array_map(
+                fn (array $line, array $amount, ?Account $account): array => [...$line, ...$amount, 'account' => $account],
+                $dataLines, $amounts, $accounts,
+            ), $contact->currency_code),
         ];
 
         if ($post && ($warning = $this->lockWarning(CarbonImmutable::parse($billDate)))) {
@@ -132,6 +150,7 @@ class ProposeBillTool extends Tool
             'bill_date' => $schema->string()->description('Bill date, ISO YYYY-MM-DD.'),
             'vendor_reference' => $schema->string()->description("Optional vendor's invoice/reference number."),
             'due_date' => $schema->string()->description('Optional due date, ISO YYYY-MM-DD.'),
+            'currency' => $schema->string()->description('The ISO code of the currency the amounts are in, such as CAD, whenever it is known. A bill is always in the vendor\'s own currency, so any other is refused.'),
             'memo' => $schema->string()->description('Optional internal memo.'),
             'post' => $schema->boolean()->description('Post the bill to the ledger on confirm (default true). False creates a draft.'),
             'lines' => $schema->array()->items(

@@ -157,7 +157,7 @@ new #[Title('Budget')] class extends Component {
         $startMonth = (int) ($this->company->fiscal_year_start_month ?? 1);
         $first = CarbonImmutable::create($this->fiscal_year, $startMonth, 1);
 
-        return collect(range(1, 12))->mapWithKeys(fn (int $m): array => [$m => $first->addMonths($m - 1)->format('M')])->all();
+        return collect(range(1, 12))->mapWithKeys(fn (int $m): array => [$m => $first->addMonths($m - 1)->isoFormat('MMM')])->all();
     }
 
     public function addRow(): void

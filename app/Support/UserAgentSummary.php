@@ -14,7 +14,7 @@ class UserAgentSummary
         $ua = (string) $userAgent;
 
         if (trim($ua) === '') {
-            return 'Unknown device';
+            return __('Unknown device');
         }
 
         $browser = match (true) {
@@ -36,10 +36,10 @@ class UserAgentSummary
         };
 
         return match (true) {
-            $browser !== null && $platform !== null => "{$browser} on {$platform}",
+            $browser !== null && $platform !== null => __(':browser on :platform', ['browser' => $browser, 'platform' => $platform]),
             $browser !== null => $browser,
             $platform !== null => $platform,
-            default => 'Unknown device',
+            default => __('Unknown device'),
         };
     }
 }

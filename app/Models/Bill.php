@@ -4,6 +4,9 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Enums\BillStatus;
 use App\Enums\BillType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -25,7 +28,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class Bill extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>

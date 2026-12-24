@@ -74,24 +74,31 @@ class ReminderTier extends Model
             ->get();
     }
 
-    public function renderSubject(Invoice $invoice): string
+    /**
+     * @param  int|null  $amountCents  What to ask for, when the customer's credit
+     *                                 covers part of the invoice; its balance when null.
+     */
+    public function renderSubject(Invoice $invoice, ?int $amountCents = null): string
     {
-        return $this->fillPlaceholders($this->subject, $invoice);
+        return $this->fillPlaceholders($this->subject, $invoice, $amountCents);
     }
 
-    public function renderBody(Invoice $invoice): string
+    /**
+     * @param  int|null  $amountCents  As for {@see renderSubject()}.
+     */
+    public function renderBody(Invoice $invoice, ?int $amountCents = null): string
     {
-        return $this->fillPlaceholders($this->body, $invoice);
+        return $this->fillPlaceholders($this->body, $invoice, $amountCents);
     }
 
-    private function fillPlaceholders(string $template, Invoice $invoice): string
+    private function fillPlaceholders(string $template, Invoice $invoice, ?int $amountCents): string
     {
         $company = $invoice->company;
 
         // The customer reads these in their document language and their
         // organization's money format, like the invoice itself.
-        return Locales::forContactDocument($invoice->contact, $company, function () use ($template, $invoice, $company): string {
-            $amount = trim(DocumentNumbers::number($invoice->balanceCents() / 100, 2).' '.($company->currency_code ?? ''));
+        return Locales::forContactDocument($invoice->contact, $company, function () use ($template, $invoice, $company, $amountCents): string {
+            $amount = trim(DocumentNumbers::number(($amountCents ?? $invoice->balanceCents()) / 100, 2).' '.$company->currencyCodeFor($invoice->currency_code));
             $due = $invoice->due_date ? CarbonImmutable::parse($invoice->due_date)->toDateString() : __('on receipt');
 
             return strtr($template, [

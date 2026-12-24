@@ -9,6 +9,7 @@ use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -64,9 +65,9 @@ final class OverdueReceivablesDetector implements InsightDetector
             return [];
         }
 
-        $oldestDaysOverdue = (int) CarbonImmutable::parse($oldestDueDate)
-            ->startOfDay()
-            ->diffInDays($today->startOfDay());
+        // Calendar days: two midnights in different timezones aren't whole days apart.
+        $oldestDaysOverdue = (int) CarbonImmutable::parse(DateBounds::from($oldestDueDate))
+            ->diffInDays(CarbonImmutable::parse($today->toDateString()));
 
         $score = 70;
         if ($over90Cents > 0) {

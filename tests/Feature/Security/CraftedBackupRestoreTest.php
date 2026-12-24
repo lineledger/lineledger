@@ -4,6 +4,7 @@ use App\Enums\AccountType;
 use App\Enums\CompanyBackupStatus;
 use App\Enums\CompanyRestoreStatus;
 use App\Enums\CompanyRole;
+use App\Enums\Section;
 use App\Models\Attachment;
 use App\Models\Company;
 use App\Models\CompanyBackup;
@@ -17,6 +18,7 @@ use App\Services\Backup\CompanyExporter;
 use App\Services\Restore\CompanyImporter;
 use App\Services\Restore\JsonIdPaths;
 use App\Services\Restore\RowTransformer;
+use App\Support\SiteSettings;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -93,6 +95,21 @@ function craftBackupTable(CompanyBackup $backup, string $table, Closure $edit): 
     $zip->close();
 }
 
+/** Rewrite users.json in the bundle, and the manifest to match. */
+function craftBackupUsers(CompanyBackup $backup, Closure $edit): void
+{
+    $zip = new ZipArchive;
+    expect($zip->open(Storage::disk('local')->path($backup->file_path)))->toBeTrue();
+
+    $body = json_encode($edit(json_decode((string) $zip->getFromName('users.json'), true, flags: JSON_THROW_ON_ERROR)));
+    $manifest = json_decode((string) $zip->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+    $manifest['users']['sha256'] = hash('sha256', $body);
+
+    $zip->addFromString('users.json', $body);
+    $zip->addFromString('manifest.json', json_encode($manifest));
+    $zip->close();
+}
+
 function craftedRestore(CompanyBackup $backup, User $owner): CompanyRestore
 {
     $restore = CompanyRestore::create([
@@ -144,6 +161,62 @@ it('refuses a member row that names another organization', function (Closure $ed
     'its own id in another case' => [fn (array $row, Company $victim, User $attacker): array => [...$row, 'ID' => 1]],
     'a column that does not exist' => [fn (array $row, Company $victim, User $attacker): array => [...$row, 'nonsense' => 1]],
 ]);
+
+it('makes nobody else a member when only the person restoring is matched, whatever the bundle says', function () {
+    $other = $this->victim->owner();
+    $memberships = fn (): array => Membership::query()->where('user_id', $other->id)->orderBy('id')->pluck('company_id')->all();
+    $before = $memberships();
+    $backup = craftedBackupBundle($this->source, $this->attacker);
+
+    craftBackupTable($backup, 'company_members', fn (array $rows): array => [
+        ...$rows,
+        ['id' => 900002, 'company_id' => $rows[0]['company_id'], 'user_id' => 900001, 'role' => CompanyRole::Owner->value],
+    ]);
+    craftBackupUsers($backup, fn (array $users): array => [
+        ...$users,
+        ['id' => 900001, 'email' => $other->email, 'name' => $other->name],
+    ]);
+
+    $restore = craftedRestore($backup, $this->attacker);
+
+    expect($restore->status)->toBe(CompanyRestoreStatus::Completed, (string) $restore->error_message)
+        ->and(Membership::query()->where('company_id', $restore->company_id)->pluck('user_id')->all())->toBe([$this->attacker->id])
+        ->and($memberships())->toBe($before);
+});
+
+it('leaves out what only the site administrator may set on an organization', function () {
+    // Payroll is off for the whole site; only the administrator can let one organization in.
+    SiteSettings::set('disabled_sections', [Section::Payroll->value]);
+    $backup = craftedBackupBundle($this->source, $this->attacker);
+
+    craftBackupTable($backup, 'companies', fn (array $rows): array => [[
+        ...$rows[0],
+        'payroll_admin_enabled_at' => '2026-01-01T00:00:00.000000Z',
+        'payroll_admin_enabled_by' => 'admin@example.com',
+        'purge_at' => '2026-01-01T00:00:00.000000Z',
+    ]]);
+
+    $restore = craftedRestore($backup, $this->attacker);
+    expect($restore->status)->toBe(CompanyRestoreStatus::Completed, (string) $restore->error_message);
+
+    $copy = Company::query()->findOrFail($restore->company_id);
+
+    expect($copy->payroll_admin_enabled_at)->toBeNull()
+        ->and($copy->payroll_admin_enabled_by)->toBeNull()
+        ->and($copy->purge_at)->toBeNull()
+        ->and($copy->sectionEnabled(Section::Payroll))->toBeFalse();
+});
+
+it('refuses an organization row with a column that does not exist', function () {
+    $backup = craftedBackupBundle($this->source, $this->attacker);
+
+    craftBackupTable($backup, 'companies', fn (array $rows): array => [[...$rows[0], 'Payroll_Admin_Enabled_At' => '2026-01-01 00:00:00']]);
+
+    $restore = craftedRestore($backup, $this->attacker);
+
+    expect($restore->status)->toBe(CompanyRestoreStatus::Failed)
+        ->and($restore->error_message)->toContain('damaged');
+});
 
 it('refuses a ledger line that names another organization\'s entry', function (Closure $id) {
     $backup = craftedBackupBundle($this->source, $this->attacker);
@@ -332,6 +405,32 @@ it('publishes a logo only when it is an image, under the extension its content c
     'HTML named as an image' => ['logo.png', '<html></html>', null],
     'an image named as HTML' => ['logo.html', fn () => tinyPng(), 'png'],
     'an image too large for the upload' => ['logo.png', fn () => tinyPng(str_repeat('x', 3 * 1024 * 1024)), null],
+]);
+
+it('never writes over another organization\'s logo, whatever the bundle names its own', function (string $column, string $folder) {
+    $logos = Storage::disk(StorageDisks::logos());
+    $logos->put('company-logos/theirs.png', tinyPng('theirs'));
+    $this->victim->forceFill([$column => 'company-logos/theirs.png'])->save();
+
+    $backup = craftedBackupBundle($this->source, $this->attacker);
+    craftBackupTable($backup, 'companies', fn (array $rows): array => [[...$rows[0], $column => 'company-logos/theirs.png']]);
+
+    $zip = new ZipArchive;
+    $zip->open(Storage::disk('local')->path($backup->file_path));
+    $zip->addFromString("files/{$folder}/theirs.png", tinyPng('mine'));
+    $zip->close();
+
+    $restore = craftedRestore($backup, $this->attacker);
+    expect($restore->status)->toBe(CompanyRestoreStatus::Completed, (string) $restore->error_message);
+
+    $own = Company::query()->findOrFail($restore->company_id)->{$column};
+
+    expect($own)->not->toBe('company-logos/theirs.png')
+        ->and($logos->get($own))->toBe(tinyPng('mine'))
+        ->and($logos->get('company-logos/theirs.png'))->toBe(tinyPng('theirs'));
+})->with([
+    'sidebar logo' => ['logo_path', 'company-logo'],
+    'document logo' => ['document_logo_path', 'company-document-logo'],
 ]);
 
 it('refuses a bundle that unpacks to more than the limit', function () {

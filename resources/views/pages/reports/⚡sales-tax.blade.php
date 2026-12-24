@@ -409,9 +409,9 @@ new #[Title('Sales Tax')] class extends Component {
                                 <td class="px-3 py-2 font-mono text-xs">{{ $line['entry_date']->toDateString() }}</td>
                                 <td class="px-3 py-2">
                                     @if ($url)
-                                        <a href="{{ $url }}" class="underline">{{ $line['doc_label'] }}</a>
+                                        <a href="{{ $url }}" class="underline">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</a>
                                     @else
-                                        {{ $line['doc_label'] }}
+                                        {{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}
                                     @endif
                                     @if ($line['is_reversal'])
                                         <flux:badge size="sm" color="zinc" class="ml-1">{{ __('reversal') }}</flux:badge>

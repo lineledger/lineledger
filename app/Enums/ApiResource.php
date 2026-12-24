@@ -7,7 +7,8 @@ namespace App\Enums;
  * segment, and resource-level scopes are expressed as `{resource}:{action}`
  * (e.g. `invoices:write`). Each resource belongs to one coarse {@see ApiAbility}
  * domain; a domain grant (e.g. `sales:write`) is a superset that satisfies every
- * resource scope under it — see CompanyApiKey::hasAbility.
+ * resource scope under it — see CompanyApiKey::hasAbility. Webhook endpoints and
+ * reports are the exceptions: they belong to none, and a key has them only by name.
  */
 enum ApiResource: string
 {
@@ -16,6 +17,7 @@ enum ApiResource: string
     case SalesOrders = 'sales-orders';
     case Invoices = 'invoices';
     case Receipts = 'receipts';
+    case SalesReceipts = 'sales-receipts';
     case CreditMemos = 'credit-memos';
 
     // Purchases / AP
@@ -50,20 +52,38 @@ enum ApiResource: string
     case PaymentTerms = 'payment-terms';
     case PaymentMethods = 'payment-methods';
 
+    // Granted by name only
+    case WebhookEndpoints = 'webhook-endpoints';
+
+    // Reports (read only, granted by name)
+    case Reports = 'reports';
+
     /**
      * The coarse domain (an ApiAbility prefix, e.g. "sales") this resource
-     * belongs to. A domain grant is a superset of every resource scope under it.
+     * belongs to, or null when it belongs to none. A domain grant is a superset
+     * of every resource scope under it.
+     *
+     * Webhook endpoints have none. Registering one sends what happens in the
+     * organization to an address of the caller's choosing for as long as it
+     * stands, which is more than anyone who ticked "settings" for payment terms
+     * and methods agreed to, and keys with that scope exist from before there
+     * were webhooks.
+     *
+     * Reports have none either, because they span the domains: `reports:read`
+     * opens every one, while each report also takes its own domain's scope
+     * (routes/api.php), so `accounting:read` doesn't show who owes what.
      */
-    public function domain(): string
+    public function domain(): ?string
     {
         return match ($this) {
-            self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::CreditMemos => 'sales',
+            self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::SalesReceipts, self::CreditMemos => 'sales',
             self::Vendors, self::Employees, self::Bills, self::BillPayments => 'purchases',
             self::Cheques, self::Deposits, self::Transfers, self::BankReconciliations => 'banking',
             self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories => 'accounting',
             self::Items, self::StockAdjustments => 'inventory',
             self::TaxCodes, self::TaxAgencies, self::TaxReturns, self::TaxReturnPayments => 'tax',
             self::PaymentTerms, self::PaymentMethods => 'settings',
+            self::WebhookEndpoints, self::Reports => null,
         };
     }
 
@@ -72,7 +92,44 @@ enum ApiResource: string
      */
     public function label(): string
     {
-        return ucfirst(str_replace('-', ' ', $this->value));
+        return match ($this) {
+            self::Customers => __('Customers'),
+            self::SalesOrders => __('Sales orders'),
+            self::Invoices => __('Invoices'),
+            self::Receipts => __('Receipts'),
+            self::SalesReceipts => __('Sales receipts'),
+            self::CreditMemos => __('Credit memos'),
+            self::Vendors => __('Vendors'),
+            self::Employees => __('Employees'),
+            self::Bills => __('Bills'),
+            self::BillPayments => __('Bill payments'),
+            self::Cheques => __('Cheques'),
+            self::Deposits => __('Deposits'),
+            self::Transfers => __('Transfers'),
+            self::BankReconciliations => __('Bank reconciliations'),
+            self::Accounts => __('Accounts'),
+            self::JournalEntries => __('Journal entries'),
+            self::Assets => __('Assets'),
+            self::AssetCategories => __('Asset categories'),
+            self::Items => __('Items'),
+            self::StockAdjustments => __('Stock adjustments'),
+            self::TaxCodes => __('Tax codes'),
+            self::TaxAgencies => __('Tax agencies'),
+            self::TaxReturns => __('Tax returns'),
+            self::TaxReturnPayments => __('Tax return payments'),
+            self::PaymentTerms => __('Payment terms'),
+            self::PaymentMethods => __('Payment methods'),
+            self::WebhookEndpoints => __('Webhook endpoints'),
+            self::Reports => __('Reports'),
+        };
+    }
+
+    /**
+     * Whether the resource can only be read (reports): it has no write scope.
+     */
+    public function isReadOnly(): bool
+    {
+        return $this === self::Reports;
     }
 
     /**
@@ -87,7 +144,10 @@ enum ApiResource: string
 
         foreach (self::cases() as $resource) {
             $scopes[] = "{$resource->value}:read";
-            $scopes[] = "{$resource->value}:write";
+
+            if (! $resource->isReadOnly()) {
+                $scopes[] = "{$resource->value}:write";
+            }
         }
 
         return $scopes;

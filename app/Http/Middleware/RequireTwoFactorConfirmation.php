@@ -42,7 +42,7 @@ class RequireTwoFactorConfirmation
         }
 
         if ($request->expectsJson()) {
-            abort(Response::HTTP_LOCKED, 'Two-factor confirmation required.');
+            abort(Response::HTTP_LOCKED, __('Two-factor confirmation required.'));
         }
 
         return redirect()->guest(route('two-factor.reconfirm'));

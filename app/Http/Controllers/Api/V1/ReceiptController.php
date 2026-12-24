@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Sales\SaveReceipt;
 use App\Enums\ReceiptStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreReceiptRequest;
 use App\Http\Requests\Api\V1\UpdateReceiptRequest;
@@ -24,11 +25,7 @@ class ReceiptController extends ApiController
     {
         $query = CustomerReceipt::query()->with(ReceiptResource::RELATIONS);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'receipt_date',
-            'search' => ['receipt_no', 'reference', 'memo'],
-            'sortable' => ['receipt_date', 'receipt_no', 'amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('receipts'));
 
         return ReceiptResource::collection($this->paginateApi($query, $request));
     }
@@ -61,12 +58,12 @@ class ReceiptController extends ApiController
             $this->conflict('A voided receipt cannot be edited.');
         }
 
-        $wasPosted = $receipt->journal_entry_id !== null;
-
-        $receipt = $this->posting(function () use ($request, $receipt, $wasPosted): CustomerReceipt {
+        $receipt = $this->posting(function () use ($request, $receipt): CustomerReceipt {
             $receipt = app(SaveReceipt::class)->handle($request->validated(), $receipt);
 
-            if ($wasPosted) {
+            // Asked of the receipt as its locked row has it, not as it was when
+            // the request began.
+            if ($receipt->journal_entry_id !== null) {
                 $this->poster->repost($receipt);
             }
 
@@ -91,7 +88,7 @@ class ReceiptController extends ApiController
                 : $this->poster->post($receipt);
 
             return $receipt->fresh(ReceiptResource::RELATIONS);
-        });
+        }, $receipt);
 
         return new ReceiptResource($receipt);
     }

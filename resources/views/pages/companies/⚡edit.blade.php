@@ -4,6 +4,7 @@ use App\Actions\Fundraising\EnsureFundraisingAccounts;
 use App\Actions\Inventory\EnsureInventoryAccounts;
 use App\Actions\MasterData\EnsureDefaultFund;
 use App\Actions\Payroll\EnsurePayrollAccounts;
+use App\Actions\Payroll\EnsureReimbursementAccount;
 use App\Enums\Activity;
 use App\Enums\AuditAction;
 use App\Enums\ContributionMethod;
@@ -22,12 +23,13 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Support\CompanyPermissions;
 use App\Support\Currency;
+use App\Support\Mail\Recipients;
+use App\Support\Security\IdentityConfirmation;
 use App\Support\Storage\StorageDisks;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -150,6 +152,12 @@ new class extends Component
 
     public string $email = '';
 
+    /** The organization's other addresses, separated by commas. */
+    public string $additionalEmails = '';
+
+    /** With the main address, well inside what one message may go to (Recipients::MAX). */
+    private const MAX_ADDITIONAL_EMAILS = 4;
+
     public string $brandName = '';
 
     public string $brandInitials = '';
@@ -233,6 +241,7 @@ new class extends Component
         $this->phone = (string) ($company->phone ?? '');
         $this->website = (string) ($company->website ?? '');
         $this->email = (string) ($company->email ?? '');
+        $this->additionalEmails = implode(', ', $company->additional_emails ?? []);
         $this->documentLogoMaxHeight = (int) ($company->document_logo_max_height ?: 64);
         $this->brandName = (string) ($company->brand_name ?? '');
         $this->brandInitials = (string) ($company->brand_initials ?? '');
@@ -254,6 +263,16 @@ new class extends Component
             && $this->featuresPayroll
             && $this->companyModel->jurisdiction === Country::Canada
             && ! $this->companyModel->usesPayroll();
+    }
+
+    /**
+     * The property is named after the model; people read "organization".
+     *
+     * @return array<string, string>
+     */
+    protected function validationAttributes(): array
+    {
+        return ['companyName' => __('organization name')];
     }
 
     public function updateCompany(): void
@@ -297,6 +316,7 @@ new class extends Component
             'phone' => ['nullable', 'string', 'max:50'],
             'website' => ['nullable', 'string', 'max:255', 'url'],
             'email' => ['nullable', 'email', 'max:255'],
+            'additionalEmails' => ['nullable', 'string', 'max:1000'],
             'brandName' => ['nullable', 'string', 'max:255'],
             'brandInitials' => ['nullable', 'string', 'max:4'],
             'brandTextColor' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
@@ -342,7 +362,17 @@ new class extends Component
             'payrollExperimentalAcknowledged.accepted' => __('Confirm that you understand payroll is experimental before turning it on.'),
         ]);
 
-        $company = DB::transaction(function () use ($validated) {
+        // Any address that is also the main one is dropped, not stored twice.
+        $additionalEmails = array_values(array_filter(
+            Recipients::parse($validated['additionalEmails'] ?? '', 'additionalEmails'),
+            fn (string $address): bool => mb_strtolower($address) !== mb_strtolower(trim((string) ($validated['email'] ?? ''))),
+        ));
+
+        if (count($additionalEmails) > self::MAX_ADDITIONAL_EMAILS) {
+            throw ValidationException::withMessages(['additionalEmails' => __('Enter at most :max additional addresses.', ['max' => self::MAX_ADDITIONAL_EMAILS])]);
+        }
+
+        $company = DB::transaction(function () use ($validated, $additionalEmails) {
             $company = Company::whereKey($this->companyModel->id)->lockForUpdate()->firstOrFail();
 
             $attributes = [
@@ -381,6 +411,7 @@ new class extends Component
                 'phone' => filled($validated['phone'] ?? null) ? $validated['phone'] : null,
                 'website' => filled($validated['website'] ?? null) ? $validated['website'] : null,
                 'email' => filled($validated['email'] ?? null) ? $validated['email'] : null,
+                'additional_emails' => $additionalEmails ?: null,
                 'document_logo_max_height' => (int) ($validated['documentLogoMaxHeight'] ?? 64),
                 'brand_name' => filled($validated['brandName'] ?? null) ? $validated['brandName'] : null,
                 'brand_initials' => filled($validated['brandInitials'] ?? null) ? mb_strtoupper($validated['brandInitials']) : null,
@@ -414,23 +445,23 @@ new class extends Component
 
             if ($this->logo instanceof TemporaryUploadedFile) {
                 if ($company->logo_path) {
-                    Storage::disk($logoDisk)->delete($company->logo_path);
+                    $company->deleteLogoFile($company->logo_path);
                 }
 
                 $attributes['logo_path'] = $this->logo->store('company-logos', $logoDisk);
             } elseif ($this->removeLogo && $company->logo_path) {
-                Storage::disk($logoDisk)->delete($company->logo_path);
+                $company->deleteLogoFile($company->logo_path);
                 $attributes['logo_path'] = null;
             }
 
             if ($this->documentLogo instanceof TemporaryUploadedFile) {
                 if ($company->document_logo_path) {
-                    Storage::disk($logoDisk)->delete($company->document_logo_path);
+                    $company->deleteLogoFile($company->document_logo_path);
                 }
 
                 $attributes['document_logo_path'] = $this->documentLogo->store('company-logos', $logoDisk);
             } elseif ($this->removeDocumentLogo && $company->document_logo_path) {
-                Storage::disk($logoDisk)->delete($company->document_logo_path);
+                $company->deleteLogoFile($company->document_logo_path);
                 $attributes['document_logo_path'] = null;
             }
 
@@ -457,6 +488,12 @@ new class extends Component
             app(EnsureFundraisingAccounts::class)->handle($company);
         }
 
+        // The setup wizard leaves out the account reimbursements are owed on
+        // while Employees is off.
+        if ($company->features_employees) {
+            app(EnsureReimbursementAccount::class)->handle($company);
+        }
+
         // Backfill the system payroll accounts when payroll is enabled on a
         // company created before payroll existed.
         if ($company->usesPayroll()) {
@@ -472,7 +509,7 @@ new class extends Component
 
         $this->populateCompanyData();
 
-        Flux::toast(variant: 'success', text: __('Company updated.'));
+        Flux::toast(variant: 'success', text: __('Organization updated.'));
 
         $this->redirectRoute('companies.edit', ['company' => $this->companyModel->fresh()->slug], navigate: true);
     }
@@ -648,7 +685,7 @@ new class extends Component
             [
                 'lockDate' => ['nullable', 'date'],
                 'lockMode' => ['required', Rule::enum(PeriodLockMode::class)],
-                'lockPassword' => ['required', 'string'],
+                'lockPassword' => [Rule::requiredIf(! IdentityConfirmation::usesProvider(Auth::user())), 'string'],
             ],
             attributes: [
                 'lockDate' => __('lock date'),
@@ -657,9 +694,9 @@ new class extends Component
             ],
         );
 
-        if (! Hash::check($validated['lockPassword'], (string) Auth::user()->password)) {
+        if (! IdentityConfirmation::passes(Auth::user(), $this->lockPassword)) {
             throw ValidationException::withMessages([
-                'lockPassword' => __('The password is incorrect.'),
+                'lockPassword' => IdentityConfirmation::refusal(Auth::user()),
             ]);
         }
 
@@ -710,7 +747,9 @@ new class extends Component
     #[Computed]
     public function currencyOptions(): array
     {
-        $options = Currency::selectable();
+        $options = collect(Currency::selectable())
+            ->map(fn (string $label, string $code): string => $code.' — '.Currency::name($code))
+            ->all();
         $current = mb_strtoupper((string) $this->companyModel->currency_code);
 
         if ($current !== '' && ! isset($options[$current])) {
@@ -764,9 +803,9 @@ new class extends Component
 <section class="w-full">
     @include('partials.settings-heading')
 
-    <flux:heading class="sr-only">{{ __('Companies') }}</flux:heading>
+    <flux:heading class="sr-only">{{ __('Organizations') }}</flux:heading>
 
-    <x-pages::settings.layout :heading="__('Companies')" :subheading="__('Manage your company settings')">
+    <x-pages::settings.layout :heading="__('Organizations')" :subheading="__('Manage your organization settings')">
         <div class="space-y-10">
             <div class="space-y-6">
                 @if ($this->permissions->canUpdateCompany)
@@ -777,7 +816,7 @@ new class extends Component
                         @endphp
 
                         <form wire:submit="updateCompany" class="space-y-6">
-                            <flux:input wire:model="companyName" :label="__('Company name')" required data-test="company-name-input" />
+                            <flux:input wire:model="companyName" :label="__('Organization name')" required data-test="company-name-input" />
 
                             <flux:input wire:model="legalName" :label="__('Legal name')" :description="__('Registered legal name. Printed on documents when “Show legal name” is enabled in invoice settings, and used on donation tax receipts.')" data-test="company-legal-name-input" />
 
@@ -800,7 +839,7 @@ new class extends Component
                                     <flux:select wire:model="region" :label="$jurisdiction->regionLabel()" data-test="company-region-select">
                                         <flux:select.option value="">{{ __('—') }}</flux:select.option>
                                         @foreach ($regionOptions as $code => $name)
-                                            <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                                            <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                                         @endforeach
                                     </flux:select>
                                 @else
@@ -826,6 +865,7 @@ new class extends Component
 
                             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <flux:input wire:model="email" type="email" :label="__('Email address')" :description="__('Shown on printed documents when the email field is enabled.')" data-test="company-email-input" />
+                                <flux:input wire:model="additionalEmails" :label="__('Additional email addresses')" :description="__('Up to :max more, separated by commas. “CC my business email” copies them too; they aren’t printed on documents.', ['max' => self::MAX_ADDITIONAL_EMAILS])" data-test="company-additional-emails-input" />
                             </div>
 
                             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -947,6 +987,37 @@ new class extends Component
                                 />
                             </div>
 
+                            {{-- The addresses to paste into an assistant's custom connector (ConnectorUrls; /docs/mcp walks through it). --}}
+                            <div class="space-y-3 rounded-lg border border-border p-4" data-test="company-mcp-connect-section">
+                                <div>
+                                    <flux:heading size="sm">{{ __('Connect an AI assistant') }}</flux:heading>
+                                    <flux:subheading>{{ __('Copy the server URL into your assistant\'s custom connector — in Claude, Explore → Plugins → Add → Add custom connector — and sign in with your LineLedger account when it asks.') }}</flux:subheading>
+                                </div>
+                                @if ($aiOff)
+                                    <flux:text class="text-sm text-muted-foreground" data-test="company-mcp-connect-ai-off">{{ __('AI assistants cannot connect while AI features are off for this organization. Turn on Allow AI features to see the server URL.') }}</flux:text>
+                                @else
+                                    <flux:input
+                                        readonly
+                                        copyable
+                                        :label="__('Server URL (questions about your books, read-only)')"
+                                        :value="\App\Support\Mcp\ConnectorUrls::questions($companyModel)"
+                                        data-test="company-mcp-questions-url"
+                                    />
+                                    @if ((bool) config('mcp.write_enabled', false) && $agenticWrites)
+                                        <flux:input
+                                            readonly
+                                            copyable
+                                            :label="__('Server URL (drafts documents you confirm)')"
+                                            :value="\App\Support\Mcp\ConnectorUrls::actions($companyModel)"
+                                            data-test="company-mcp-actions-url"
+                                        />
+                                    @endif
+                                @endif
+                                <flux:text class="text-sm">
+                                    <a class="underline" href="{{ route('docs.mcp') }}" wire:navigate>{{ __('Step-by-step setup for Claude and other assistants') }}</a>
+                                </flux:text>
+                            </div>
+
                             @if (config('insights.ai.enabled') && config('services.anthropic.key'))
                                 <div class="space-y-3 rounded-lg border border-border p-4">
                                     <div>
@@ -1038,7 +1109,7 @@ new class extends Component
                             <flux:switch
                                 wire:model="requireTwoFactor"
                                 :label="__('Require two-factor authentication for the owner and administrators')"
-                                :description="__('The owner, and anyone whose roles include administrative permissions such as organization settings, the closing date, API keys, invitations, users or roles, must enable two-factor authentication before they can use this company. They are prompted to set it up; everyone else is unaffected.')"
+                                :description="__('The owner, and anyone whose roles include administrative permissions such as organization settings, the closing date, API keys, invitations, users or roles, must enable two-factor authentication before they can use this organization. They are prompted to set it up; everyone else is unaffected.')"
                                 data-test="company-require-two-factor-input"
                             />
 
@@ -1239,14 +1310,14 @@ new class extends Component
                                         <flux:subheading>{{ __('Your legal tier and how you account for restricted contributions.') }}</flux:subheading>
                                     </div>
 
-                                    <flux:select wire:model.live="legalStructure" :label="__('Legal structure')" data-test="company-legal-structure-select">
+                                    <flux:select wire:model.live="legalStructure" :label="__('Legal structure')" :description="$companyModel->jurisdiction === Country::Canada && $companyModel->organization_type !== OrganizationType::Charity ? __('Only Registered charity, with its CRA number, turns on the T3010 and official donation receipts.') : null" data-test="company-legal-structure-select">
                                         <flux:select.option value="">{{ __('Not specified') }}</flux:select.option>
                                         @foreach (LegalStructure::options() as $option)
                                             <flux:select.option value="{{ $option['value'] }}">{{ $option['label'] }}</flux:select.option>
                                         @endforeach
                                     </flux:select>
 
-                                    @if (LegalStructure::tryFrom($legalStructure)?->requiresCharityRegistration())
+                                    @if ($companyModel->isSetUpAsCharity() || LegalStructure::tryFrom($legalStructure)?->requiresCharityRegistration())
                                         <flux:input
                                             wire:model="charityRegistrationNumber"
                                             :label="__('CRA charity registration number')"
@@ -1279,7 +1350,7 @@ new class extends Component
                             <div class="space-y-4 rounded-lg border border-border p-4">
                                 <div>
                                     <flux:heading size="sm">{{ __('Sidebar branding') }}</flux:heading>
-                                    <flux:subheading>{{ __('Controls the icon and label shown above the company switcher.') }}</flux:subheading>
+                                    <flux:subheading>{{ __('Controls the icon and label shown above the organization switcher.') }}</flux:subheading>
                                 </div>
 
                                 @php
@@ -1306,7 +1377,7 @@ new class extends Component
                                     <div class="text-sm font-semibold">{{ $previewName }}</div>
                                 </div>
 
-                                <flux:input wire:model.live.debounce.400ms="brandName" :label="__('Display name')" :description="__('Shown in the sidebar. Leave blank to use the company name.')" data-test="company-brand-name-input" />
+                                <flux:input wire:model.live.debounce.400ms="brandName" :label="__('Display name')" :description="__('Shown in the sidebar. Leave blank to use the organization name.')" data-test="company-brand-name-input" />
 
                                 <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                                     <flux:input wire:model.live.debounce.400ms="brandInitials" :label="__('Initials')" maxlength="4" data-test="company-brand-initials-input" />
@@ -1330,7 +1401,7 @@ new class extends Component
                             <div class="space-y-4 rounded-lg border border-border p-4">
                                 <div>
                                     <flux:heading size="sm">{{ __('Document logo') }}</flux:heading>
-                                    <flux:subheading>{{ __('The logo printed on invoices, estimates and other PDF documents, in place of the company name. Falls back to the sidebar logo if left blank.') }}</flux:subheading>
+                                    <flux:subheading>{{ __('The logo printed on invoices, estimates and other PDF documents, in place of the organization name. Falls back to the sidebar logo if left blank.') }}</flux:subheading>
                                 </div>
 
                                 @php
@@ -1486,8 +1557,8 @@ new class extends Component
             @if ($this->permissions->canDeleteCompany && ! $companyData['is_personal'])
                 <div class="space-y-6">
                     <div>
-                        <flux:heading>{{ __('Delete company') }}</flux:heading>
-                        <flux:subheading>{{ __('Permanently delete your company') }}</flux:subheading>
+                        <flux:heading>{{ __('Delete organization') }}</flux:heading>
+                        <flux:subheading>{{ __('Permanently delete your organization') }}</flux:subheading>
                     </div>
 
                     <div class="space-y-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-200/10 dark:bg-red-900/20 dark:text-red-100">
@@ -1498,7 +1569,7 @@ new class extends Component
 
                         <flux:modal.trigger name="delete-company">
                             <flux:button variant="danger" data-test="delete-company-button">
-                                {{ __('Delete company') }}
+                                {{ __('Delete organization') }}
                             </flux:button>
                         </flux:modal.trigger>
                     </div>
@@ -1535,13 +1606,7 @@ new class extends Component
                         @endforeach
                     </flux:radio.group>
 
-                    <flux:input
-                        type="password"
-                        wire:model="lockPassword"
-                        :label="__('Your account password')"
-                        autocomplete="current-password"
-                        data-test="lock-period-password"
-                    />
+                    <x-identity-confirmation model="lockPassword" :label="__('Your account password')" test-id="lock-period-password" />
                 </div>
 
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">

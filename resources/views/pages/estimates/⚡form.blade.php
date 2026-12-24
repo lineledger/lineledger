@@ -4,9 +4,12 @@ use App\Actions\Sales\SaveEstimate;
 use App\Enums\AccountType;
 use App\Enums\EstimateStatus;
 use App\Enums\PermissionAction;
+use App\Enums\SalesDocumentKind;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -17,9 +20,9 @@ use App\Models\Item;
 use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
-use App\Services\Posting\TaxCalculator;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -29,10 +32,10 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Estimate')] class extends Component
+new #[Title('Estimate')] class extends NumberedDocumentForm
 {
+    use ComputesSalesLines;
     use FillsLineTaxes;
     use GuardsEditLockedForm;
 
@@ -117,9 +120,19 @@ new #[Title('Estimate')] class extends Component
         'location_column' => 'show_location_column',
     ];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->estimate;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->estimate;
+    }
+
+    protected function numberedDocument(): array
+    {
+        return ['estimate_no', Estimate::class, $this->estimate];
     }
 
     public function mount(Company $company, ?Estimate $estimate = null): void
@@ -128,7 +141,7 @@ new #[Title('Estimate')] class extends Component
         $this->loadFieldVisibility();
 
         if ($estimate && $estimate->exists) {
-            abort_if($estimate->status === EstimateStatus::Converted, 403, 'Converted estimates cannot be edited.');
+            abort_if($estimate->status === EstimateStatus::Converted, 403, __('Converted estimates cannot be edited.'));
 
             $this->estimate = $estimate->load('lines');
             $this->contact_id = $estimate->contact_id;
@@ -159,11 +172,13 @@ new #[Title('Estimate')] class extends Component
                 'tax' => (int) $l->line_tax_cents,
                 'secondary_tax' => (int) $l->secondary_tax_cents,
                 'total' => (int) $l->line_total_cents,
+                ...$this->specialLineState($l),
             ])->all();
+            $this->fillSalesLineAmounts();
         } else {
             $this->estimate_date = $this->company->currentDateTime()->toDateString();
             $this->expires_on = $this->company->currentDateTime()->addDays(30)->toDateString();
-            $this->estimate_no = app(DocumentNumberGenerator::class)->next($company, Estimate::class, 'estimate_no', 'EST');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Estimate::class, 'estimate_no', 'EST'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -213,6 +228,7 @@ new #[Title('Estimate')] class extends Component
             'tax' => 0,
             'secondary_tax' => 0,
             'total' => 0,
+            ...$this->specialLineDefaults(),
         ];
     }
 
@@ -228,6 +244,8 @@ new #[Title('Estimate')] class extends Component
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     /**
@@ -242,6 +260,10 @@ new #[Title('Estimate')] class extends Component
         }
 
         if (! str_ends_with($key, '.item_id')) {
+            if ($this->handleSalesLineUpdate($key)) {
+                return;
+            }
+
             $i = (int) explode('.', $key)[0];
 
             // The tax picker is a multi-select bound to tax_code_ids; fan the
@@ -273,6 +295,10 @@ new #[Title('Estimate')] class extends Component
 
         if ($itemId) {
             $item = Item::find($itemId);
+
+            if ($this->applySpecialSalesItem($i, $item)) {
+                return;
+            }
 
             if ($item) {
                 $this->lines[$i]['account_id'] = $item->income_account_id;
@@ -329,38 +355,6 @@ new #[Title('Estimate')] class extends Component
         $this->fillBlankLineTaxes(TaxCode::defaultsForSales($contact?->default_tax_code_id, $contact?->default_secondary_tax_code_id));
     }
 
-    protected function recalcLine(int $i): void
-    {
-        $calc = app(TaxCalculator::class);
-
-        $line = $this->lines[$i];
-
-        $qty = $line['quantity'] === '' ? '0' : $line['quantity'];
-        $price = $line['unit_price'] === '' ? '0' : $line['unit_price'];
-
-        try {
-            $unitCents = Money::fromString($price)->cents;
-        } catch (Throwable) {
-            $unitCents = 0;
-        }
-
-        $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
-        $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
-
-        // Keep the multi-select picker in step with the columns when a tax code
-        // is set indirectly (item/account/contact defaults, etc.).
-        $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
-
-        $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
-
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
-
-        $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
-        $this->lines[$i]['tax'] = $totals['tax_cents'];
-        $this->lines[$i]['secondary_tax'] = $totals['secondary_tax_cents'];
-        $this->lines[$i]['total'] = $totals['total_cents'];
-    }
-
     public function save(): void
     {
         $this->persist();
@@ -390,7 +384,7 @@ new #[Title('Estimate')] class extends Component
     protected function codeLinesWithoutAccount(): void
     {
         if (($this->fieldVisibility['account_column'] ?? true)
-            || ! collect($this->lines)->contains(fn (array $line): bool => empty($line['account_id']))) {
+            || ! collect($this->lines)->contains(fn (array $line): bool => empty($line['account_id']) && ($line['line_type'] ?? 'standard') !== 'subtotal')) {
             return;
         }
 
@@ -402,14 +396,17 @@ new #[Title('Estimate')] class extends Component
                 ->orderBy('code')
                 ->value('id');
 
-        if ($default === null) {
+        // A Subtotal has no account, and a Discount's comes from its item.
+        foreach ($this->lines as $i => $line) {
+            if (empty($line['account_id']) && ($line['line_type'] ?? 'standard') === 'standard') {
+                $this->lines[$i]['account_id'] = $default;
+            }
+        }
+
+        if (collect($this->lines)->contains(fn (array $line): bool => empty($line['account_id']) && ($line['line_type'] ?? 'standard') !== 'subtotal')) {
             throw ValidationException::withMessages([
                 'lines' => __('Set a default sales account in invoice settings, or show the Account column to code each line.'),
             ]);
-        }
-
-        foreach ($this->lines as $i => $line) {
-            $this->lines[$i]['account_id'] = ($line['account_id'] ?? null) ?: $default;
         }
     }
 
@@ -441,12 +438,7 @@ new #[Title('Estimate')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'estimate_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('estimates', 'estimate_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->estimate?->id),
-            ],
+            'estimate_no' => $this->numberRules(),
             'estimate_date' => ['required', 'date'],
             'expires_on' => ['nullable', 'date'],
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
@@ -457,11 +449,13 @@ new #[Title('Estimate')] class extends Component
             'customer_message' => ['nullable', 'string'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
-            'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.service_date' => ['nullable', 'date'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
+            'lines.*.line_type' => ['nullable', 'string'],
+            'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -472,7 +466,7 @@ new #[Title('Estimate')] class extends Component
         $this->estimate = app(SaveEstimate::class)->handle([
             'contact_id' => $validated['contact_id'],
             'sales_rep_id' => $validated['sales_rep_id'] ?: null,
-            'estimate_no' => $validated['estimate_no'],
+            'estimate_no' => $this->numberToSave(),
             'estimate_date' => $validated['estimate_date'],
             'expires_on' => $validated['expires_on'] ?: null,
             'customer_po' => $validated['customer_po'] ?: null,
@@ -482,11 +476,11 @@ new #[Title('Estimate')] class extends Component
             'customer_message' => $validated['customer_message'] ?: null,
             'lines' => array_map(fn (array $line): array => [
                 'item_id' => $line['item_id'] ?? null,
-                'account_id' => $line['account_id'],
+                'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'service_date' => ($line['service_date'] ?? '') ?: null,
                 'quantity' => $line['quantity'],
-                'unit_price_cents' => Money::fromString($line['unit_price'])->cents,
+                ...$this->salesLinePriceFields($line),
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
@@ -537,7 +531,7 @@ new #[Title('Estimate')] class extends Component
     #[Computed]
     public function itemOptions()
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
+        return Item::query()->allowedOn(SalesDocumentKind::Estimate)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
     }
 
     #[Computed]
@@ -745,7 +739,7 @@ new #[Title('Estimate')] class extends Component
                 <flux:select wire:model="terms_id" :label="__('Terms')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->termsOptions as $t)
-                        <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                        <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @endif
@@ -838,7 +832,8 @@ new #[Title('Estimate')] class extends Component
                         <x-account-combo.options key="accounts" :options="$this->accountOptions" />
                     @endif
                     @foreach ($lines as $i => $line)
-                        <tr wire:key="line-{{ $i }}" data-test="estimate-line-row" class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0">
+                        @php($lineType = $line['line_type'] ?? 'standard')
+                        <tr wire:key="line-{{ $i }}" data-test="estimate-line-row" data-line-type="{{ $lineType }}" @class(['block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0', 'bg-muted/60' => $lineType === 'subtotal'])>
                             @if ($fieldVisibility['item_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
@@ -858,30 +853,38 @@ new #[Title('Estimate')] class extends Component
                             @if ($fieldVisibility['account_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Account') }}</span>
-                                    <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                    @if (in_array($lineType, ['standard', 'discount'], true))
+                                        <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                    @endif
                                 </td>
                             @endif
                             @if ($fieldVisibility['qty_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Qty') }}</span>
-                                    <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                    @endif
                                 </td>
                             @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
-                                <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-sales-line.rate :index="$i" :line="$line" test="line-unit-price" />
                             </td>
                             @if ($fieldVisibility['discount_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
-                                    <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                    @endif
                                 </td>
                             @endif
                             @if ($fieldVisibility['tax_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
                                     @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
+                                    @if (in_array($lineType, ['standard', 'discount'], true))
                                     <x-tax-picker model="lines.{{ $i }}.tax_code_ids" :options="$this->taxCodeOptions" :selected="$selectedTaxIds" size="sm" test="line-tax" />
+                                    @endif
                                 </td>
                             @endif
                             @if ($this->showClassColumn)
@@ -908,7 +911,7 @@ new #[Title('Estimate')] class extends Component
                             @endif
                             <td class="flex items-center justify-between px-2 py-1 font-mono lg:table-cell lg:py-2 lg:text-right" data-test="line-total">
                                 <span class="text-xs font-medium text-muted-foreground lg:hidden">{{ __('Amount') }}</span>
-                                <span>{{ number_format($line['total'] / 100, 2) }}</span>
+                                <x-sales-line.amount :line="$line" />
                             </td>
                             <td class="block px-2 pt-2 text-right lg:table-cell lg:p-2">
                                 <flux:button variant="ghost" size="sm" icon="x-mark" type="button" tabindex="-1" wire:click="removeLine({{ $i }})">

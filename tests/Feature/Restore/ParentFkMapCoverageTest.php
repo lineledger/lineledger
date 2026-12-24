@@ -28,12 +28,14 @@ use Illuminate\Support\Facades\Schema;
  * go through the email-match user map, so neither belongs in PARENT_FK_MAP.
  */
 beforeEach(function () {
-    // Handled in RowTransformer::applyTableQuirks() rather than PARENT_FK_MAP:
+    // Handled by name in RowTransformer rather than through PARENT_FK_MAP:
     // the owner membership is skipped on import, so an unmapped value must
     // become null instead of violating the company_members FK.
     $this->quirkHandled = [
         'document_folders.created_by_member_id',
         'company_member_roles.company_member_id',
+        // The line table depends on the row's source_type: RowTransformer::SOURCE_LINE_TABLES.
+        'stock_movements.source_line_id',
     ];
 
     // Plain values that merely end in `_id` — external handles, not row ids.
@@ -51,13 +53,6 @@ beforeEach(function () {
     // the type column holds a kind rather than a class name.
     $this->polymorphicNotRemapped = [
         'inbox_items.promoted_document_id', // RowTransformer::INBOX_PROMOTED_DOCUMENT_TABLES
-    ];
-
-    // Known un-remapped soft references — documented here, not endorsed.
-    // Each points at a row the transformer cannot locate: no `_type` sibling
-    // names the line table. Delete the entry when the column gains a remap.
-    $this->knownGaps = [
-        'stock_movements.source_line_id', // line of the polymorphic source doc (invoice_lines, bill_lines, …)
     ];
 
     $this->isUserColumn = fn (string $column): bool => in_array($column, RowTransformer::USER_ID_EXACT, true)
@@ -153,7 +148,7 @@ it('remaps or documents every unconstrained *_id column on every exported table'
 
             if (in_array($ref, $this->notReferences, true)
                 || in_array($ref, $this->polymorphicNotRemapped, true)
-                || in_array($ref, $this->knownGaps, true)) {
+                || in_array($ref, $this->quirkHandled, true)) {
                 continue;
             }
 
@@ -181,7 +176,7 @@ it('remaps or documents every unconstrained *_id column on every exported table'
 it('keeps the documented exceptions honest', function () {
     // Every allow-listed column must still exist and must still be handled
     // outside the map — otherwise the entry is stale and hides nothing.
-    $exceptions = array_merge($this->quirkHandled, $this->notReferences, $this->polymorphicNotRemapped, $this->knownGaps);
+    $exceptions = array_merge($this->quirkHandled, $this->notReferences, $this->polymorphicNotRemapped);
 
     foreach ($exceptions as $ref) {
         [$table, $column] = explode('.', $ref, 2);
@@ -190,6 +185,22 @@ it('keeps the documented exceptions honest', function () {
         expect(RowTransformer::PARENT_FK_MAP[$table][$column] ?? null)->toBeNull("{$ref} is both remapped and listed as an exception; drop the exception.");
         expect(RowTransformer::DEFERRED_FK_COLUMNS[$table][$column] ?? null)->toBeNull("{$ref} is both deferred and listed as an exception; drop the exception.");
     }
+});
+
+it('knows the line table of every document that moves stock', function () {
+    $sources = [];
+
+    foreach (glob(app_path('Services/Posting/*.php')) as $file) {
+        preg_match_all('/MovementContext::for\(\s*[^,]+,\s*(\w+)::class/', (string) file_get_contents($file), $matches);
+        array_push($sources, ...$matches[1]);
+    }
+
+    $known = array_map(class_basename(...), array_keys(RowTransformer::SOURCE_LINE_TABLES));
+    $tables = array_column(BackupTableRegistry::tables(), 'table');
+
+    expect($sources)->not->toBeEmpty()
+        ->and(array_values(array_diff($sources, $known)))->toBe([], 'Stock movements of these documents need their line table in RowTransformer::SOURCE_LINE_TABLES.')
+        ->and(array_values(array_diff(RowTransformer::SOURCE_LINE_TABLES, $tables)))->toBe([]);
 });
 
 it('covers the opening-balance workspace tables that were missing from the map', function () {

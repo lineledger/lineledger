@@ -147,7 +147,7 @@
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($invoice->terms)->name ?? '—' }}</td>
+            <td>{{ $invoice->terms ? \App\Support\Locales::name($invoice->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td>
             <td>{{ $invoice->customer_po ?: '—' }}</td>
             @if (filled($invoice->contract_contact))
@@ -186,13 +186,15 @@
             </tr>
         </thead>
         <tbody>
+            {{-- Where prices include tax, each amount is the gross one its price multiplies out to. --}}
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines, withTax: (bool) $invoice->prices_include_tax); @endphp
             @foreach ($invoice->lines as $line)
                 {{-- The amount guard keeps any line that carries a value visible, so the
                      printed rows still visibly sum to the stored invoice totals. --}}
                 @if ($settings->hide_zero_qty_lines && (float) $line->quantity == 0.0 && (int) $line->line_subtotal_cents === 0)
                     @continue
                 @endif
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
                     @endif
@@ -203,24 +205,28 @@
                         @endif
                     </td>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
+                        <td class="num">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => \App\Support\DocumentNumbers::quantity($q)) }}</td>
                     @endif
                     @if ($settings->show_tax_column)
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
                     @if ($settings->show_unit_column)
                         <td class="num">
-                            {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
+                            {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2)) }}
                             @if ($line->line_discount_cents)
                                 <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
                             @endif
                         </td>
                     @endif
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($lineAmounts[$loop->index] / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
+
+    @if ($invoice->prices_include_tax)
+        <div class="muted" style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
 
     <table class="totals">
         <tr>
@@ -230,7 +236,7 @@
         @if ((int) $invoice->document_discount_cents !== 0)
             <tr>
                 <td>{{ __('Discount') }}</td>
-                <td class="num">-{{ \App\Support\DocumentNumbers::number($invoice->document_discount_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number(-$invoice->document_discount_cents / 100, 2) }}</td>
             </tr>
         @endif
         @foreach ($taxSummary as $tax)

@@ -2,10 +2,12 @@
 
 namespace App\Services\Migration;
 
+use App\Enums\AccountRole;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\TaxAgency;
+use App\Services\Inventory\ItemInventoryAccount;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +18,7 @@ use InvalidArgumentException;
  * imported QuickBooks accounts during the setup wizard's import flow.
  *
  * The posting engine looks up control accounts by subtype + is_system (and, for
- * a couple of roles, by exact name). When importing a QB chart, the seeded
+ * a couple of roles, by its AccountRole or by exact name). When importing a QB chart, the seeded
  * system accounts remain authoritative unless the user explicitly re-points a
  * role here. Re-pointing demotes the previous account and promotes the chosen
  * one inside a single transaction so there is never a window with two is_system
@@ -35,15 +37,15 @@ class SystemAccountMapper
     public function roles(): array
     {
         return [
-            new SystemAccountRole('accounts_receivable', 'Accounts Receivable', 'Where unpaid customer invoices land.', AccountSubtype::AccountsReceivable, 'is_system'),
-            new SystemAccountRole('accounts_payable', 'Accounts Payable', 'Where unpaid vendor bills land.', AccountSubtype::AccountsPayable, 'is_system'),
-            new SystemAccountRole('undeposited_funds', 'Undeposited Funds', 'Holds received payments before they are deposited.', AccountSubtype::UndepositedFunds, 'is_system'),
-            new SystemAccountRole('tax_payable', 'Sales Tax Payable', 'Where sales tax collected accumulates.', AccountSubtype::TaxPayable, 'is_system'),
-            new SystemAccountRole('employee_reimbursements', 'Employee Reimbursements Payable', 'Owed to employees for out-of-pocket expenses.', AccountSubtype::CurrentLiability, 'is_system+name', 'Employee Reimbursements Payable', acceptedNames: ['Employee Reimbursements Payable']),
-            new SystemAccountRole('inventory', 'Inventory Asset', 'Value of stock on hand.', AccountSubtype::Inventory, 'is_system', companyColumn: 'default_inventory_asset_account_id'),
-            new SystemAccountRole('cogs', 'Cost of Goods Sold', 'Cost of inventory sold.', AccountSubtype::CostOfGoodsSold, 'is_system', companyColumn: 'default_cogs_account_id'),
-            new SystemAccountRole('retained_earnings', 'Retained Earnings', 'Accumulated prior-year earnings.', AccountSubtype::RetainedEarnings, 'is_system'),
-            new SystemAccountRole('opening_balance_equity', 'Opening Balance Equity', 'Balancing account for opening balances.', AccountSubtype::Equity, 'name', Account::OPENING_BALANCE_EQUITY_NAME, acceptedNames: Account::OPENING_BALANCE_NAMES),
+            new SystemAccountRole('accounts_receivable', 'Accounts Receivable', __('Where unpaid customer invoices land.'), AccountSubtype::AccountsReceivable, 'is_system'),
+            new SystemAccountRole('accounts_payable', 'Accounts Payable', __('Where unpaid vendor bills land.'), AccountSubtype::AccountsPayable, 'is_system'),
+            new SystemAccountRole('undeposited_funds', 'Undeposited Funds', __('Holds received payments before they are deposited.'), AccountSubtype::UndepositedFunds, 'is_system'),
+            new SystemAccountRole('tax_payable', 'Sales Tax Payable', __('Where sales tax collected accumulates.'), AccountSubtype::TaxPayable, 'is_system'),
+            new SystemAccountRole('employee_reimbursements', 'Employee Reimbursements Payable', __('Owed to employees for out-of-pocket expenses.'), AccountSubtype::CurrentLiability, 'is_system+name', 'Employee Reimbursements Payable', accountRole: AccountRole::EmployeeReimbursements),
+            new SystemAccountRole('inventory', 'Inventory Asset', __('Value of stock on hand.'), AccountSubtype::Inventory, 'is_system', companyColumn: 'default_inventory_asset_account_id'),
+            new SystemAccountRole('cogs', 'Cost of Goods Sold', __('Cost of inventory sold.'), AccountSubtype::CostOfGoodsSold, 'is_system', companyColumn: 'default_cogs_account_id'),
+            new SystemAccountRole('retained_earnings', 'Retained Earnings', __('Accumulated prior-year earnings.'), AccountSubtype::RetainedEarnings, 'is_system'),
+            new SystemAccountRole('opening_balance_equity', 'Opening Balance Equity', __('Balancing account for opening balances.'), AccountSubtype::Equity, 'name', Account::OPENING_BALANCE_EQUITY_NAME, acceptedNames: Account::OPENING_BALANCE_NAMES),
         ];
     }
 
@@ -63,7 +65,9 @@ class SystemAccountMapper
                 $query->where('is_system', true);
             }
 
-            if ($role->usesName() && $role->matchNames() !== []) {
+            if ($role->accountRole !== null) {
+                $query->where('system_role', $role->accountRole->value);
+            } elseif ($role->usesName() && $role->matchNames() !== []) {
                 $query->whereIn('name', $role->matchNames());
             }
 
@@ -120,7 +124,7 @@ class SystemAccountMapper
                 $chosen = $this->companyAccounts($company)->whereKey($accountId)->first();
 
                 if ($chosen === null) {
-                    throw new InvalidArgumentException("Account [{$accountId}] not found for role [{$roleKey}].");
+                    throw new InvalidArgumentException(__('Account [:account] not found for role [:role].', ['account' => $accountId, 'role' => $roleKey]));
                 }
 
                 $existing = $current[$roleKey] ?? null;
@@ -154,7 +158,8 @@ class SystemAccountMapper
                 }
 
                 if ($role->usesIsSystem()) {
-                    $chosen->forceFill(['is_system' => true]);
+                    // Demoting the previous account took the role off it.
+                    $chosen->forceFill(['is_system' => true, 'system_role' => $role->accountRole]);
                 }
 
                 if ($role->usesName() && $role->requiredName !== null) {
@@ -162,6 +167,17 @@ class SystemAccountMapper
                 }
 
                 $chosen->save();
+
+                if ($roleKey === 'inventory' && $company->default_inventory_asset_account_id !== null) {
+                    $inventoryAccount = app(ItemInventoryAccount::class);
+
+                    // Items with stock keep the account its value is in.
+                    foreach ($inventoryAccount->heldByDefault($company, (int) $chosen->getKey()) as $item) {
+                        $item->update(['inventory_asset_account_id' => $company->default_inventory_asset_account_id]);
+                    }
+
+                    $inventoryAccount->changeDefault($company, (int) $chosen->getKey());
+                }
 
                 if ($role->companyColumn !== null) {
                     $company->forceFill([$role->companyColumn => $chosen->getKey()])->saveQuietly();
@@ -193,7 +209,7 @@ class SystemAccountMapper
         $dupes = array_keys(array_filter($counts, fn (int $n) => $n > 1));
 
         if ($dupes !== []) {
-            throw new InvalidArgumentException('The same account cannot fulfil more than one control role.');
+            throw new InvalidArgumentException(__('The same account cannot fulfil more than one control role.'));
         }
     }
 }

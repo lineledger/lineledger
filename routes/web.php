@@ -8,6 +8,7 @@ use App\Http\Controllers\Charity\PrintDonationReceiptController;
 use App\Http\Controllers\ChartOfAccountsTemplateController;
 use App\Http\Controllers\Cheques\PrintChequeController as ChequesPrintChequeController;
 use App\Http\Controllers\CompanyBackupDownloadController;
+use App\Http\Controllers\Connect\AuthorizeController as ConnectAuthorizeController;
 use App\Http\Controllers\Customers\CustomerStatementController;
 use App\Http\Controllers\EditLockController;
 use App\Http\Controllers\Estimates\PrintEstimateController;
@@ -40,6 +41,7 @@ use App\Http\Controllers\SwitchCompanyController;
 use App\Http\Controllers\VerificationDownloadController;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureConnectLinkEnabled;
 use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSupportEnabled;
@@ -82,6 +84,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::livewire('companies/new', 'pages::welcome.setup-wizard')->name('companies.setup');
 
+    // Where someone with no organization asks to join one that accepts their
+    // email domain, and waits for the answer (EnsureUserHasCompany).
+    Route::livewire('companies/join', 'pages::companies.join')->name('companies.join');
+
     Route::livewire('companies/restore', 'pages::companies.restore')->name('companies.restore');
 
     // Where an invited person who belongs to no organization yet lands, so they
@@ -115,6 +121,17 @@ Route::middleware(['auth', 'throttle:120,1'])->prefix('edit-locks')->name('edit-
 // membership itself, and the user's tab-of-origin arrives as `from`.
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('companies/{company}/switch', SwitchCompanyController::class)->name('companies.switch');
+});
+
+// The connect link: another application sends a person here to get an API key
+// without anyone copying one. Outside the {company} prefix because the person
+// hasn't chosen the organization yet; the controller validates what the app
+// sent, then hands over to that organization's consent screen
+// (settings.api-keys.connect, below), which is where anything is approved. A
+// guest is sent to sign in and comes back to the same address. With
+// CONNECT_LINK_ENABLED=false, EnsureConnectLinkEnabled answers first.
+Route::middleware([EnsureConnectLinkEnabled::class, 'auth', 'verified'])->group(function () {
+    Route::get('connect/authorize', ConnectAuthorizeController::class)->name('connect.authorize');
 });
 
 // In-app support tickets. Platform-level (not tenant-scoped), so they live here
@@ -396,6 +413,7 @@ Route::prefix('{company}')
         Route::livewire('budgets/{budget}/edit', 'pages::budgets.form')->name('budgets.edit');
         Route::livewire('reports/sales-tax', 'pages::reports.sales-tax')->name('reports.sales-tax');
         Route::livewire('reports/vat-return', 'pages::reports.vat-return')->name('reports.vat-return');
+        Route::livewire('reports/gst-qst-return', 'pages::reports.gst-qst-return')->name('reports.gst-qst-return');
         Route::livewire('reports/statutory-accounts', 'pages::reports.statutory-accounts')->name('reports.statutory-accounts');
         Route::get('reports/statutory-accounts/pdf', StatutoryAccountsPdfController::class)->name('reports.statutory-accounts.pdf');
 
@@ -539,8 +557,20 @@ Route::prefix('{company}')
             Route::livewire('settings/users-and-roles', 'pages::settings.users-and-roles')->name('settings.users-and-roles');
             Route::livewire('settings/roles/create', 'pages::settings.roles.form')->name('settings.roles.create');
             Route::livewire('settings/roles/{role}/edit', 'pages::settings.roles.form')->name('settings.roles.edit');
+
+            // Webhook endpoints: where the organization is told about changes
+            // (Activity::ApiKeys, like the API keys panel it sits beside).
+            // 404 where the operator turned them off (WEBHOOKS_ENABLED=false).
+            Route::livewire('settings/webhooks', 'pages::settings.webhooks')->middleware('webhooks.enabled')->name('settings.webhooks');
         });
         Route::livewire('reports/role-permissions', 'pages::reports.role-permissions')->name('reports.role-permissions');
+
+        // The consent screen of the connect link (connect.authorize, above):
+        // approving creates an API key for this organization, so it takes
+        // Create on API keys (RoutePermissionMap), as creating one by hand does.
+        Route::livewire('settings/api-keys/connect', 'pages::settings.api-key-connect')
+            ->middleware(EnsureConnectLinkEnabled::class)
+            ->name('settings.api-keys.connect');
 
         // Per-company settings
         Route::livewire('settings/inventory', 'pages::settings.inventory')->name('settings.inventory');
@@ -683,6 +713,8 @@ Route::post('inbound-email/{token}', InboundEmailController::class)->name('inbou
 Route::post('csp-report', CspReportController::class)
     ->middleware('throttle:csp-report')
     ->name('csp-report');
+
+require __DIR__.'/sso.php';
 
 require __DIR__.'/settings.php';
 

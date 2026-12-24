@@ -42,7 +42,7 @@ class CompanyInvitation extends Notification implements ShouldQueue
 
         return (new MailMessage)
             ->subject(__("You've been invited to join :companyName", ['companyName' => $company->name]))
-            ->line(__(':inviterName has invited you to join the :companyName company.', [
+            ->line(__(':inviterName has invited you to join the :companyName organization.', [
                 'inviterName' => $inviter->name,
                 'companyName' => $company->name,
             ]))

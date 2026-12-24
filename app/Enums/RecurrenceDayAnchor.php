@@ -21,9 +21,9 @@ enum RecurrenceDayAnchor: string
     public function label(): string
     {
         return match ($this) {
-            self::DayOfMonth => 'A specific day of the month',
-            self::LastDay => 'Last day of the month',
-            self::LastBusinessDay => 'Last business day of the month',
+            self::DayOfMonth => __('A specific day of the month'),
+            self::LastDay => __('Last day of the month'),
+            self::LastBusinessDay => __('Last business day of the month'),
         };
     }
 
@@ -33,9 +33,9 @@ enum RecurrenceDayAnchor: string
     public function shortLabel(): string
     {
         return match ($this) {
-            self::DayOfMonth => 'day of month',
-            self::LastDay => 'last day',
-            self::LastBusinessDay => 'last business day',
+            self::DayOfMonth => __('day of month'),
+            self::LastDay => __('last day'),
+            self::LastBusinessDay => __('last business day'),
         };
     }
 
@@ -45,9 +45,9 @@ enum RecurrenceDayAnchor: string
     public function description(): string
     {
         return match ($this) {
-            self::DayOfMonth => 'Days past the end of a short month fall on its last day (31 → Feb 28/29, Apr 30).',
-            self::LastDay => 'The month the start date falls in runs first; quarterly and longer cadences use the last month of each period.',
-            self::LastBusinessDay => 'The last Monday–Friday of the month; statutory holidays are not skipped. Quarterly and longer cadences use the last month of each period.',
+            self::DayOfMonth => __('Days past the end of a short month fall on its last day (31 → Feb 28/29, Apr 30).'),
+            self::LastDay => __('The month the start date falls in runs first; quarterly and longer cadences use the last month of each period.'),
+            self::LastBusinessDay => __('The last Monday–Friday of the month; statutory holidays are not skipped. Quarterly and longer cadences use the last month of each period.'),
         };
     }
 

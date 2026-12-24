@@ -45,7 +45,7 @@ new class extends Component {
                     {{ $current['initials'] ?? 'L' }}
                 @endif
             </span>
-            <span class="ms-2 truncate font-semibold in-data-flux-sidebar-collapsed-desktop:hidden">{{ $current['display_name'] ?? __('Select company') }}</span>
+            <span class="ms-2 truncate font-semibold in-data-flux-sidebar-collapsed-desktop:hidden">{{ $current['display_name'] ?? __('Select organization') }}</span>
             <flux:icon
                 name="chevrons-up-down"
                 variant="micro"
@@ -81,11 +81,13 @@ new class extends Component {
                 @endif
             @endforeach
 
+            @can('create', \App\Models\Company::class)
             <flux:menu.separator />
 
             <flux:menu.item icon="plus" class="cursor-pointer" :href="route('companies.setup')" wire:navigate data-test="company-switcher-new-company">
                 {{ __('New organization') }}
             </flux:menu.item>
+            @endcan
         </flux:menu>
     </flux:dropdown>
 </div>

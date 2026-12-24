@@ -8,11 +8,14 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\DepositedReceipts;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\InvoicePaymentLineSync;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Builds or updates a customer receipt header and its invoice applications.
@@ -31,8 +34,9 @@ use Illuminate\Support\Facades\DB;
  *
  * Every application is checked before anything is written
  * (ReceiptPoster::ensureApplicationsPayable()): it must be to a posted invoice
- * of this organization and this customer, for no more than the invoice still
- * owes. What the receipt doesn't apply stays on account as customer credit.
+ * of this organization and this customer, in the receipt's currency, for no more
+ * than the invoice still owes. What the receipt doesn't apply stays on account
+ * as customer credit.
  *
  * A receipt in a foreign currency may carry fx_rate, the rate the bank used
  * (home units per 1 foreign unit, above zero, at most 8 decimals). It is saved
@@ -60,6 +64,8 @@ final class SaveReceipt
         protected DocumentNumberGenerator $numbers,
         protected ReceiptPoster $poster,
         protected FixedExchangeRate $fixedRates,
+        protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -69,7 +75,13 @@ final class SaveReceipt
      */
     public function handle(array $data, ?CustomerReceipt $receipt = null): CustomerReceipt
     {
-        return DB::transaction(function () use ($data, $receipt): CustomerReceipt {
+        $existing = $receipt && $receipt->exists ? $receipt : null;
+
+        // An edit begins by locking the payment's row, as a refund of it and a
+        // deposit taking it do, so an edit and a new refund can't both spend the
+        // same unapplied credit, and no deposit takes it halfway through. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): CustomerReceipt {
             $company = app('current_company');
 
             $header = [
@@ -91,12 +103,15 @@ final class SaveReceipt
 
             $previousInvoiceIds = [];
             $previousContactId = null;
-            $existing = $receipt && $receipt->exists ? $receipt : null;
+            $amountBefore = (int) $existing?->amount_cents;
+            $accountBefore = (int) $existing?->deposit_to_account_id;
 
             if ($existing) {
-                // Lock the row a refund of this payment locks first, so an edit and
-                // a new refund can't both spend the same unapplied credit.
-                CustomerReceipt::query()->lockForUpdate()->find($existing->id);
+                InvoicePaymentLineSync::ensureChangedThroughInvoice($existing);
+
+                if ($existing->status === ReceiptStatus::Void) {
+                    throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+                }
 
                 if ($existing->isRefund()) {
                     throw new PostingValidationException(__('A refund can\'t be edited. Remove it and record it again.'));
@@ -105,18 +120,21 @@ final class SaveReceipt
                 if ((int) $data['contact_id'] !== (int) $existing->contact_id && $existing->hasLiveRefunds()) {
                     throw new PostingValidationException(__('This payment has been refunded, so it can\'t move to another customer. Remove its refunds first.'));
                 }
-            }
 
-            // Before anything is written: each application must be to a posted
-            // invoice of this organization and this customer, within what it
-            // still owes — whatever the form, the API or any other caller sent.
-            $this->poster->ensureApplicationsPayable((int) $company->id, (int) $data['contact_id'], $data['applications'] ?? [], $existing);
+                app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
+            }
 
             // A receipt keeps the currency it was created in. A rate sent with it
             // is this receipt's own; one already saved stays unless replaced.
             $currencyCode = $existing
                 ? $existing->currency_code
                 : $this->resolveCurrencyCode($company, $data);
+
+            // Before anything is written: each application must be to a posted
+            // invoice of this organization and this customer, in this receipt's
+            // currency and within what it still owes — whatever the form, the
+            // API or any other caller sent.
+            $this->poster->ensureApplicationsPayable((int) $company->id, (int) $data['contact_id'], $currencyCode, $data['applications'] ?? [], $existing);
 
             $header += PaymentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
@@ -126,7 +144,8 @@ final class SaveReceipt
                 $this->fixedRates->reason($existing),
             );
 
-            if ($receipt && $receipt->exists) {
+            if ($existing) {
+                $receipt = $existing;
                 $previousInvoiceIds = $receipt->applications()->pluck('invoice_id')->map(fn ($id) => (int) $id)->all();
                 $previousContactId = (int) $receipt->contact_id;
                 $receipt->update($header);
@@ -140,6 +159,10 @@ final class SaveReceipt
             }
 
             $receipt->applications()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $receipt->wasRecentlyCreated) {
+                $receipt->bumpRowVersion();
+            }
 
             foreach ($data['applications'] ?? [] as $application) {
                 $receipt->applications()->create([
@@ -150,10 +173,16 @@ final class SaveReceipt
 
             $saved = $receipt->fresh(['applications']);
 
+            // A deposit that holds the payment has banked its amount out of the
+            // account it was received into: neither can change under it.
+            if ($existing) {
+                $this->depositedReceipts->ensureUnchangedWhileHeld($saved, $amountBefore, $accountBefore);
+            }
+
             $this->poster->ensureAmountCoversRefunds($saved);
 
             return $saved->rememberPreviousApplications($previousInvoiceIds, $previousContactId);
-        });
+        }, rerun: true);
     }
 
     /**

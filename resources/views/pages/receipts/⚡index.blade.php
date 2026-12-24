@@ -59,7 +59,7 @@ new #[Title('Receipts')] class extends Component {
                     @switch($r->status->value)
                         @case('draft') <flux:badge color="amber" size="sm">{{ __('Draft') }}</flux:badge> @break
                         @case('posted') <flux:badge color="green" size="sm">{{ __('Posted') }}</flux:badge> @break
-                        @case('void') <flux:badge color="zinc" size="sm">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge color="zinc" size="sm">{{ \App\Enums\ReceiptStatus::Void->label() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ optional($r->contact)->display_name }}</div>
@@ -96,14 +96,14 @@ new #[Title('Receipts')] class extends Component {
                             <a href="{{ route('receipts.show', ['company' => $company->slug, 'receipt' => $r->id]) }}" wire:navigate class="underline">{{ $r->receipt_no }}</a>
                         </td>
                         <td class="px-4 py-2">{{ optional($r->contact)->display_name }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ optional($r->depositToAccount)->name }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ optional($r->depositToAccount)->displayName() }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($r->amount_cents / 100, 2) }}</td>
                         <td class="px-4 py-2 text-muted-foreground" data-test="receipt-method">{{ optional($r->paymentMethod)->name ?? '—' }}</td>
                         <td class="px-4 py-2">
                             @switch($r->status->value)
                                 @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                 @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Enums\ReceiptStatus::Void->label() }}</flux:badge> @break
                             @endswitch
                         </td>
                     </tr>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\MasterData\SavePaymentMethod;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StorePaymentMethodRequest;
 use App\Http\Requests\Api\V1\UpdatePaymentMethodRequest;
@@ -21,12 +22,7 @@ class PaymentMethodController extends ApiController
     {
         $query = PaymentMethod::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['name'],
-            'sortable' => ['name', 'id'],
-            'default_sort' => ['name', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('payment-methods'));
 
         return PaymentMethodResource::collection($this->paginateApi($query, $request));
     }
@@ -38,14 +34,14 @@ class PaymentMethodController extends ApiController
 
     public function store(StorePaymentMethodRequest $request): JsonResponse
     {
-        $method = app(SavePaymentMethod::class)->handle($request->validated());
+        $method = $this->writing(fn (): PaymentMethod => app(SavePaymentMethod::class)->handle($request->validated()));
 
         return (new PaymentMethodResource($method))->response()->setStatusCode(201);
     }
 
     public function update(UpdatePaymentMethodRequest $request, PaymentMethod $paymentMethod): PaymentMethodResource
     {
-        $method = app(SavePaymentMethod::class)->handle($request->validated(), $paymentMethod);
+        $method = $this->writing(fn (): PaymentMethod => app(SavePaymentMethod::class)->handle($request->validated(), $paymentMethod));
 
         return new PaymentMethodResource($method);
     }

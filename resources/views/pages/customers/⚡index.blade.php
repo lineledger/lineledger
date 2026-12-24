@@ -4,10 +4,12 @@ use Illuminate\Database\Eloquent\Builder;
 use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\Contacts\MergeContacts;
 use App\Actions\Sales\PostCustomerOpeningBalance;
+use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
+use App\Livewire\Concerns\RemembersGridColumns;
 use App\Models\Attachment;
 use App\Models\Company;
 use App\Models\Contact;
@@ -16,6 +18,7 @@ use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\AttachmentService;
 use App\Support\Access\ContactSignIn;
+use App\Support\Access\CurrentViewer;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -40,12 +43,16 @@ new #[Title('Customers')] class extends Component {
     }
 
     use HoldsEditLock;
+    use RemembersGridColumns;
     use WithPagination;
     use WithFileUploads;
 
     public Company $company;
 
     private const SORT_FIELDS = ['name', 'open_balance'];
+
+    /** Toggleable grid columns, in display order. Name is always shown, Open balance to whoever may see balances. */
+    private const GRID_COLUMNS = ['account_no', 'email', 'phone'];
 
     #[Url(as: 'q')]
     public string $search = '';
@@ -74,6 +81,16 @@ new #[Title('Customers')] class extends Component {
     public string $f_display_name = '';
 
     public string $f_company_name = '';
+
+    /** The organization's own reference for the customer, e.g. its ID in an online store. */
+    public string $f_account_no = '';
+
+    /**
+     * Whether the customer being edited is a vendor too: the two records are
+     * one contact with one account number. Locked: only openEdit() sets it.
+     */
+    #[Locked]
+    public bool $editingAlsoVendor = false;
 
     public string $f_first_name = '';
 
@@ -159,6 +176,8 @@ new #[Title('Customers')] class extends Component {
     {
         $this->company = $company;
 
+        $this->restoreGridColumns();
+
         // Deep link from the contact statement report. Nulling the request makes
         // Livewire drop ?edit= on first render, so reload/back doesn't reopen the
         // form. Unknown or foreign ids (hidden by CompanyScope) are ignored.
@@ -180,9 +199,24 @@ new #[Title('Customers')] class extends Component {
         }
     }
 
+    protected function gridKey(): string
+    {
+        return 'customers';
+    }
+
+    protected function gridColumns(): array
+    {
+        return self::GRID_COLUMNS;
+    }
+
+    protected function defaultGridColumns(): array
+    {
+        return ['email', 'phone'];
+    }
+
     public function sortBy(string $field): void
     {
-        if (! in_array($field, self::SORT_FIELDS, true)) {
+        if (! in_array($field, self::SORT_FIELDS, true) || ($field === 'open_balance' && ! $this->seesBalances)) {
             return;
         }
 
@@ -214,6 +248,8 @@ new #[Title('Customers')] class extends Component {
         $this->formTab = 'profile';
         $this->f_display_name = $c->display_name;
         $this->f_company_name = $c->company_name ?? '';
+        $this->f_account_no = $c->account_no ?? '';
+        $this->editingAlsoVendor = (bool) $c->is_vendor;
         $this->f_first_name = $c->first_name ?? '';
         $this->f_last_name = $c->last_name ?? '';
         $this->f_job_title = $c->job_title ?? '';
@@ -312,6 +348,7 @@ new #[Title('Customers')] class extends Component {
         $rules = [
             'f_display_name' => ['required', 'string', 'max:255'],
             'f_company_name' => ['nullable', 'string', 'max:255'],
+            'f_account_no' => ['nullable', 'string', 'max:100'],
             'f_first_name' => ['nullable', 'string', 'max:255'],
             'f_last_name' => ['nullable', 'string', 'max:255'],
             'f_job_title' => ['nullable', 'string', 'max:255'],
@@ -371,6 +408,7 @@ new #[Title('Customers')] class extends Component {
             'parent_id' => $validated['f_parent_id'] ?: null,
             'display_name' => $validated['f_display_name'],
             'company_name' => $validated['f_company_name'] ?: null,
+            'account_no' => Contact::accountNoFrom($validated['f_account_no']),
             'first_name' => $validated['f_first_name'] ?: null,
             'last_name' => $validated['f_last_name'] ?: null,
             'job_title' => $validated['f_job_title'] ?: null,
@@ -600,10 +638,22 @@ new #[Title('Customers')] class extends Component {
         return $exists ? __('Another contact already uses this name.') : null;
     }
 
+    /**
+     * Whether this member may see what customers owe (View balance on Customers). Without
+     * it the Open balance column and sorting by it are left out.
+     */
+    #[Computed]
+    public function seesBalances(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Customers);
+    }
+
     #[Computed]
     public function customers()
     {
-        $orderColumn = $this->sortField === 'open_balance' ? 'ar_balance_cents' : 'display_name';
+        // ?sort=open_balance from someone who may not see balances sorts by name:
+        // the order alone would rank who owes the most.
+        $orderColumn = $this->sortField === 'open_balance' && $this->seesBalances ? 'ar_balance_cents' : 'display_name';
         $dir = $this->sortDir === 'desc' ? 'desc' : 'asc';
 
         return Contact::query()
@@ -613,7 +663,8 @@ new #[Title('Customers')] class extends Component {
             ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
                 $q->where('display_name', 'like', '%'.$this->search.'%')
                     ->orWhere('company_name', 'like', '%'.$this->search.'%')
-                    ->orWhere('email', 'like', '%'.$this->search.'%');
+                    ->orWhere('email', 'like', '%'.$this->search.'%')
+                    ->orWhere('account_no', 'like', '%'.$this->search.'%');
             }))
             ->orderBy($orderColumn, $dir)
             ->orderBy('display_name')
@@ -689,7 +740,7 @@ new #[Title('Customers')] class extends Component {
     private function resetForm(): void
     {
         $this->reset([
-            'editingId', 'formTab', 'f_display_name', 'f_company_name', 'f_first_name', 'f_last_name', 'f_job_title',
+            'editingId', 'editingAlsoVendor', 'formTab', 'f_display_name', 'f_company_name', 'f_account_no', 'f_first_name', 'f_last_name', 'f_job_title',
             'f_email', 'f_phone', 'f_mobile',
             'f_billing_line1', 'f_billing_line2', 'f_billing_city', 'f_billing_region', 'f_billing_postal_code', 'f_billing_country',
             'f_shipping_line1', 'f_shipping_line2', 'f_shipping_city', 'f_shipping_region', 'f_shipping_postal_code', 'f_shipping_country',
@@ -714,9 +765,27 @@ new #[Title('Customers')] class extends Component {
     </div>
 
     <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-        <flux:input wire:model.live.debounce.300ms="search" placeholder="{{ __('Search name or email…') }}" icon="magnifying-glass" class="sm:max-w-md" />
+        <flux:input wire:model.live.debounce.300ms="search" placeholder="{{ __('Search name, email or account no.…') }}" icon="magnifying-glass" class="sm:max-w-md" data-test="customers-search" />
         <flux:switch wire:model.live="showInactive" :label="__('Show inactive')" />
+
+        <flux:dropdown align="end" class="sm:ms-auto">
+            <flux:button variant="ghost" size="sm" icon="adjustments-horizontal" icon:trailing="chevron-down" data-test="customers-columns-button">{{ __('Columns') }}</flux:button>
+            <flux:menu>
+                <flux:menu.checkbox.group wire:model.live="visibleColumns">
+                    {{-- Off by default: only organizations that number their customers use it. --}}
+                    <flux:menu.checkbox value="account_no" keep-open data-test="customers-column-account-no">{{ __('Account no.') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox value="email" keep-open data-test="customers-column-email">{{ __('Email') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox value="phone" keep-open data-test="customers-column-phone">{{ __('Phone') }}</flux:menu.checkbox>
+                </flux:menu.checkbox.group>
+            </flux:menu>
+        </flux:dropdown>
     </div>
+
+    @php
+        $showAccountNoColumn = in_array('account_no', $visibleColumns, true);
+        $showEmailColumn = in_array('email', $visibleColumns, true);
+        $showPhoneColumn = in_array('phone', $visibleColumns, true);
+    @endphp
 
     {{-- Mobile: stacked cards --}}
     <div class="space-y-3 lg:hidden">
@@ -728,14 +797,19 @@ new #[Title('Customers')] class extends Component {
                         @if ($customer->company_name)
                             <div class="text-xs text-muted-foreground">{{ $customer->company_name }}</div>
                         @endif
-                        @if ($customer->email)
+                        @if ($showAccountNoColumn && $customer->account_no !== null)
+                            <div class="text-xs text-muted-foreground" data-test="customer-card-account-no">{{ __('Account no.') }} {{ $customer->account_no }}</div>
+                        @endif
+                        @if ($showEmailColumn && $customer->email)
                             <div class="mt-1 text-sm text-muted-foreground">{{ $customer->email }}</div>
                         @endif
-                        @if ($customer->phone)
+                        @if ($showPhoneColumn && $customer->phone)
                             <div class="text-sm text-muted-foreground">{{ $customer->phone }}</div>
                         @endif
                     </div>
-                    <div class="text-right font-mono font-semibold">{{ number_format($customer->ar_balance_cents / 100, 2) }}</div>
+                    @if ($this->seesBalances)
+                        <div class="text-right font-mono font-semibold" data-test="customer-card-open-balance">{{ number_format($customer->ar_balance_cents / 100, 2) }}</div>
+                    @endif
                 </div>
             </a>
         @empty
@@ -749,8 +823,16 @@ new #[Title('Customers')] class extends Component {
             <thead class="bg-muted">
                 <tr>
                     <th class="px-4 py-2 text-left font-medium"><x-sort-header field="name" :current-field="$sortField" :current-dir="$sortDir" :label="__('Name')" /></th>
-                    <th class="px-4 py-2 text-left font-medium">{{ __('Email') }}</th>
-                    <th class="px-4 py-2 text-left font-medium">{{ __('Phone') }}</th>
+                    @if ($showAccountNoColumn)
+                        <th class="px-4 py-2 text-left font-medium" data-test="customers-account-no-header">{{ __('Account no.') }}</th>
+                    @endif
+                    @if ($showEmailColumn)
+                        <th class="px-4 py-2 text-left font-medium">{{ __('Email') }}</th>
+                    @endif
+                    @if ($showPhoneColumn)
+                        <th class="px-4 py-2 text-left font-medium">{{ __('Phone') }}</th>
+                    @endif
+                    @if ($this->seesBalances)
                     <th class="px-4 py-2 text-right font-medium">
                         <span class="inline-flex items-center justify-end gap-1">
                             <x-sort-header field="open_balance" :current-field="$sortField" :current-dir="$sortDir" :label="__('Open balance')" align="right" />
@@ -759,6 +841,7 @@ new #[Title('Customers')] class extends Component {
                             </flux:tooltip>
                         </span>
                     </th>
+                    @endif
                     <th class="px-4 py-2"></th>
                 </tr>
             </thead>
@@ -778,21 +861,32 @@ new #[Title('Customers')] class extends Component {
                                 <flux:text class="text-xs text-muted-foreground">{{ __('Sub-customer of :name', ['name' => $customer->parent->display_name]) }}</flux:text>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $customer->email }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $customer->phone }}</td>
+                        @if ($showAccountNoColumn)
+                            <td class="px-4 py-2 font-mono text-muted-foreground" data-test="customer-account-no-cell">{{ $customer->account_no }}</td>
+                        @endif
+                        @if ($showEmailColumn)
+                            <td class="px-4 py-2 text-muted-foreground">{{ $customer->email }}</td>
+                        @endif
+                        @if ($showPhoneColumn)
+                            <td class="px-4 py-2 text-muted-foreground">{{ $customer->phone }}</td>
+                        @endif
+                        @if ($this->seesBalances)
                         <td class="px-4 py-2 text-right font-mono">
                             <flux:tooltip :content="__('Generate a statement')">
                                 <a href="{{ route('customers.statement', ['company' => $company->slug, 'contact' => $customer->id]) }}" wire:navigate class="hover:underline" data-test="customer-open-balance">{{ number_format($customer->ar_balance_cents / 100, 2) }}</a>
                             </flux:tooltip>
                         </td>
+                        @endif
                         <td class="px-4 py-2 text-right">
                             <flux:dropdown align="end">
                                 <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" data-test="customer-actions-button" />
                                 <flux:menu>
                                     <flux:menu.item icon="pencil" wire:click="openEdit({{ $customer->id }})" data-test="customer-edit">{{ __('Edit') }}</flux:menu.item>
+                                    @reaches('customers.statement')
                                     <flux:menu.item icon="document-text" :href="route('customers.statement', ['company' => $company->slug, 'contact' => $customer->id])" wire:navigate data-test="customer-statement-button">
                                         {{ __('Statement…') }}
                                     </flux:menu.item>
+                                    @endreaches
                                     <flux:menu.item icon="arrows-pointing-in" wire:click="openMerge({{ $customer->id }})" data-test="customer-merge-button">
                                         {{ __('Merge…') }}
                                     </flux:menu.item>
@@ -811,7 +905,7 @@ new #[Title('Customers')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="px-4 py-8 text-center text-muted-foreground">{{ __('No customers yet.') }}</td></tr>
+                    <tr><td colspan="{{ ($this->seesBalances ? 3 : 2) + count($visibleColumns) }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No customers yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -859,6 +953,12 @@ new #[Title('Customers')] class extends Component {
                         <flux:input wire:model="f_first_name" :label="__('First name')" data-test="customer-first-name" />
                         <flux:input wire:model="f_last_name" :label="__('Last name')" data-test="customer-last-name" />
                         <flux:input wire:model="f_job_title" :label="__('Job title')" data-test="customer-job-title" />
+                        <div>
+                            <flux:input wire:model="f_account_no" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore :label="__('Account no.')" :description="__('Your own reference for this customer, such as their ID in your online store.')" maxlength="100" data-test="customer-account-no" />
+                            @if ($editingAlsoVendor)
+                                <flux:text class="mt-1 text-xs text-muted-foreground" data-test="customer-account-no-shared">{{ __('This customer is also a vendor. The two share one account number, which prefills the memo on payments to them.') }}</flux:text>
+                            @endif
+                        </div>
                     </div>
 
                     <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -906,7 +1006,7 @@ new #[Title('Customers')] class extends Component {
                         <flux:select wire:model="f_default_terms_id" :label="__('Default terms')" :description="__('Auto-populates on new invoices.')" data-test="customer-default-terms">
                             <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                             @foreach ($this->termsOptions as $term)
-                                <flux:select.option :value="$term->id">{{ $term->name }}</flux:select.option>
+                                <flux:select.option :value="$term->id">{{ \App\Support\Locales::name($term->name) }}</flux:select.option>
                             @endforeach
                         </flux:select>
 

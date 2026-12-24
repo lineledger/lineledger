@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\ExchangeRate;
 use App\Support\Currency;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\HttpClientException;
 
 /**
  * Resolves and stores exchange rates. Rates are "home units per 1 foreign unit"
@@ -18,6 +19,10 @@ use Carbon\CarbonImmutable;
  *   3. an on-demand provider fetch for that exact date (cached as a global row)
  *   4. rateFor() throws MissingExchangeRateException so the UI can force a
  *      manual entry; quoteFor() returns null
+ *
+ * A provider that can't be reached or answers with an error (an outage, a
+ * timeout, a currency it doesn't publish) has no rate to give, like one with
+ * nothing for the date: the failure is reported, and step 4 follows.
  */
 class ExchangeRateService
 {
@@ -53,8 +58,7 @@ class ExchangeRateService
      * Null when there is no rate to quote: $foreign is the home currency, or
      * nothing is on file on or before the date and the provider has nothing
      * for it either (where rateFor() throws). Like rateFor(), a rate found
-     * only by the on-demand fetch is stored as a global row, and a provider
-     * that fails outright (a network error) throws.
+     * only by the on-demand fetch is stored as a global row.
      */
     public function quoteFor(Company $company, string $foreign, CarbonImmutable $asOf, ?string $home = null): ?ExchangeRateQuote
     {
@@ -130,11 +134,18 @@ class ExchangeRateService
 
     /**
      * Fetch the pair from the provider for $asOf and cache it as a global row.
-     * Returns null when the provider has no data (handled as a missing rate).
+     * Returns null when the provider has no data or can't be asked (handled as
+     * a missing rate).
      */
     private function fetchAndStore(string $foreign, string $home, CarbonImmutable $asOf): ?ExchangeRateQuote
     {
-        $rates = $this->provider->rates($foreign, [$home], $asOf);
+        try {
+            $rates = $this->provider->rates($foreign, [$home], $asOf);
+        } catch (HttpClientException $e) {
+            report($e);
+
+            return null;
+        }
 
         if (! isset($rates[$home])) {
             return null;

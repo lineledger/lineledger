@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureSiteAdmin;
+use App\Http\Middleware\EnsureSsoEnabled;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Features;
 
@@ -30,6 +31,11 @@ Route::middleware(['auth', 'verified', EnsureSiteAdmin::class, ...$confirmsPassw
         Route::livewire('security', 'pages::admin.security')->name('admin.security');
         Route::livewire('settings', 'pages::admin.settings')->name('admin.settings');
         Route::livewire('mail', 'pages::admin.mail')->name('admin.mail');
+        // Whoever controls the provider controls who signs in as whom, so this
+        // one also asks for a fresh two-factor code.
+        Route::livewire('sso', 'pages::admin.sso')
+            ->middleware([EnsureSsoEnabled::class, '2fa.confirm'])
+            ->name('admin.sso');
         Route::livewire('users', 'pages::admin.users')->name('admin.users');
         Route::livewire('support', 'pages::admin.support-tickets')->name('admin.support');
         Route::livewire('support/{ticket}', 'pages::admin.support-ticket-show')->name('admin.support.show');

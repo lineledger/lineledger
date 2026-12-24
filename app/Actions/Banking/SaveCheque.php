@@ -109,7 +109,12 @@ final class SaveCheque
                 ]);
             }
 
+            $cheque->rememberTaxCodesBeingReplaced();
             $cheque->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $cheque->wasRecentlyCreated) {
+                $cheque->bumpRowVersion();
+            }
 
             // Hoisted: a two-query lookup, not one per line.
             $controlAccounts = ControlAccountRoles::map();

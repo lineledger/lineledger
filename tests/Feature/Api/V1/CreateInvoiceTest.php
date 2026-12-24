@@ -195,12 +195,12 @@ it('rejects an invoice whose lines net to a credit', function () {
         ],
     ], ['Authorization' => "Bearer {$this->plain}"])
         ->assertStatus(422)
-        ->assertJsonValidationErrors(['lines' => 'The invoice total must be greater than zero. Use a credit memo for a net credit.']);
+        ->assertJsonValidationErrors(['lines' => 'The invoice total can\'t be below zero. Use a credit memo for a net credit.']);
 
     expect(Invoice::query()->withoutGlobalScopes()->count())->toBe(0);
 });
 
-it('rejects an invoice whose lines net to exactly zero', function () {
+it('posts an invoice whose lines net to exactly zero, paid at once', function () {
     $this->postJson('/api/v1/invoices', [
         'contact_id' => $this->customer->id,
         'invoice_date' => '2026-09-04',
@@ -209,8 +209,10 @@ it('rejects an invoice whose lines net to exactly zero', function () {
             ['quantity' => '1', 'unit_price_cents' => -1000, 'account_id' => $this->income->id],
         ],
     ], ['Authorization' => "Bearer {$this->plain}"])
-        ->assertStatus(422)
-        ->assertJsonValidationErrors(['lines']);
+        ->assertCreated()
+        ->assertJsonPath('data.status', 'paid')
+        ->assertJsonPath('data.total_cents', 0)
+        ->assertJsonPath('data.balance_cents', 0);
 });
 
 it('credits an employee contact as the sales rep', function () {

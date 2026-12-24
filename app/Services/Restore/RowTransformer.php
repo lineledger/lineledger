@@ -4,6 +4,10 @@ namespace App\Services\Restore;
 
 use App\Actions\Documents\PromoteInboxItem;
 use App\Enums\McpProposalStatus;
+use App\Models\Bill;
+use App\Models\Invoice;
+use App\Models\SalesReceipt;
+use App\Models\StockAdjustment;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\ReferencedUsersExporter;
 use Carbon\CarbonImmutable;
@@ -39,7 +43,8 @@ use Throwable;
  *     every table is in. If its table has already been restored, the row it
  *     names isn't in the bundle: it is an **orphan**, inserted as null and
  *     reported. A source id is never copied through, since on this instance it
- *     names another organization's row, or none.
+ *     names another organization's row, or none. `stock_movements.source_line_id`
+ *     is resolved the same way, in the lines of the movement's source document.
  *  6. Per-table quirks (`companies`, `attachments`, `company_api_keys`,
  *     `company_invitations`, `customer_receipts`, `mcp_write_proposals`,
  *     `document_folders`, `company_members`) are applied last. They include
@@ -288,6 +293,8 @@ final class RowTransformer
         ],
         'credit_memos' => [
             'contact_id' => 'contacts',
+            // The sales receipt a refund's credit memo gives back.
+            'sales_receipt_id' => 'sales_receipts',
             'sales_rep_id' => 'contacts',
             'journal_entry_id' => 'journal_entries',
         ],
@@ -298,6 +305,9 @@ final class RowTransformer
             // returns. The refund is always created later, so lower ids insert first.
             'refunded_receipt_id' => 'customer_receipts',
             'from_invoice_id' => 'invoices',
+            // The invoice whose Payment line recorded this payment, and its item.
+            'paid_on_invoice_id' => 'invoices',
+            'payment_item_id' => 'items',
             'deposit_to_account_id' => 'accounts',
             'payment_method_id' => 'payment_methods',
             'journal_entry_id' => 'journal_entries',
@@ -406,6 +416,8 @@ final class RowTransformer
             'expense_account_id' => 'accounts',
             'inventory_asset_account_id' => 'accounts',
             'cogs_account_id' => 'accounts',
+            'deposit_account_id' => 'accounts',
+            'payment_method_id' => 'payment_methods',
             'default_tax_code_id' => 'tax_codes',
             'default_secondary_tax_code_id' => 'tax_codes',
         ],
@@ -474,6 +486,9 @@ final class RowTransformer
             'item_id' => 'items',
             'journal_entry_id' => 'journal_entries',
             'reversal_of_movement_id' => 'stock_movements',
+            'inventory_account_id' => 'accounts',
+            'cogs_account_id' => 'accounts',
+            'item_account_id' => 'accounts',
         ],
         'stock_layers' => [
             'item_id' => 'items',
@@ -846,9 +861,13 @@ final class RowTransformer
      *    audit payload feeds the rebuilt hash chain; an MCP proposal's payload
      *    is history once the restore has expired every pending one.
      *
+     * `metadata` is the map an integration keeps on a record over the API: ids
+     * in it are another system's, restored as they are.
+     *
      * @var array<string, array<string, 'none'|'snapshot'>>
      */
     public const JSON_WITHOUT_IDS = [
+        'companies' => ['additional_emails' => 'none'], // email addresses
         'company_api_keys' => ['abilities' => 'none'],
         'company_members' => ['sections' => 'none'],
         'company_invitations' => ['sections' => 'none'],
@@ -857,8 +876,8 @@ final class RowTransformer
         'mcp_write_proposals' => ['payload' => 'snapshot'],
         'currency_revaluations' => ['rate_snapshot' => 'none'], // keyed by currency code
         'invoice_settings' => ['statement_columns' => 'none'],
-        'tax_agencies' => ['flat_rate_scheme' => 'none'], // rates by date; the two accounts are columns
-        'tax_returns' => ['reconciliation' => 'none', 'vat_boxes' => 'none', 'flat_rate' => 'none'], // amounts, dates and rates
+        'tax_agencies' => ['flat_rate_scheme' => 'none', 'metadata' => 'none'], // rates by date; the two accounts are columns
+        'tax_returns' => ['reconciliation' => 'none', 'vat_boxes' => 'none', 'flat_rate' => 'none', 'metadata' => 'none'], // amounts, dates and rates
         'payroll_remittances' => ['breakdown' => 'none'],
         'payroll_slip_filings' => ['summary' => 'none'],
         'deadlines' => ['annual_dates' => 'none', 'notify_days_before' => 'none'],
@@ -869,6 +888,28 @@ final class RowTransformer
         'bank_import_profiles' => ['mapping' => 'none'],
         'bank_statement_imports' => ['mapping' => 'none', 'parse_meta' => 'none'],
         'bank_statement_lines' => ['raw' => 'none'],
+        'accounts' => ['metadata' => 'none'],
+        'assets' => ['metadata' => 'none'],
+        'asset_categories' => ['metadata' => 'none'],
+        'bank_reconciliations' => ['metadata' => 'none'],
+        'bills' => ['metadata' => 'none'],
+        'bill_payments' => ['metadata' => 'none'],
+        'cheques' => ['metadata' => 'none'],
+        'contacts' => ['metadata' => 'none'],
+        'credit_memos' => ['metadata' => 'none'],
+        'customer_receipts' => ['metadata' => 'none'],
+        'deposits' => ['metadata' => 'none'],
+        'invoices' => ['metadata' => 'none'],
+        'items' => ['metadata' => 'none'],
+        'journal_entries' => ['metadata' => 'none'],
+        'payment_methods' => ['metadata' => 'none'],
+        'payment_terms' => ['metadata' => 'none'],
+        'sales_orders' => ['metadata' => 'none'],
+        'sales_receipts' => ['metadata' => 'none'],
+        'stock_adjustments' => ['metadata' => 'none'],
+        'tax_codes' => ['metadata' => 'none'],
+        'tax_return_payments' => ['metadata' => 'none'],
+        'transfers' => ['metadata' => 'none'],
     ];
 
     /**
@@ -900,6 +941,72 @@ final class RowTransformer
         'bill' => 'bills',
         'reimbursement' => 'bills',
         'expense' => 'expenses',
+    ];
+
+    /**
+     * Where `stock_movements.source_line_id` points, by the movement's
+     * `source_type`: the lines of the document the stock moved for.
+     *
+     * @var array<class-string, string>
+     */
+    public const SOURCE_LINE_TABLES = [
+        Bill::class => 'bill_lines',
+        Invoice::class => 'invoice_lines',
+        SalesReceipt::class => 'sales_receipt_lines',
+        StockAdjustment::class => 'stock_adjustment_lines',
+    ];
+
+    /**
+     * The `companies` columns a restore brings back: what the organization's
+     * own people set. Anyone who can restore can edit the bundle first, so a
+     * column that isn't listed is left out, and a new one stays out until
+     * someone decides (an arch test fails on a column in neither this list nor
+     * {@see self::COMPANY_COLUMNS_LEFT_OUT}).
+     *
+     * @var list<string>
+     */
+    public const COMPANY_COLUMNS = [
+        'name', 'is_personal', 'legal_name', 'industry', 'organization_type', 'legal_structure',
+        'charity_registration_number', 'company_registration_number', 'contribution_method', 'setup_completed_at',
+        'phone', 'website', 'email', 'additional_emails', 'tax_number',
+        'address_line1', 'address_line2', 'address_city', 'address_region', 'address_postal_code', 'address_country',
+        'currency_code', 'multicurrency_enabled', 'exchange_gain_loss_account_id', 'unrealized_gain_loss_account_id',
+        'fiscal_year_start_month', 'lock_date', 'lock_mode', 'timezone', 'locale', 'paper_size', 'money_format',
+        'brand_name', 'brand_initials', 'brand_text_color', 'brand_background_color', 'document_logo_max_height',
+        'auto_apply_customer_credits', 'warn_duplicate_bill_no', 'cheque_offset_x', 'cheque_offset_y', 'require_two_factor',
+        'costing_method', 'default_inventory_asset_account_id', 'default_cogs_account_id',
+        'features_employees', 'features_payroll', 'features_inventory', 'features_fixed_assets', 'features_estimates',
+        'features_sales_orders', 'features_purchase_orders', 'features_recurring_invoices', 'features_recurring_bills',
+        'features_classes', 'features_locations', 'features_funds', 'features_budgets', 'features_membership', 'features_fundraising',
+        'qhsf_rate_bp', 'cnesst_rate_bp', 'wsdrf_applicable', 'portal_team_calendar',
+        'payroll_standard_annual_hours', 'payroll_overtime_weekly_threshold_hours', 'payroll_banked_overtime_liability',
+        'payroll_business_number', 'payroll_rp_account', 'payroll_dental_benefits_code', 'payroll_cra_rep_id',
+        'payroll_rq_identification_number', 'payroll_rq_file_number', 'payroll_contact_name', 'payroll_contact_email',
+        'payroll_contact_phone', 'payroll_work_location', 'payroll_federally_regulated', 'payroll_remittance_frequency',
+        'settings', 'created_at',
+    ];
+
+    /**
+     * The `companies` columns a restore never takes from a bundle, and why.
+     * The importer sets the ones a copy needs; the rest keep their defaults.
+     *
+     * @var array<string, string>
+     */
+    public const COMPANY_COLUMNS_LEFT_OUT = [
+        'id' => 'the copy has its own',
+        'slug' => 'the copy has its own address',
+        'logo_path' => 'set once the logo file is copied',
+        'document_logo_path' => 'set once the logo file is copied',
+        'stripe_account_id' => 'a Stripe connection never crosses; the owner reconnects the copy',
+        'stripe_connected_at' => 'as stripe_account_id',
+        'stripe_disconnected_at' => 'as stripe_account_id',
+        'inbound_email_token' => 'the original\'s forwarding address',
+        'inbound_email_enabled' => 'the copy has no forwarding address yet',
+        'payroll_admin_enabled_at' => 'only the site administrator lets one organization use Payroll',
+        'payroll_admin_enabled_by' => 'as payroll_admin_enabled_at',
+        'purge_at' => 'a copy never inherits its original\'s scheduled purge',
+        'deleted_at' => 'a backup of a deleted organization restores as a live one',
+        'updated_at' => 'when it was restored',
     ];
 
     /**
@@ -1115,6 +1222,8 @@ final class RowTransformer
         // 5. Polymorphic pair remap.
         $row = $this->remapPolymorphicPairs($table, $row);
 
+        $row = $this->remapSourceLine($table, $row);
+
         // 6. Strip cross-cycle FKs for later post-pass UPDATE.
         $this->extractDeferredForeignKeys($table, $row);
 
@@ -1197,10 +1306,20 @@ final class RowTransformer
 
     /**
      * The table a reference column on `$table` points at, from
-     * {@see self::PARENT_FK_MAP} or {@see self::DEFERRED_FK_COLUMNS}.
+     * {@see self::PARENT_FK_MAP} or {@see self::DEFERRED_FK_COLUMNS}. `$row` is
+     * the bundle row, for the one column whose target depends on it
+     * ({@see self::SOURCE_LINE_TABLES}).
+     *
+     * @param  array<string, mixed>  $row
      */
-    public static function referenceTarget(string $table, string $column): ?string
+    public static function referenceTarget(string $table, string $column, array $row = []): ?string
     {
+        if ($table === 'stock_movements' && $column === 'source_line_id') {
+            $type = $row['source_type'] ?? null;
+
+            return is_string($type) ? (self::SOURCE_LINE_TABLES[$type] ?? null) : null;
+        }
+
         return self::PARENT_FK_MAP[$table][$column]
             ?? self::DEFERRED_FK_COLUMNS[$table][$column]
             ?? null;
@@ -1355,6 +1474,39 @@ final class RowTransformer
 
             $row[$idCol] = $this->resolveReference($table, $idCol, $targetTable, $id);
         }
+
+        return $row;
+    }
+
+    /**
+     * The document line a stock movement came from. A kind of document with no
+     * lines here leaves nothing to point at, so the id is dropped.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function remapSourceLine(string $table, array $row): array
+    {
+        if ($table !== 'stock_movements') {
+            return $row;
+        }
+
+        $lineId = BundleRowGuard::id($table, 'source_line_id', $row['source_line_id'] ?? null);
+
+        if ($lineId === null) {
+            return $row;
+        }
+
+        $lineTable = self::referenceTarget($table, 'source_line_id', $row);
+
+        if ($lineTable === null) {
+            $this->orphans['source_line_id'] = ['table' => (string) ($row['source_type'] ?? ''), 'id' => $lineId];
+            $row['source_line_id'] = null;
+
+            return $row;
+        }
+
+        $row['source_line_id'] = $this->resolveReference($table, 'source_line_id', $lineTable, $lineId);
 
         return $row;
     }

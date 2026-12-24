@@ -48,6 +48,9 @@ enum JurisdictionCapability: string
     case CharityDonationReceipts = 'charity_donation_receipts';
     case CanadianCapitalCostAllowance = 'canadian_cca';
 
+    // Canada × province: Revenu Québec's combined GST/HST and QST return.
+    case GstQstReturn = 'gst_qst_return';             // FPZ-500, for an organization in Québec
+
     // Pure-country United Kingdom features.
     case VatReturn = 'vat_return';                    // HMRC nine-box VAT return
     case UkStatutoryAccounts = 'uk_statutory_accounts'; // FRS 102 1A / FRS 105 statutory accounts

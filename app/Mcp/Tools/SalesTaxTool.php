@@ -7,13 +7,10 @@ namespace App\Mcp\Tools;
 use App\Enums\Activity;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
 use App\Models\TaxAgency;
-use App\Services\Reporting\ReportCalculator;
+use App\Services\Reporting\Reports\SalesTaxReport;
 use App\Services\Tax\FlatRateFigures;
-use App\Services\Tax\TaxReturnCalculator;
-use App\Services\Tax\TaxReturnFigures;
 use App\Support\Tax\FlatRateScheme;
 use Carbon\CarbonImmutable;
-use Carbon\CarbonInterface;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -39,19 +36,15 @@ class SalesTaxTool extends Tool
 
         $period = $this->resolvePeriod($request);
 
-        $agencies = TaxAgency::all();
-
-        if ($agencies->isEmpty()) {
+        if (TaxAgency::query()->doesntExist()) {
             return Response::text("No tax agencies are configured for {$this->company()->name}.");
         }
 
-        $calculator = app(ReportCalculator::class);
-        $returns = app(TaxReturnCalculator::class);
-
-        $totalCollected = 0;
-        $totalPaid = 0;
-        $totalNet = 0;
-        $totalFlatRate = null;
+        $report = app(SalesTaxReport::class)->build($this->company(), $period['start'], $period['end']);
+        $totalCollected = $report['total_collected_cents'];
+        $totalPaid = $report['total_paid_cents'];
+        $totalNet = $report['total_net_cents'];
+        $totalFlatRate = $report['flat_rate_effect_cents'];
 
         $lines = [
             "Company: {$this->company()->name}",
@@ -60,30 +53,11 @@ class SalesTaxTool extends Tool
             '',
         ];
 
-        foreach ($agencies as $agency) {
-            $onScheme = $this->schemeFigures($returns, $agency, $period['start'], $period['end']);
+        foreach ($report['agencies'] as $row) {
+            $lines[] = "- {$row['agency']->name}: collected {$this->money($row['collected_cents'])}, paid {$this->money($row['paid_cents'])}, net owed {$this->money($row['net_cents'])}";
 
-            if ($onScheme !== null) {
-                // Under HMRC's Flat Rate Scheme the net owing is not collected
-                // less paid, so it comes from the tax return's own sums.
-                [$collected, $paid, $net] = [$onScheme->collectedCents, $onScheme->paidCents, $onScheme->netCents];
-                $totalFlatRate = ($totalFlatRate ?? 0) + (int) $onScheme->flatRate?->effectOnNetCents();
-            } else {
-                $figures = $calculator->salesTaxForAgency($agency, $period['start'], $period['end']);
-
-                $collected = (int) ($figures['collected'] ?? 0);
-                $paid = (int) ($figures['paid'] ?? 0);
-                $net = (int) ($figures['net'] ?? 0);
-            }
-
-            $totalCollected += $collected;
-            $totalPaid += $paid;
-            $totalNet += $net;
-
-            $lines[] = "- {$agency->name}: collected {$this->money($collected)}, paid {$this->money($paid)}, net owed {$this->money($net)}";
-
-            if ($onScheme?->flatRate !== null) {
-                array_push($lines, ...$this->flatRateLines($onScheme->flatRate));
+            if ($row['flat_rate'] !== null) {
+                array_push($lines, ...$this->flatRateLines($row['flat_rate']));
             }
         }
 
@@ -99,25 +73,6 @@ class SalesTaxTool extends Tool
         $lines[] = "Total net owed: {$this->money($totalNet)}";
 
         return Response::text(implode("\n", $lines));
-    }
-
-    /**
-     * The tax return's figures for an agency that is on HMRC's Flat Rate
-     * Scheme for any day of the period, with nothing left off or ticked as
-     * outside the scheme; null for every other agency, which is summed from
-     * the ledger as it always has been.
-     */
-    private function schemeFigures(TaxReturnCalculator $returns, TaxAgency $agency, CarbonInterface $start, CarbonInterface $end): ?TaxReturnFigures
-    {
-        $scheme = $agency->flatRateScheme();
-
-        if ($scheme === null || ! $scheme->appliesWithin($start, $end)) {
-            return null;
-        }
-
-        $figures = $returns->calculate($agency, $start, $end);
-
-        return $figures->flatRate !== null ? $figures : null;
     }
 
     /**

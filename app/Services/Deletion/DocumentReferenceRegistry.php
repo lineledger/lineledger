@@ -54,10 +54,14 @@ final class DocumentReferenceRegistry
                 'time_entries.invoice_id' => self::RESET,
                 'cheques.from_invoice_id' => self::RESET,
                 'customer_receipts.from_invoice_id' => self::RESET,
+                // The payment an invoice's Payment line recorded is the invoice's own.
+                'customer_receipts.paid_on_invoice_id' => self::OWNED,
                 'bank_statement_lines.suggested_invoice_allocations' => self::RESET,
             ],
             'sales_receipts' => [
                 'deposit_lines.sales_receipt_id' => self::BLOCKS,
+                // The credit memo of a refund of the receipt, void or not.
+                'credit_memos.sales_receipt_id' => self::BLOCKS,
                 'sales_receipt_lines.sales_receipt_id' => self::OWNED,
             ],
             'customer_receipts' => [
@@ -113,7 +117,7 @@ final class DocumentReferenceRegistry
                 'stock_adjustment_lines.stock_adjustment_id' => self::OWNED,
             ],
             'tax_returns' => [
-                'tax_return_lines.tax_return_id' => self::OWNED, // a draft has none; a filed or voided return refuses
+                'tax_return_lines.tax_return_id' => self::OWNED, // a draft has none; a filed return refuses
                 'tax_return_adjustments.tax_return_id' => self::OWNED,
                 'tax_return_payments.tax_return_id' => self::BLOCKS,
             ],
@@ -165,7 +169,7 @@ final class DocumentReferenceRegistry
                 'currency_revaluations.journal_entry_id' => self::OWNER,
                 'currency_revaluations.reversal_entry_id' => self::OWNER,
                 'opening_balance_states.journal_entry_id' => self::OWNER,
-                'asset_depreciation_entries.journal_entry_id' => self::OWNER,
+                'asset_depreciation_entries.journal_entry_id' => self::OWNED, // a draft's months open again; a posted or voided one refuses
                 'bank_reconciliations.service_charge_entry_id' => self::OWNER,
                 'bank_reconciliations.interest_earned_entry_id' => self::OWNER,
             ],

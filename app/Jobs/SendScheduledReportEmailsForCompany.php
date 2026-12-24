@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Contracts\CompanyAccess;
 use App\Enums\RecurrenceEndType;
+use App\Enums\ScheduledWork;
 use App\Enums\Section;
 use App\Enums\SensitiveFeature;
 use App\Models\Company;
@@ -12,10 +13,12 @@ use App\Models\ReportEmailSchedule;
 use App\Models\User;
 use App\Notifications\Reports\ReportEmailNotification;
 use App\Services\Recurring\NextRunDateCalculator;
+use App\Support\Locales;
 use App\Support\Reporting\RenderableReports;
 use App\Support\Reporting\ReportCatalog;
 use App\Support\Security\SensitiveFeatureGate;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -65,6 +68,12 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
      */
     public function sendDue(Company $company, NextRunDateCalculator $calculator): int
     {
+        if ($company->pausesScheduledWork(ScheduledWork::ReportEmails)) {
+            Log::info('Skipping scheduled report emails: paused in this restored copy.', ['company_id' => $company->id]);
+
+            return 0;
+        }
+
         $today = $company->currentDateTime()->startOfDay();
         $sent = 0;
 
@@ -93,7 +102,7 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
         $problem = $this->ownerAccessProblem($user, $company);
 
         if ($problem !== null || $user === null) {
-            $this->pause($schedule, $problem ?? __('The schedule’s owner no longer has an account.'));
+            $this->pause($schedule, fn (): string => $this->ownerAccessProblem($user, $company) ?? __('The schedule’s owner no longer has an account.'));
 
             return 0;
         }
@@ -101,7 +110,7 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
         $reports = $this->renderableTargets($schedule);
 
         if ($reports === []) {
-            $this->pause($schedule, $schedule->memorized_report_id !== null
+            $this->pause($schedule, fn (): string => $schedule->memorized_report_id !== null
                 ? __('The memorized report no longer exists or cannot be emailed.')
                 : __('The group has no reports that can be emailed.'));
 
@@ -111,7 +120,7 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
         $refused = array_filter($reports, fn (MemorizedReport $report): bool => ! ReportCatalog::allows($company, $user, $report->report_key));
 
         if ($refused !== []) {
-            $this->pause($schedule, __('This schedule includes a report its owner can no longer open.'));
+            $this->pause($schedule, fn (): string => __('This schedule includes a report its owner can no longer open.'));
 
             return 0;
         }
@@ -173,9 +182,13 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
     /**
      * Stop the schedule and record why, for the owner (or whoever takes it
      * over) to see on the schedules list.
+     *
+     * @param  Closure(): string  $reason
      */
-    protected function pause(ReportEmailSchedule $schedule, string $reason): void
+    protected function pause(ReportEmailSchedule $schedule, Closure $reason): void
     {
+        $reason = Locales::storedReason($reason);
+
         $schedule->is_active = false;
         $schedule->paused_reason = $reason;
         $schedule->save();
@@ -227,6 +240,10 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
             : $today;
 
         $next = $calculator->next($schedule, $current);
+        // The calendar day as a date column holds it: $today is midnight where
+        // the organization is, which is another instant.
+        $today = CarbonImmutable::parse($today->toDateString());
+
         while ($next->lessThanOrEqualTo($today)) {
             $next = $calculator->next($schedule, $next);
         }

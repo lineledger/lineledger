@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Item;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ItemResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -21,11 +24,15 @@ class ItemResource extends JsonResource
             'name' => $this->name,
             'sku' => $this->sku,
             'description' => $this->description,
+            'type' => $this->type->value,
             'income_account_id' => $this->income_account_id,
             'expense_account_id' => $this->expense_account_id,
             'default_tax_code_id' => $this->default_tax_code_id,
             'default_secondary_tax_code_id' => $this->default_secondary_tax_code_id,
             'default_price_cents' => (int) $this->default_price_cents,
+            'default_rate_pct' => $this->default_rate_pct !== null ? (string) $this->default_rate_pct : null,
+            'deposit_account_id' => $this->deposit_account_id,
+            'payment_method_id' => $this->payment_method_id,
             'track_inventory' => (bool) $this->track_inventory,
             'inventory_asset_account_id' => $this->inventory_asset_account_id,
             'cogs_account_id' => $this->cogs_account_id,
@@ -33,7 +40,7 @@ class ItemResource extends JsonResource
             'qty_on_hand' => (string) $this->qty_on_hand_cached,
             'unit_cost_cents' => (int) $this->unit_cost_cents_cached,
             'is_active' => (bool) $this->is_active,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

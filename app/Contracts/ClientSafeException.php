@@ -2,6 +2,8 @@
 
 namespace App\Contracts;
 
+use App\Support\Api\ProblemType;
+
 /**
  * Marks an exception whose message is safe to return to API clients.
  *
@@ -17,4 +19,10 @@ interface ClientSafeException
      * A message safe to return to API clients — no internal identifiers.
      */
     public function clientSafeMessage(): string;
+
+    /**
+     * The RFC 9457 problem type the API reports this as, so a client can tell
+     * one refusal from another without reading the message.
+     */
+    public function problemType(): ProblemType;
 }

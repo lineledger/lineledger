@@ -20,6 +20,7 @@ use App\Services\Reporting\XlsxExporter;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\PayrollDetail;
 use App\Support\Access\PermissionSet;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\SourceLinkResolver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -234,7 +235,7 @@ new #[Title('Transactions')] class extends Component {
             // in the range match, and a foreign ?account=/?contact= id reads them.
             ->whereHas('journalEntry', fn ($jq) => $jq->where('journal_entries.company_id', $this->company->id))
             ->where('journal_lines.is_posted', true)
-            ->whereBetween('journal_lines.entry_date', [$this->startDate, $this->endDate])
+            ->whereBetween('journal_lines.entry_date', DateBounds::between($this->startDate, $this->endDate))
             ->when($this->accountId !== null, fn ($q) => $q->where('journal_lines.account_id', $this->accountId))
             ->when($this->contactId !== null, fn ($q) => $q->where('journal_lines.contact_id', $this->contactId))
             // A payroll line whose detail the viewer can't see carries no name
@@ -328,7 +329,7 @@ new #[Title('Transactions')] class extends Component {
 
         return match ($this->groupBy) {
             'contact' => $key === '' ? __('(No name)') : (Contact::find((int) $key)?->display_name ?? __('(No name)')),
-            'source' => $key === '' ? __('Journal entry') : class_basename($key),
+            'source' => $key === '' ? __('Journal entry') : SourceLinkResolver::typeLabel($key),
             default => $key,
         };
     }
@@ -518,8 +519,8 @@ new #[Title('Transactions')] class extends Component {
         <flux:select wire:model.live="sourceType" :label="__('Type')" class="max-w-[180px]" data-test="filter-source-type">
             <flux:select.option value="">{{ __('All types') }}</flux:select.option>
             <flux:select.option value="journal">{{ __('Journal entry') }}</flux:select.option>
-            @foreach (array_keys($this->sourceTypeMap()) as $basename)
-                <flux:select.option value="{{ $basename }}">{{ $basename }}</flux:select.option>
+            @foreach ($this->sourceTypeMap() as $basename => $sourceClass)
+                <flux:select.option value="{{ $basename }}">{{ \App\Support\Reporting\SourceLinkResolver::typeLabel($sourceClass) }}</flux:select.option>
             @endforeach
         </flux:select>
 

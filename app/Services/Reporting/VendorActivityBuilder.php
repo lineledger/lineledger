@@ -15,6 +15,7 @@ use App\Models\JournalEntry;
 use App\Models\VendorCredit;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\PayrollDetail;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -84,7 +85,7 @@ class VendorActivityBuilder
             })
             ->where('je.company_id', $company->id)
             ->where('jl.is_posted', true)
-            ->whereBetween('jl.entry_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('jl.entry_date', DateBounds::between($start, $end))
             ->whereNull('voided.id')
             ->where('c.is_vendor', true)
             ->when($vendorId !== null, fn (Builder $q) => $q->where('jl.contact_id', $vendorId))

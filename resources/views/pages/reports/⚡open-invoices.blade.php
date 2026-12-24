@@ -6,15 +6,15 @@ use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
-use App\Enums\InvoiceStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
-use App\Models\Invoice;
 use App\Services\Posting\InvoiceReconciler;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Flux\Flux;
@@ -72,33 +72,30 @@ new #[Title('Open Invoices')] class extends Component
     }
 
     /**
-     * Every posted/partial invoice dated on or before the as-of date that still has a
-     * balance owing — the documents behind the dashboard's "open invoices" count.
+     * Every invoice dated on or before the as-of date that still had a balance owing at
+     * the end of it, with the amount paid by then — for today, the documents behind the
+     * dashboard's "open invoices" count.
      *
      * Credit rows (posted credit memos not yet refunded) carry a negative total/balance
      * so they net the customer's open balance, mirroring QuickBooks' Open Invoices report.
      * Credit memos in this app reduce the customer's overall AR, not a single invoice.
      *
-     * @return array{rows: array<int, array{id: int, type: string, invoice_no: string, contact_id: ?int, name: string, invoice_date: string, due_date: ?string, days_overdue: int, total: int, paid: int, balance: int}>, totals: array{total: int, paid: int, balance: int, count: int, gross_balance: int, credits: int}}
+     * Amounts are home-currency cents, as the ledger and AR Aging are. `foreign_balance`
+     * is what a foreign-currency invoice still owes in its own currency, for display.
+     *
+     * @return array{rows: array<int, array{id: int, type: string, invoice_no: string, contact_id: ?int, name: string, invoice_date: string, due_date: ?string, days_overdue: int, total: int, paid: int, balance: int, foreign_balance: ?string}>, totals: array{total: int, paid: int, balance: int, count: int, gross_balance: int, credits: int}}
      */
     #[Computed]
     public function report(): array
     {
         $asOf = CarbonImmutable::parse($this->asOf);
 
-        $invoices = Invoice::query()
-            ->with('contact')
-            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->where('invoice_date', '<=', $asOf)
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->get();
+        $open = app(OpenDocumentHistory::class)->open($this->company, 'ar', $asOf, ['contact']);
 
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];
 
-        foreach ($invoices as $inv) {
-            $balance = $inv->balanceCents();
-
+        foreach ($open as ['document' => $inv, 'balance' => $owing, 'home' => ['total' => $total, 'paid' => $paid, 'balance' => $balance]]) {
             $dueDate = $inv->due_date ? CarbonImmutable::parse($inv->due_date) : null;
             $daysOverdue = $dueDate ? (int) $dueDate->diffInDays($asOf, false) : 0;
 
@@ -111,13 +108,16 @@ new #[Title('Open Invoices')] class extends Component
                 'invoice_date' => CarbonImmutable::parse($inv->invoice_date)->toDateString(),
                 'due_date' => $dueDate?->toDateString(),
                 'days_overdue' => max(0, $daysOverdue),
-                'total' => (int) $inv->total_cents,
-                'paid' => (int) $inv->amount_paid_cents,
+                'total' => $total,
+                'paid' => $paid,
                 'balance' => $balance,
+                'foreign_balance' => $this->company->isHomeCurrency($inv->currency_code)
+                    ? null
+                    : number_format($owing / 100, 2).' '.mb_strtoupper((string) $inv->currency_code),
             ];
 
-            $totals['total'] += (int) $inv->total_cents;
-            $totals['paid'] += (int) $inv->amount_paid_cents;
+            $totals['total'] += $total;
+            $totals['paid'] += $paid;
             $totals['balance'] += $balance;
             $totals['gross_balance'] += $balance;
             $totals['count']++;
@@ -176,6 +176,7 @@ new #[Title('Open Invoices')] class extends Component
                     'total' => -$credit,
                     'paid' => 0,
                     'balance' => -$credit,
+                    'foreign_balance' => null,
                 ];
 
                 $totals['total'] -= $credit;
@@ -248,6 +249,7 @@ new #[Title('Open Invoices')] class extends Component
                 'report' => $this->report,
                 'asOf' => $this->asOf,
                 'title' => $this->effectiveTitle(__('Open Invoices')),
+                'metaLines' => array_filter([HomeCurrency::note($this->company)]),
             ], "open-invoices-{$this->asOf}.pdf");
         });
     }
@@ -257,6 +259,7 @@ new #[Title('Open Invoices')] class extends Component
     <x-reports.control-bar
         :title="$this->effectiveTitle(__('Open Invoices'))"
         :subtitle="__('Posted invoices with a balance still owing.')"
+        :note="\App\Support\Accounting\HomeCurrency::note($company)"
         mode="single"
         :exports="['xlsx', 'pdf']"
         :exports-disabled="empty($this->report['rows'])"
@@ -356,7 +359,12 @@ new #[Title('Open Invoices')] class extends Component
                             @if ($this->columnVisible('paid'))
                                 <td class="px-4 py-2 text-right font-mono">{{ number_format($row['paid'] / 100, 2) }}</td>
                             @endif
-                            <td class="px-4 py-2 text-right font-mono font-semibold">{{ number_format($row['balance'] / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono font-semibold">
+                                {{ number_format($row['balance'] / 100, 2) }}
+                                @if ($row['foreign_balance'] !== null)
+                                    <div class="text-xs font-normal text-muted-foreground" data-test="open-invoice-foreign">{{ $row['foreign_balance'] }}</div>
+                                @endif
+                            </td>
                         </tr>
                     @endif
                 @empty

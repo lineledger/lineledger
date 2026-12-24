@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\TaxReturn;
 use App\Services\Tax\VatReturnBoxes;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class TaxReturnResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -30,6 +33,8 @@ class TaxReturnResource extends JsonResource
             'net_cents' => (int) $this->net_cents,
             'adjustment_journal_entry_id' => $this->adjustment_journal_entry_id,
             'reconciliation' => $this->reconciliation,
+            // The journal lines left off the return.
+            'excluded_journal_line_ids' => array_values(array_map('intval', $this->excluded_journal_line_ids ?? [])),
             // The journal lines ticked as outside HMRC's Flat Rate Scheme.
             'outside_scheme_journal_line_ids' => array_values(array_map('intval', $this->outside_scheme_journal_line_ids ?? [])),
             // Both frozen at filing, so null on a draft: the nine boxes of a
@@ -65,6 +70,7 @@ class TaxReturnResource extends JsonResource
                 'amount_cents' => (int) $adjustment->amount_cents,
                 'memo' => $adjustment->memo,
             ])->all()),
+            ...$this->versionFields(),
         ];
     }
 

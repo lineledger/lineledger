@@ -166,3 +166,21 @@ it('says when a schedule cannot post its invoices because a tax code has no agen
     Livewire::test('pages::recurring.index', ['company' => $this->company])->assertDontSee('Needs attention');
     Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()])->assertDontSee('has no tax agency');
 });
+
+it('tells a paused schedule from an ended one in the list', function () {
+    $schedule = RecurringDocument::create([
+        'document_type' => 'invoice', 'name' => 'Monthly retainer', 'contact_id' => $this->customer->id,
+        'frequency' => 'monthly', 'start_date' => '2026-05-24', 'day_of_month' => 24, 'end_type' => 'never',
+        'next_run_date' => '2026-05-24', 'is_active' => false, 'occurrences_generated' => 0,
+    ]);
+
+    Livewire::test('pages::recurring.index', ['company' => $this->company])
+        ->assertSee('Paused')
+        ->assertDontSee('Ended');
+
+    $schedule->update(['next_run_date' => null]);
+
+    Livewire::test('pages::recurring.index', ['company' => $this->company])
+        ->assertSee('Ended')
+        ->assertDontSee('Paused');
+});

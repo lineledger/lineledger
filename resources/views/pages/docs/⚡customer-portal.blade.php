@@ -58,10 +58,10 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('A link you email a customer opens the customer portal only. Someone who is also an employee still has to sign in at the /my-pay address to see their pay.') }}
+            {{ __('A link you email a customer opens the customer portal only. Someone who is also an employee still has to sign in at the /my-pay address to see their pay.') }} {{ __('Signed in there, they can open their own invoices as well.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and your organization’s email address if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal. If Settings → Invoices is set to send the PDF only, the email has no button or link, and customers sign in from the portal address instead.') }}</li>
+            <li>{{ __('Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and your organization’s email addresses if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal. If Settings → Invoices is set to send the PDF only, the email has no button or link, and customers sign in from the portal address instead.') }}</li>
             <li>{{ __('Payment reminders — the automated morning run and the Reminders worklist’s Send now button both email the same View & pay invoice link (or only the PDF, if Settings → Invoices says so). The automated run only writes to customers with Send payment reminders switched on.') }}</li>
             <li>{{ __('Statement… on the Customers list — the email attaches the statement PDF, and its View statement online button lands the customer on their live portal statement.') }}</li>
         </ul>
@@ -73,7 +73,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         {{-- ───────────────────────── What they can do ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What customers can do') }}</flux:heading>
         <flux:text>
-            {{ __('After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — the sum of every open invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”') }}
+            {{ __('After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — their open invoices less any credit on their account, such as a credit memo or a payment not yet applied to an invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('See every open invoice with its balance, and open any of their invoice PDFs.') }}</li>
@@ -85,7 +85,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/customer-portal/dashboard.png') }}"
             alt="{{ __('The customer portal dashboard headed “Hello, Northwind Traders”, showing the Total due card with a Pay now button, a View statement button, a table of open invoices with a PDF button on each row, and the English · Français switcher in the header') }}"
-            caption="{{ __('The portal dashboard. Total due sums every open invoice; Pay now appears whenever there is a balance, and View statement opens the account statement.') }}"
+            caption="{{ __('The portal dashboard. Total due is the open invoices less any credit on the account; Pay now appears whenever there is a balance, and View statement opens the account statement.') }}"
         />
 
         {{-- ───────────────────────── Statement ───────────────────────── --}}
@@ -113,7 +113,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         {{-- ───────────────────────── Opening an invoice ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Opening an invoice') }}</flux:heading>
         <flux:text>
-            {{ __('The link in an invoice or reminder email opens that invoice’s own page, headed with its number and its Issued and Due dates. It lists each line’s Description, Qty, Unit price, and Amount, then the Subtotal, Tax, Total, and the Balance due. PDF opens the invoice PDF in the browser for viewing or saving, Back goes to the dashboard, and — when online payments are on and the invoice still has a balance — Pay now starts a card payment. If you bill in stages, the page also shows the Payment schedule with each milestone’s label, due date, amount, and status, and any payment instructions you have set appear under a “How to pay” heading for as long as the invoice has a balance.') }}
+            {{ __('The link in an invoice or reminder email opens that invoice’s own page, headed with its number and its Issued and Due dates. It lists each line’s Description, Qty, Unit price, and Amount, then the Subtotal, any Discount, the Tax, the Total, and the Balance due. PDF opens the invoice PDF in the browser for viewing or saving, Back goes to the dashboard, and — when online payments are on and the invoice still has a balance — Pay now starts a card payment. If you bill in stages, the page also shows the Payment schedule with each milestone’s label, due date, amount, and status, and any payment instructions you have set appear under a “How to pay” heading for as long as the invoice has a balance. Only posted invoices are in the portal: a draft can’t be opened there, and an invoice you void says “This invoice was cancelled. Nothing is owed on it.”') }}
         </flux:text>
 
         <x-docs.figure
@@ -125,7 +125,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         {{-- ───────────────────────── Paying by card ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Paying by card') }}</flux:heading>
         <flux:text>
-            {{ __('Once you connect Stripe, customers can pay by card straight from the portal. Whichever Pay now button they use, the “Pay your balance” screen settles their whole outstanding balance — its subheading reads “Paying” followed by the total and currency, never a single invoice — because the app totals every open invoice on the server (never trusting the browser) and hands that amount to Stripe’s secure card form. The form loads in the page (“Loading secure payment form…” for a moment), the customer enters their card and selects Pay now, and Stripe returns them to the dashboard. Stripe then notifies the app, which records the payment and emails the customer a “Payment received” message quoting the receipt number, with a View your account link back to the portal. A customer who owes nothing is sent back to the dashboard instead of the pay screen.') }}
+            {{ __('Once you connect Stripe, customers can pay by card straight from the portal. Whichever Pay now button they use, the “Pay your balance” screen settles their whole outstanding balance — its subheading reads “Paying” followed by the total and currency, never a single invoice — because the app works out what the customer owes on the server, with any credit on their account taken off (never trusting the browser), and hands that amount to Stripe’s secure card form. The form loads in the page (“Loading secure payment form…” for a moment), the customer enters their card and selects Pay now, and Stripe returns them to the dashboard. Stripe then notifies the app, which records the payment and emails the customer a “Payment received” message quoting the receipt number, with a View your account link back to the portal. A customer who owes nothing is sent back to the dashboard instead of the pay screen.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('What a card payment does to your books') }}">
@@ -137,7 +137,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Foreign-currency invoices') }}">
-            {{ __('The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts labelled with your home currency, and Pay now would charge that figure as-is. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.') }}
+            {{ __('The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts in that currency and has its own total on the dashboard, but it can’t be paid by card: Pay now charges your home currency only and leaves it out, and once card payments are on, the dashboard asks the customer to contact you about that balance. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Turning it on ───────────────────────── --}}

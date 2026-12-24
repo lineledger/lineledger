@@ -1,8 +1,10 @@
 <?php
 
+use App\Actions\Tax\SaveTaxReturn;
 use App\Enums\AccountSubtype;
 use App\Enums\BillType;
 use App\Enums\TaxReturnStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Models\Account;
 use App\Models\AccountingAuditLog;
@@ -322,4 +324,38 @@ it('blocks filing a second return that overlaps an existing filed one', function
 
     expect(fn () => app(TaxReturnFiler::class)->file($overlap))
         ->toThrow(RuntimeException::class, 'already covers');
+});
+
+it('blocks filing a return that shares only one day with a filed one', function (string $start, string $end) {
+    $draft = fn (string $no, string $start, string $end): TaxReturn => TaxReturn::create([
+        'tax_agency_id' => $this->gst->agency_id, 'tax_return_no' => $no, 'period_start' => $start, 'period_end' => $end, 'status' => TaxReturnStatus::Draft,
+    ]);
+    app(TaxReturnFiler::class)->file($draft('TR-FILED', '2026-04-01', '2026-06-30'));
+
+    expect(fn () => app(TaxReturnFiler::class)->file($draft('TR-SHARED', $start, $end)))->toThrow(RuntimeException::class, 'already covers');
+
+    // Side by side is fine.
+    expect(app(TaxReturnFiler::class)->file($draft('TR-BEFORE', '2026-01-01', '2026-03-31'))->status)->toBe(TaxReturnStatus::Filed)
+        ->and(app(TaxReturnFiler::class)->file($draft('TR-AFTER', '2026-07-01', '2026-09-30'))->status)->toBe(TaxReturnStatus::Filed);
+})->with([
+    'its first day' => ['2026-06-30', '2026-09-30'],
+    'its last day' => ['2026-01-01', '2026-04-01'],
+]);
+
+it('refuses to save changes to a return that was filed or voided in the meantime', function () {
+    $data = fn (string $notes): array => [
+        'tax_agency_id' => $this->gst->agency_id, 'period_start' => '2026-01-01', 'period_end' => '2026-03-31', 'notes' => $notes,
+        'adjustments' => [['kind' => 'other', 'account_id' => $this->gst->agency->payable_account_id, 'amount_cents' => 100]],
+    ];
+    $open = app(SaveTaxReturn::class)->handle([...$data('First'), 'adjustments' => []]);
+    $filed = app(TaxReturnFiler::class)->file(TaxReturn::findOrFail($open->id));
+
+    // This copy was read while the return was still a draft.
+    expect($open->status)->toBe(TaxReturnStatus::Draft)
+        ->and(fn () => app(SaveTaxReturn::class)->handle($data('Changed'), $open))->toThrow(PostingValidationException::class);
+
+    app(TaxReturnFiler::class)->void($filed, 'Wrong period');
+    expect(fn () => app(SaveTaxReturn::class)->handle($data('Changed'), $open))->toThrow(PostingValidationException::class)
+        ->and($open->fresh()->notes)->toBe('First')
+        ->and($open->fresh()->adjustments)->toHaveCount(0);
 });

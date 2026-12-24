@@ -9,7 +9,6 @@ use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\JournalLine;
 use App\Support\Currency;
-use Illuminate\Support\Collection;
 
 /**
  * What a refund of a foreign-currency credit memo takes off Accounts
@@ -63,24 +62,6 @@ class RefundedCredit
     }
 
     /**
-     * The receivable lines of one refund that clear the memo's credit: the ones
-     * for its customer, as a refund cheque can carry another customer's line
-     * too. A credit memo can move to another customer after it was refunded; its
-     * refunds still name the one who was paid, so then it is all of them.
-     *
-     * @template TLine of array<string, mixed>|JournalLine
-     *
-     * @param  Collection<int, TLine>  $lines  the refund's lines on the receivable account
-     * @return Collection<int, TLine>
-     */
-    public function creditLines(CreditMemo $memo, Collection $lines): Collection
-    {
-        $own = $lines->where('contact_id', $memo->contact_id);
-
-        return $own->isNotEmpty() ? $own : $lines;
-    }
-
-    /**
      * What the memo's other posted refunds have taken off the receivable, read
      * from their own entries: foreign cents, then home cents.
      *
@@ -102,10 +83,8 @@ class RefundedCredit
         $lines = JournalLine::query()
             ->whereIn('journal_entry_id', $entryIds)
             ->where('account_id', $arAccountId)
-            ->get(['journal_entry_id', 'contact_id', 'debit_cents', 'credit_cents', 'foreign_debit_cents', 'foreign_credit_cents'])
-            ->toBase()
-            ->groupBy('journal_entry_id')
-            ->flatMap(fn (Collection $entryLines): Collection => $this->creditLines($memo, $entryLines)->values());
+            ->where('contact_id', $memo->contact_id)
+            ->get(['debit_cents', 'credit_cents', 'foreign_debit_cents', 'foreign_credit_cents']);
 
         return [
             (int) $lines->sum('foreign_debit_cents') - (int) $lines->sum('foreign_credit_cents'),

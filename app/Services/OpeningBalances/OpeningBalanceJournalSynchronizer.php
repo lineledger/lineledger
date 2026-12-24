@@ -16,6 +16,8 @@ use App\Services\Audit\AuditMute;
 use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
+use App\Support\Database\LockedRecord;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -79,10 +81,12 @@ class OpeningBalanceJournalSynchronizer
     public function apply(OpeningBalanceState $state): ?JournalEntry
     {
         return DB::transaction(fn () => AuditMute::silence(function () use ($state) {
+            // Another owner may have created the entry since it was read.
+            LockedRecord::reload($state);
             $state->loadMissing('company');
 
             if ($state->isFinalized()) {
-                throw new RuntimeException('Opening balances are finalized; un-finalize before editing.');
+                throw new RuntimeException(__('Opening balances are finalized; un-finalize before editing.'));
             }
 
             $company = $state->company;
@@ -127,12 +131,13 @@ class OpeningBalanceJournalSynchronizer
      * apply() for auto-apply-on-save paths: a period or reconciliation lock is
      * an expected, user-fixable condition — record it on the state (so the
      * workspace can show a banner with a Retry) instead of failing the save
-     * that triggered it.
+     * that triggered it. The banner stays for every owner, so what it says is
+     * in the organization's language, not that of whoever saved.
      */
     public function applyQuietly(OpeningBalanceState $state): ?JournalEntry
     {
         try {
-            return $this->apply($state);
+            return Locales::using(Locales::forDocument(null, $state->company), fn (): ?JournalEntry => $this->apply($state));
         } catch (PeriodLockedException|ReconciliationLockedException $e) {
             $state->forceFill(['apply_error' => $e->getMessage()])->save();
 
@@ -331,7 +336,7 @@ class OpeningBalanceJournalSynchronizer
             'memo' => 'Opening balances — draft trial balance',
         ])->save();
 
-        $entry->lines()->delete();
+        $this->journalPoster->clearLines($entry);
 
         $this->writeLines($entry, $lines, $plug, $obe);
 

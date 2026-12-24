@@ -4,24 +4,31 @@ namespace App\Services\Deletion;
 
 use App\Enums\DeletableDocumentType;
 use App\Enums\DeletedTransactionState;
+use App\Enums\TaxReturnStatus;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Models\Company;
-use App\Models\Contact;
 use App\Models\CurrencyRevaluation;
 use App\Models\DeletedTransaction;
+use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
+use App\Models\TaxReturn;
 use App\Models\User;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\EditLocks\EditLockManager;
+use App\Services\Posting\ContactBalances;
 use App\Services\Posting\JournalPoster;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Services\Tax\TaxPeriodLockGuard;
+use App\Support\Api\ApiTombstones;
+use App\Support\Api\OrganizationWriteLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -77,8 +84,10 @@ final class TransactionDeleter
         private readonly BankReconciliationLockGuard $reconciliationGuard,
         private readonly TaxPeriodLockGuard $taxGuard,
         private readonly JournalPoster $journalPoster,
+        private readonly ContactBalances $contactBalances,
         private readonly StockUnwinder $stock,
         private readonly DeletionCleanup $cleanup,
+        private readonly ReceiptRowLocks $rowLocks,
     ) {}
 
     /**
@@ -127,8 +136,14 @@ final class TransactionDeleter
 
         $work = new DeletionWork;
 
+        // The receipts a deposit lets go of are locked before the deposit, as
+        // everywhere else (ReceiptRowLocks).
+        $ahead = $this->rowLocks->ahead($document);
+
         try {
-            $tombstone = DB::transaction(function () use ($document, $handler, $company, $reason, $actor, $via, $work): DeletedTransaction {
+            $tombstone = DB::transaction(function () use ($document, $handler, $company, $reason, $actor, $via, $work, $ahead): DeletedTransaction {
+                $this->rowLocks->receipts((int) $company->id, $ahead);
+
                 // withTrashed(): the upgrade's purge deletes what an earlier
                 // release only hid (soft delete).
                 $locked = $document->newQueryWithoutScope(SoftDeletingScope::class)
@@ -138,6 +153,16 @@ final class TransactionDeleter
 
                 if ($locked === null) {
                     throw new DeletionBlockedException([new DeletionBlocker(__('This :document has already been deleted.', ['document' => $handler->type()->noun()]))]);
+                }
+
+                OrganizationWriteLock::documentLocked($locked);
+
+                if ($locked instanceof Deposit) {
+                    try {
+                        $this->rowLocks->linesOf($locked, $ahead);
+                    } catch (PostingValidationException $e) {
+                        throw new DeletionBlockedException([DeletionBlocker::fromException($e)]);
+                    }
                 }
 
                 $entries = $this->journalEntries($locked, lock: true);
@@ -180,6 +205,9 @@ final class TransactionDeleter
                         $handler->purge($locked, $work);
 
                         if ($entryIds !== []) {
+                            // A builder delete fires no model events: leave the
+                            // API's deletion tombstones for the entries by hand.
+                            ApiTombstones::recordJournalEntries($companyId, $entryIds);
                             JournalLine::query()->whereIn('journal_entry_id', $entryIds)->delete();
                             JournalEntry::withoutGlobalScopes()->where('company_id', $companyId)->whereIn('id', $entryIds)->delete();
                         }
@@ -193,10 +221,9 @@ final class TransactionDeleter
                 AuditMute::silence(function () use ($handler, $company, $work): void {
                     $this->journalPoster->recomputeAccounts(array_keys($work->accountIds));
 
-                    foreach (Contact::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('id', array_keys($work->contactIds))->get() as $contact) {
-                        $contact->recomputeArBalance();
-                        $contact->recomputeApBalance();
-                    }
+                    // Balances now, and once the delete has committed what "Close
+                    // settled balance" closed against it opens again.
+                    $this->contactBalances->deleted((int) $company->id, array_keys($work->contactIds));
 
                     $handler->afterPurge($work, (int) $company->id);
                 });
@@ -298,6 +325,12 @@ final class TransactionDeleter
             return DeletedTransactionState::Legacy;
         }
 
+        // Most filings post no entry, so a voided return would pass for a
+        // draft, and be deletable where only drafts are.
+        if ($document instanceof TaxReturn && $document->getAttribute('status') === TaxReturnStatus::Void) {
+            return DeletedTransactionState::Voided;
+        }
+
         if (DeletableDocumentType::forModel($document)?->postsToLedger() === false) {
             return DeletedTransactionState::Unposted;
         }
@@ -394,19 +427,23 @@ final class TransactionDeleter
             try {
                 $this->reconciliationGuard->ensureLinesNotReconciled((int) $company->id, $lines);
             } catch (ReconciliationLockedException $e) {
-                $blockers[] = new DeletionBlocker($e->getMessage());
+                $blockers[] = DeletionBlocker::fromException($e);
             }
 
             $taxCodeIds = array_values(array_unique([...$handler->taxCodeIds($document), ...$lines->pluck('tax_code_id')->filter()->map(fn ($id): int => (int) $id)->all()]));
 
-            foreach ($this->ledgerDates($document, $entries) as $date) {
-                try {
+            try {
+                foreach ($this->ledgerDates($document, $entries) as $date) {
                     $this->taxGuard->ensureNotFiled((int) $company->id, $taxCodeIds, $date);
-                } catch (TaxPeriodFiledException $e) {
-                    $blockers[] = new DeletionBlocker($e->getMessage());
-
-                    break;
                 }
+
+                // And what the entries hold, whatever the document says: a line
+                // typed straight onto the agency's payable account has no code.
+                foreach ($entries as $entry) {
+                    $this->taxGuard->ensureEntryNotFiled($entry, CarbonImmutable::parse($entry->entry_date));
+                }
+            } catch (TaxPeriodFiledException $e) {
+                $blockers[] = DeletionBlocker::fromException($e);
             }
 
             $blockers = [
@@ -493,7 +530,7 @@ final class TransactionDeleter
     private function maxEntrySequence(Collection $entries): ?int
     {
         $sequences = $entries
-            ->map(fn (JournalEntry $e): ?int => preg_match('/^JE-(\d+)$/', (string) $e->entry_no, $m) ? (int) $m[1] : null)
+            ->map(fn (JournalEntry $e): ?int => preg_match('/^JE-(\d{1,18})$/', (string) $e->entry_no, $m) ? (int) $m[1] : null)
             ->filter();
 
         return $sequences->isEmpty() ? null : (int) $sequences->max();

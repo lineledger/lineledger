@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\CompanyRole;
+use App\Models\Company;
 use App\Models\User;
 use App\Services\Restore\UserRemapBuilder;
 
@@ -7,6 +9,7 @@ it('maps bundle users by email match and falls back to the importing user', func
     $importer = User::factory()->create(['email' => 'importer@example.com']);
     $alpha = User::factory()->create(['email' => 'alpha@example.com']);
     $bravo = User::factory()->create(['email' => 'bravo@example.com']);
+    Company::factory()->create()->members()->attach([$importer->id, $alpha->id, $bravo->id], ['role' => CompanyRole::Accountant->value]);
 
     $bundleUsers = [
         ['id' => 11, 'email' => 'alpha@example.com', 'name' => 'Alpha User'],
@@ -39,6 +42,7 @@ it('maps bundle users by email match and falls back to the importing user', func
 it('matches emails case-insensitively', function () {
     $importer = User::factory()->create(['email' => 'importer@example.com']);
     $foo = User::factory()->create(['email' => 'foo@example.com']);
+    Company::factory()->create()->members()->attach([$importer->id, $foo->id], ['role' => CompanyRole::Accountant->value]);
 
     $bundleUsers = [
         ['id' => 7, 'email' => 'Foo@Example.com', 'name' => 'Foo Mixed'],

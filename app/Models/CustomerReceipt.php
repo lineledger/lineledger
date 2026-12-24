@@ -4,13 +4,19 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Concerns\TracksCustomerRefunds;
 use App\Enums\ChequeStatus;
+use App\Enums\DepositStatus;
 use App\Enums\ReceiptStatus;
+use App\Services\Posting\SalesReceiptRefunds;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,9 +27,12 @@ use Illuminate\Support\Facades\DB;
  * @property string|null $currency_code
  * @property string|null $fx_rate
  * @property int|null $home_amount_cents
+ * @property int|null $paid_on_invoice_id
+ * @property int|null $payment_item_id
  */
 #[Fillable([
     'company_id', 'contact_id', 'credit_memo_id', 'refunded_receipt_id', 'from_invoice_id',
+    'paid_on_invoice_id', 'payment_item_id',
     'receipt_no', 'receipt_date',
     'deposit_to_account_id', 'payment_method_id', 'reference',
     'amount_cents', 'currency_code', 'fx_rate', 'home_amount_cents', 'memo', 'status',
@@ -32,7 +41,7 @@ use Illuminate\Support\Facades\DB;
 ])]
 class CustomerReceipt extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes, TracksCustomerRefunds;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes, TracksCustomerRefunds;
 
     /**
      * Where this receipt was applied BEFORE SaveReceipt last rewrote its
@@ -46,6 +55,36 @@ class CustomerReceipt extends Model
     protected array $previousApplicationInvoiceIds = [];
 
     protected ?int $previousContactId = null;
+
+    /**
+     * A sales receipt lists, for each of its refunds, the card refund that
+     * paid the credit memo back. So when such a refund is recorded, voided,
+     * re-amounted or deleted, the sales receipt's version and updated_at move.
+     */
+    protected static function booted(): void
+    {
+        $touch = function (CustomerReceipt $receipt): void {
+            if ($receipt->credit_memo_id === null) {
+                return;
+            }
+
+            app(SalesReceiptRefunds::class)->markChanged(
+                CreditMemo::withoutGlobalScopes()
+                    ->where('company_id', $receipt->company_id)
+                    ->whereKey($receipt->credit_memo_id)
+                    ->value('sales_receipt_id'),
+                (int) $receipt->company_id,
+            );
+        };
+
+        static::created($touch);
+        static::deleted($touch);
+        static::updated(function (CustomerReceipt $receipt) use ($touch): void {
+            if ($receipt->wasChanged(['credit_memo_id', 'status', 'amount_cents', 'deleted_at'])) {
+                $touch($receipt);
+            }
+        });
+    }
 
     /**
      * @param  list<int>  $invoiceIds
@@ -112,6 +151,18 @@ class CustomerReceipt extends Model
     }
 
     /**
+     * The deposit line that has this receipt on a deposit that still stands: a
+     * draft or posted one, not voided or deleted. A receipt is on at most one.
+     *
+     * @return HasOne<DepositLine, $this>
+     */
+    public function holdingDepositLine(): HasOne
+    {
+        return $this->hasOne(DepositLine::class, 'customer_receipt_id')
+            ->whereHas('deposit', fn (Builder $deposits) => $deposits->where('status', '!=', DepositStatus::Void->value));
+    }
+
+    /**
      * The credit memo this receipt refunds, when it was created via
      * "Refund to client → by credit card". Such receipts carry a negative
      * amount (cash leaving via the debit machine) and apply to no invoices.
@@ -147,6 +198,23 @@ class CustomerReceipt extends Model
     }
 
     /**
+     * The invoice whose Payment line this payment records, when it was taken at
+     * the time of sale. Such a payment belongs to the invoice: it changes only
+     * through the invoice, and goes when the invoice is voided or deleted.
+     *
+     * @return BelongsTo<Invoice, $this>
+     */
+    public function paidOnInvoice(): BelongsTo
+    {
+        return $this->belongsTo(Invoice::class, 'paid_on_invoice_id');
+    }
+
+    public function isFromInvoicePaymentLine(): bool
+    {
+        return $this->paid_on_invoice_id !== null;
+    }
+
+    /**
      * Card refunds (negative receipts) paying back this payment's unapplied credit.
      *
      * @return HasMany<CustomerReceipt, $this>
@@ -164,6 +232,24 @@ class CustomerReceipt extends Model
     public function refundCheques(): HasMany
     {
         return $this->hasMany(Cheque::class, 'refunded_receipt_id');
+    }
+
+    /**
+     * The journal entries that make up what this payment does to the customer's
+     * balance: its own, and those of the refunds that paid part of it back. A
+     * voided refund is left out: its entry and the reversal cancel out.
+     *
+     * @return list<int>
+     */
+    public function balanceEntryIds(): array
+    {
+        return collect([$this->journal_entry_id])
+            ->concat($this->refundCheques()->where('status', '!=', ChequeStatus::Void->value)->pluck('journal_entry_id'))
+            ->concat($this->refundReceipts()->where('status', '!=', ReceiptStatus::Void->value)->pluck('journal_entry_id'))
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
     }
 
     public function refundLinkColumn(): string

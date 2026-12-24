@@ -322,3 +322,20 @@ it('sends an edited message without changing the customer\'s default', function 
     Notification::assertSentOnDemand(InvoiceSharedNotification::class, fn ($n) => $n->message === 'Only this once.');
     expect($this->customer->fresh()->invoice_email_message)->toBe('Just for Acme.');
 });
+
+it('copies every address of the organization, but none the invoice already goes to', function () {
+    Notification::fake();
+    $this->company->update(['email' => 'office@acme.test', 'additional_emails' => ['books@acme.test', 'owner@acme.test']]);
+
+    Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $this->invoice])
+        ->assertSee('office@acme.test, books@acme.test, owner@acme.test')
+        ->set('sendBcc', 'Books@acme.test')
+        ->set('sendCcSelf', true)
+        ->call('sendToClient')
+        ->assertHasNoErrors();
+
+    Notification::assertSentOnDemand(
+        InvoiceSharedNotification::class,
+        fn (InvoiceSharedNotification $n) => $n->cc === ['office@acme.test', 'owner@acme.test'],
+    );
+});

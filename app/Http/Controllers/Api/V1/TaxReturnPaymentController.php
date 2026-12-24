@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Tax\SaveTaxReturnPayment;
 use App\Enums\TaxReturnPaymentStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTaxReturnPaymentRequest;
 use App\Http\Requests\Api\V1\UpdateTaxReturnPaymentRequest;
 use App\Http\Resources\Api\V1\TaxReturnPaymentResource;
 use App\Models\TaxReturnPayment;
 use App\Services\Posting\TaxReturnPaymentPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,11 +26,7 @@ class TaxReturnPaymentController extends ApiController
     {
         $query = TaxReturnPayment::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'payment_date',
-            'search' => ['payment_no', 'reference'],
-            'sortable' => ['payment_date', 'payment_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('tax-return-payments'));
 
         return TaxReturnPaymentResource::collection($this->paginateApi($query, $request));
     }
@@ -68,7 +66,7 @@ class TaxReturnPaymentController extends ApiController
             $this->conflict('This posted document cannot be edited; void and recreate.');
         }
 
-        $payment = app(SaveTaxReturnPayment::class)->handle($request->validated(), $taxReturnPayment);
+        $payment = $this->writing(fn (): TaxReturnPayment => app(SaveTaxReturnPayment::class)->handle($request->validated(), $taxReturnPayment));
 
         return new TaxReturnPaymentResource($payment->fresh());
     }
@@ -83,7 +81,7 @@ class TaxReturnPaymentController extends ApiController
         }
 
         if ($taxReturnPayment->journal_entry_id !== null) {
-            $this->conflict('This payment is already posted.');
+            $this->conflict('This payment is already posted.', ProblemType::AlreadyPosted);
         }
 
         $payment = $this->posting(function () use ($taxReturnPayment): TaxReturnPayment {

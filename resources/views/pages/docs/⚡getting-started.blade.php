@@ -46,7 +46,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
         {{-- ────────────────── Creating your first organization ───────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Creating your first organization') }}</flux:heading>
         <flux:text>
-            {{ __('A new account starts empty — you create your first organization explicitly. When you do, you choose a country (Canada, the United States, or the United Kingdom). That choice seeds a starting chart of accounts, tax codes and tax agency, default payment methods, and currency, and sets the wording the app uses (Cheque vs. Check, GST/HST vs. Sales Tax vs. VAT). Pick carefully: the country can\'t be changed once the organization exists.') }}
+            {{ __('A new account starts empty — you create your first organization explicitly, unless someone invited you to theirs: then you join it and have nothing to set up. On some servers you can also ask to join an organization, or only a site admin can set one up. When you create one, you choose a country (Canada, the United States, or the United Kingdom). That choice seeds a starting chart of accounts, tax codes and tax agency, default payment methods, and currency, and sets the wording the app uses (Cheque vs. Check, GST/HST vs. Sales Tax vs. VAT). Pick carefully: the country can\'t be changed once the organization exists.') }}
         </flux:text>
         <flux:text>
             {{ __('An 8-step wizard walks you through your organization type, industry and chart of accounts, the features you want, sales tax, and how to start. See the full walkthrough — including examples for sole proprietorships, corporations, and non-profits — on the') }}
@@ -72,7 +72,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
             <li>{{ __('Inventory — Stock on hand and Adjustments.') }}</li>
             <li>{{ __('Employees — Employees and Reimbursements.') }}</li>
             <li>{{ __('Payroll — Overview (badged Experimental), Employee setup, Staff calendar, and Pay runs, then a Reports list: Remittance history, PD7A, Workers\' comp, T4 slips, Record of Employment, and Calculation check. The group appears once payroll is turned on.') }}</li>
-            <li>{{ __('Accounting — Chart of Accounts, Journal, Journal templates, Recurring entries, Fixed assets, and — for Owners only — Opening balances.') }}</li>
+            <li>{{ __('Accounting — Chart of Accounts, Journal, Journal templates, Recurring entries, Fixed assets, and — for the Owner and anyone whose role includes them — Opening balances.') }}</li>
             <li>{{ __('Reports — All Reports and Budgets, followed by any reports you have starred, each as a link of its own.') }}</li>
             <li>{{ __('Documents — Repository and Attachment index.') }}</li>
             <li>{{ __('Inbox — Review queue, for receipts and bills you upload or email in.') }}</li>

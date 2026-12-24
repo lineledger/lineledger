@@ -45,6 +45,7 @@ use App\Enums\Country;
 use App\Enums\FundType;
 use App\Enums\GiftType;
 use App\Enums\Industry;
+use App\Enums\ItemType;
 use App\Enums\LegalStructure;
 use App\Enums\OrganizationType;
 use App\Enums\PermissionAction;
@@ -60,6 +61,7 @@ use App\Models\BankStatementLine;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Item;
+use App\Models\PaymentMethod;
 use App\Models\Role;
 use App\Models\TaxCode;
 use App\Models\User;
@@ -172,6 +174,9 @@ class DemoCompanySeeder extends Seeder
             ->where('company_id', $company->id)
             ->whereIn('applies_to', [TaxAppliesTo::SaleOnly, TaxAppliesTo::Both])
             ->where('is_active', true)
+            // The first seeded sales code (GST). Without an order MySQL may
+            // return another one (EX), so the demo differed from SQLite's.
+            ->orderBy('id')
             ->first();
         $taxId = $salesTax?->id;
 
@@ -253,6 +258,37 @@ class DemoCompanySeeder extends Seeder
             'default_price_cents' => 1800,
         ]);
 
+        // QuickBooks-style special items: a Subtotal, a 10% Discount and a
+        // Payment (a deposit taken at the time of sale).
+        $subtotalItem = Item::factory()->create([
+            'company_id' => $company->id,
+            'name' => 'Subtotal',
+            'type' => ItemType::Subtotal,
+            'description' => 'Subtotal',
+            'income_account_id' => null,
+            'default_price_cents' => 0,
+        ]);
+        $discountItem = Item::factory()->create([
+            'company_id' => $company->id,
+            'name' => '10% discount',
+            'type' => ItemType::Discount,
+            'description' => 'Preferred customer discount',
+            'income_account_id' => ($accounts->firstWhere('name', 'Sales Discounts') ?? $revenue)->id,
+            'default_price_cents' => 0,
+            'default_rate_pct' => '10',
+            'default_tax_code_id' => $taxId,
+        ]);
+        $depositItem = Item::factory()->create([
+            'company_id' => $company->id,
+            'name' => 'Deposit',
+            'type' => ItemType::Payment,
+            'description' => 'Deposit received',
+            'income_account_id' => null,
+            'default_price_cents' => 0,
+            'deposit_account_id' => $accounts->firstWhere('subtype', AccountSubtype::UndepositedFunds)?->id,
+            'payment_method_id' => PaymentMethod::query()->where('company_id', $company->id)->orderBy('id')->value('id'),
+        ]);
+
         $line = fn (int $qty, int $priceCents): array => [
             'item_id' => $consulting->id,
             'account_id' => $revenue->id,
@@ -296,6 +332,21 @@ class DemoCompanySeeder extends Seeder
             ],
         ]);
         app(ReceiptPoster::class)->post($receipt);
+
+        // Draft quote-style invoice using the special items: two lines, a
+        // subtotal, 10% off the subtotal, and a deposit taken up front.
+        app(SaveInvoice::class)->handle([
+            'contact_id' => $acme->id,
+            'invoice_date' => now()->subDays(1)->toDateString(),
+            'memo' => 'Workshop series',
+            'lines' => [
+                $line(8, 12000),
+                [...$line(4, 12000), 'description' => 'Follow-up sessions'],
+                ['item_id' => $subtotalItem->id],
+                ['item_id' => $discountItem->id],
+                ['item_id' => $depositItem->id, 'unit_price_cents' => 50000],
+            ],
+        ]);
 
         // --- Credit memo (standalone) ---
         $creditMemo = app(SaveCreditMemo::class)->handle([

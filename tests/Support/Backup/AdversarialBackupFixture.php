@@ -3,18 +3,28 @@
 namespace Tests\Support\Backup;
 
 use App\Actions\Accounting\SaveAccount;
+use App\Actions\Assets\SaveAssetCategory;
+use App\Actions\Banking\SaveDeposit;
 use App\Actions\Inventory\SaveStockAdjustment;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\Purchasing\SaveBill;
 use App\Actions\Purchasing\SaveExpense;
+use App\Actions\Sales\RefundSalesReceipt;
+use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
+use App\Actions\Sales\SaveSalesReceipt;
+use App\Actions\Tax\SaveTaxReturnPayment;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
 use App\Enums\EstimateResponse;
 use App\Enums\FlatRateTreatment;
+use App\Enums\FundType;
+use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
+use App\Enums\TaxAppliesTo;
+use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -26,27 +36,36 @@ use App\Models\Bill;
 use App\Models\Budget;
 use App\Models\BudgetLine;
 use App\Models\Company;
+use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\DocumentFolder;
 use App\Models\Estimate;
 use App\Models\EstimateEmail;
+use App\Models\Fund;
 use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\JournalLine;
 use App\Models\MemorizedReport;
+use App\Models\PaymentMethod;
+use App\Models\StockMovement;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnLine;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Inventory\ItemInventoryAccount;
+use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Tax\FlatRateFigures;
 use App\Services\Tax\FlatRateSchemeCalculator;
+use App\Support\Api\ApiTombstones;
 use App\Support\Banking\LastBankAccount;
 use App\Support\Storage\StorageDisks;
 use App\Support\Tax\FlatRateScheme;
@@ -70,6 +89,10 @@ use Illuminate\Support\Facades\Storage;
  *  - a tax agency on the UK VAT Flat Rate Scheme (its rates, the two accounts
  *    a filed return posts to) and a filed return under it (the lines accounted
  *    for outside the scheme, ids inside JSON, beside the frozen calculation);
+ *  - QuickBooks-style Subtotal, Discount and Payment items and an invoice using
+ *    them: line types, a percentage discount's rate, null-account subtotal
+ *    lines, and the customer payment its Payment line recorded (paid_on_invoice_id
+ *    and payment_item_id pointing back at the invoice and the item);
  *  - audit rows about records deleted since (a reposted invoice's old lines);
  *  - a deleted transaction: its tombstone and the audit row naming it, whose
  *    journal entry and invoice are gone;
@@ -81,7 +104,19 @@ use Illuminate\Support\Facades\Storage;
  *    of the bundle;
  *  - business use of mixed-use expenses: the company setting (settings JSON),
  *    an account's percent, and expense and bill lines that keep the receipt
- *    beside the share they book.
+ *    beside the share they book;
+ *  - tax as an online shop charged it: an invoice, a sales receipt and a credit
+ *    memo whose prices include tax, with a tax amount stated on a line (one of
+ *    them negative, one zero) and a line discount that is an amount;
+ *  - a sales receipt refunded in part: the refund's credit memo names the
+ *    receipt it gives back (credit_memos.sales_receipt_id), keeps a fund on its
+ *    line, and is paid back by a negative customer receipt that names it;
+ *  - an invoice and a voided sales receipt that come to 0.00, whose journal
+ *    entries hold nothing but zero lines;
+ *  - an API key an app collected through the connect link, which records the
+ *    host it was sent to (the key itself comes back revoked, as every key does);
+ *  - an integration's `metadata` on a record of every kind the API serves,
+ *    holding what looks like one of our ids but is only the integration's text.
  *
  * Each call to the methods the seeder doesn't make goes through the same
  * actions and posters the app uses, where one exists.
@@ -100,6 +135,7 @@ final class AdversarialBackupFixture
 
             self::inventory($company, $ctx);
             self::voidsAndReposts($ctx);
+            self::specialLines($ctx);
             self::deletedTransaction($ctx);
             self::reparenting($company, $ctx);
             self::files($company, $owner, $ctx);
@@ -109,6 +145,11 @@ final class AdversarialBackupFixture
             self::softDeletesAndHiddenColumns($company, $ctx);
             self::businessUse($company, $ctx);
             self::emailedEstimate($company, $owner);
+            self::taxAsCharged($ctx);
+            self::refundedSalesReceipt($ctx);
+            self::salesForNothing($ctx);
+            self::connectedApiKey($company, $owner);
+            self::metadata($ctx);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -133,7 +174,9 @@ final class AdversarialBackupFixture
     /**
      * FIFO stock in two cost layers, then a sale that consumes both: the
      * issue's movement records the layers it drew down (consumed_layers →
-     * stock_layers, a table restored after stock_movements).
+     * stock_layers, a table restored after stock_movements). And an item given
+     * another inventory account once it was gone, whose movements, from an older
+     * version, then name the one it had.
      *
      * @param  array<string, mixed>  $ctx
      */
@@ -146,6 +189,22 @@ final class AdversarialBackupFixture
             'name' => 'Backup Widget',
             'default_price_cents' => 5000,
         ]);
+
+        $gadget = Item::factory()->tracked()->create(['company_id' => $company->id, 'name' => 'Backup Gadget']);
+        $hadAccount = (int) ($gadget->inventory_asset_account_id ?? $company->default_inventory_asset_account_id);
+
+        foreach ([1, -1] as $qty) {
+            app(StockAdjustmentPoster::class)->post(app(SaveStockAdjustment::class)->handle([
+                'adjustment_date' => now()->subDays(45)->toDateString(),
+                'reason' => 'recount',
+                'lines' => [['item_id' => $gadget->id, 'qty_change' => $qty, 'unit_cost_cents' => 900]],
+            ]));
+        }
+
+        StockMovement::query()->where('item_id', $gadget->id)->update(['inventory_account_id' => null, 'cogs_account_id' => null]);
+        $otherStock = Account::create(['code' => '1498', 'name' => 'Other stock', 'is_active' => true, 'subtype' => AccountSubtype::Inventory, 'type' => AccountType::Asset, 'normal_balance' => AccountType::Asset->normalBalance()]);
+        app(ItemInventoryAccount::class)->change($gadget, $hadAccount, (int) $otherStock->id);
+        $gadget->update(['inventory_asset_account_id' => $otherStock->id]);
 
         foreach ([[4, 1000, 40], [6, 1500, 35]] as [$qty, $cost, $daysAgo]) {
             $adjustment = app(SaveStockAdjustment::class)->handle([
@@ -210,6 +269,35 @@ final class AdversarialBackupFixture
     }
 
     /**
+     * Subtotal, Discount and Payment items on one posted invoice: the payment
+     * its Payment line recorded is a customer receipt pointing back at the
+     * invoice (paid_on_invoice_id) and the Payment item (payment_item_id).
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function specialLines(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+
+        $subtotal = Item::factory()->create(['name' => 'Backup Subtotal', 'type' => ItemType::Subtotal, 'income_account_id' => null, 'default_price_cents' => 0]);
+        $discount = Item::factory()->create(['name' => 'Backup 10% off', 'type' => ItemType::Discount, 'income_account_id' => $ctx['revenue']->id, 'default_price_cents' => 0, 'default_rate_pct' => '10']);
+        $payment = Item::factory()->create(['name' => 'Backup deposit', 'type' => ItemType::Payment, 'income_account_id' => null, 'deposit_account_id' => $undeposited->id, 'payment_method_id' => PaymentMethod::query()->orderBy('id')->value('id')]);
+
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => now()->subDays(7)->toDateString(),
+            'lines' => [
+                ['account_id' => $ctx['revenue']->id, 'description' => 'Design', 'quantity' => 1, 'unit_price_cents' => 20000],
+                ['account_id' => $ctx['revenue']->id, 'description' => 'Print', 'quantity' => 2, 'unit_price_cents' => 5000],
+                ['item_id' => $subtotal->id],
+                ['item_id' => $discount->id],
+                ['item_id' => $payment->id, 'unit_price_cents' => 10000],
+            ],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+    }
+
+    /**
      * A posted invoice deleted through TransactionDeleter: its journal entry
      * and lines are gone, the audit rows about posting it point at nothing,
      * and the tombstone plus the deletion's audit row (whose auditable is the
@@ -232,6 +320,127 @@ final class AdversarialBackupFixture
         app(InvoicePoster::class)->post($mistake);
 
         app(TransactionDeleter::class)->delete($mistake->fresh(), 'Entered on the wrong customer');
+    }
+
+    /**
+     * Sales documents that record tax as another system charged it, posted: the
+     * prices_include_tax flag on all three, and on their lines a stated tax
+     * (positive, negative and zero, beside lines with none) and a discount held
+     * as an amount with no percentage. The tax code belongs to an agency of its
+     * own, so no return filed elsewhere in this fixture locks the dates.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function taxAsCharged(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+        $agency = app(SaveTaxAgency::class)->handle(['name' => 'Backup Shop Tax Agency']);
+
+        $code = fn (string $name, int $basisPoints): TaxCode => TaxCode::query()->create([
+            'code' => $name,
+            'name' => $name,
+            'rate_basis_points' => $basisPoints,
+            'agency_id' => $agency->id,
+            'applies_to' => TaxAppliesTo::Both,
+            'is_recoverable' => true,
+            'is_active' => true,
+        ]);
+        $first = $code('BKP-SHOP-5', 500);
+        $second = $code('BKP-SHOP-7', 700);
+        $date = now()->subDays(3)->toDateString();
+        $line = ['account_id' => $ctx['revenue']->id, 'tax_code_id' => $first->id];
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => $date,
+            'deposit_to_account_id' => $undeposited->id,
+            'reference' => 'ch_backup_shop',
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'Mugs', 'quantity' => 2, 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'secondary_tax_code_id' => $second->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+                [...$line, 'description' => 'Shipping', 'quantity' => 1, 'unit_price_cents' => 850, 'secondary_tax_code_id' => $second->id],
+                [...$line, 'description' => 'Gift wrap, untaxed by the shop', 'quantity' => 1, 'unit_price_cents' => 300, 'tax_override_cents' => 0],
+            ],
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => $date,
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'Wholesale order', 'quantity' => 3, 'unit_price_cents' => 10500, 'tax_override_cents' => 1501],
+                [...$line, 'description' => 'Loyalty credit', 'quantity' => 1, 'unit_price_cents' => -2100, 'tax_override_cents' => -99],
+            ],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+
+        $memo = app(SaveCreditMemo::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'credit_memo_date' => $date,
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'One returned', 'quantity' => 1, 'unit_price_cents' => 10500, 'line_discount_cents' => 500, 'tax_override_cents' => 476],
+            ],
+        ]);
+        app(CreditMemoPoster::class)->post($memo);
+    }
+
+    /**
+     * A sales receipt with one of its two lines refunded through
+     * RefundSalesReceipt: a posted credit memo that names the receipt, with
+     * the fund of the line it gives back, and the card refund that pays it.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function refundedSalesReceipt(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+        $fund = Fund::query()->create(['name' => 'Backup Refund Fund', 'fund_type' => FundType::Restricted, 'is_default' => false, 'is_active' => true]);
+        $line = ['account_id' => $ctx['revenue']->id, 'quantity' => 1, 'fund_id' => $fund->id];
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => $undeposited->id,
+            'reference' => 'ch_backup_refunded',
+            'lines' => [
+                [...$line, 'description' => 'Teapot', 'unit_price_cents' => 8000],
+                [...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250],
+            ],
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+
+        app(RefundSalesReceipt::class)->handle($receipt, [
+            'refund_date' => now()->subDays(2)->toDateString(),
+            'reference' => 're_backup_refunded',
+            'lines' => [[...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250]],
+        ]);
+    }
+
+    /**
+     * Two services given away: an invoice and a voided sales receipt, each
+     * posted with a total of 0.00, so every line of its journal entry (and of
+     * the reversal) is zero.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function salesForNothing(array $ctx): void
+    {
+        $lines = [['account_id' => $ctx['revenue']->id, 'description' => 'First visit, free', 'quantity' => 1, 'unit_price_cents' => 0]];
+
+        app(InvoicePoster::class)->post(app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => now()->subDays(3)->toDateString(),
+            'lines' => $lines,
+        ]));
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail()->id,
+            'lines' => $lines,
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+        app(SalesReceiptPoster::class)->void($receipt->fresh());
     }
 
     /**
@@ -606,6 +815,56 @@ final class AdversarialBackupFixture
 
         $employee = Contact::factory()->create(['company_id' => $company->id, 'display_name' => 'Backup Employee', 'is_employee' => true]);
         DB::table('contacts')->where('id', $employee->id)->update(['portal_password' => Hash::make('portal-secret')]);
+    }
+
+    private static function connectedApiKey(Company $company, User $owner): void
+    {
+        CompanyApiKey::mint($company, 'Backup Shop', $owner->id, ['sales:write', 'items:read'])['key']
+            ->forceFill(['connected_app_host' => 'shop.example:8443'])
+            ->save();
+    }
+
+    /**
+     * One record of each kind, so a table whose column a backup left out fails
+     * the round trip: the kinds the demo has none of are made here. Webhook
+     * endpoints aren't backed up.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function metadata(array $ctx): void
+    {
+        app(SaveAssetCategory::class)->handle(['name' => 'Backup vehicles']);
+        app(SaveDeposit::class)->handle([
+            'bank_account_id' => $ctx['bank']->id,
+            'deposit_date' => now()->subDays(3)->toDateString(),
+            'lines' => [['account_id' => $ctx['revenue']->id, 'amount_cents' => 2_500]],
+        ]);
+        app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => $ctx['bank']->id,
+            'lines' => [['account_id' => $ctx['revenue']->id, 'description' => 'Counter sale', 'quantity' => '1', 'unit_price_cents' => 4_000]],
+        ]);
+        app(SaveTaxReturnPayment::class)->handle([
+            'tax_return_id' => TaxReturn::query()->where('status', TaxReturnStatus::Filed)->orderBy('id')->firstOrFail()->id,
+            'payment_date' => now()->subDays(3)->toDateString(),
+            'direction' => TaxReturnPaymentDirection::Outgoing->value,
+            'bank_account_id' => $ctx['bank']->id,
+            'net_amount_cents' => 1_200,
+        ]);
+
+        foreach (array_keys(ApiTombstones::MODELS) as $model) {
+            if ($model === WebhookEndpoint::class) {
+                continue;
+            }
+
+            $model::query()->orderBy('id')->firstOrFail()->forceFill(['metadata' => [
+                'woo_order_id' => '10482',
+                'account_id' => (string) $ctx['bank']->id,
+                'note' => 'Café ☕ "quoted" \\ /',
+                'empty' => '',
+                '7' => ' spaces kept ',
+            ]])->save();
+        }
     }
 
     private static function emailedEstimate(Company $company, User $owner): void

@@ -2,12 +2,15 @@
 
 use Illuminate\Database\Eloquent\Builder;
 use App\Livewire\Concerns\DeletesListRecords;
+use App\Actions\MasterData\AddNovaScotiaHstCode;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\MasterData\SaveTaxCode;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\JurisdictionCapability;
+use App\Enums\PermissionAction;
 use App\Enums\TaxAppliesTo;
+use App\Livewire\Attributes\Requires;
 use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Account;
@@ -166,6 +169,21 @@ new #[Title('Tax codes')] class extends Component {
         Flux::toast(variant: 'success', text: __('Tax code saved.'));
     }
 
+    /**
+     * Add a 14% Nova Scotia code beside the old 15% one, which keeps its rate
+     * and its documents.
+     */
+    #[Requires(null, PermissionAction::Create)]
+    public function addNovaScotiaHstCode(AddNovaScotiaHstCode $add): void
+    {
+        $code = $add->handle($this->company);
+        unset($this->taxCodes, $this->outdatedNovaScotiaCode);
+
+        if ($code !== null) {
+            Flux::toast(variant: 'success', text: __('Tax code :code added.', ['code' => $code->label()]));
+        }
+    }
+
     public function openAgencyCreate(): void
     {
         $this->releaseAgencyEditLock();
@@ -314,6 +332,16 @@ new #[Title('Tax codes')] class extends Component {
     public function taxCodes()
     {
         return TaxCode::query()->with('agency')->orderBy('code')->get();
+    }
+
+    /**
+     * The organization's Nova Scotia code still charging the 15% that ended on
+     * April 1, 2025, while it has no 14% code.
+     */
+    #[Computed]
+    public function outdatedNovaScotiaCode(): ?TaxCode
+    {
+        return app(AddNovaScotiaHstCode::class)->outdatedCode($this->company);
     }
 
     #[Computed]
@@ -530,6 +558,22 @@ new #[Title('Tax codes')] class extends Component {
 
     <x-pages::settings.layout :heading="__('Tax codes')" :subheading="__('Sales tax codes applied to invoice and bill lines.')">
         <div class="space-y-8">
+            @if ($this->outdatedNovaScotiaCode)
+                <flux:callout icon="information-circle" data-test="nova-scotia-hst-notice">
+                    <flux:callout.heading>{{ __('Nova Scotia HST has been 14% since April 1, 2025') }}</flux:callout.heading>
+                    <flux:callout.text>
+                        {{ __('Your code :code still charges 15%. Add a 14% code for Nova Scotia: the old code, and the documents that use it, stay as they are. Items, contacts, accounts and recurring documents that fill in the old code keep it until you change them.', ['code' => $this->outdatedNovaScotiaCode->label()]) }}
+                        {{ __('HST is still 15% in New Brunswick, Newfoundland and Labrador, and Prince Edward Island, so keep the old code if you use it there. If you use it nowhere, make it inactive instead.') }}
+                    </flux:callout.text>
+                    <flux:error name="agency_id" />
+                    @callable($this, 'addNovaScotiaHstCode')
+                        <x-slot name="actions">
+                            <flux:button size="sm" wire:click="addNovaScotiaHstCode" data-test="add-nova-scotia-hst-code">{{ __('Add a 14% code') }}</flux:button>
+                        </x-slot>
+                    @endcallable
+                </flux:callout>
+            @endif
+
             <div>
                 <div class="mb-4 flex items-center justify-between">
                     <flux:heading>{{ __('Tax codes') }}</flux:heading>
@@ -598,13 +642,13 @@ new #[Title('Tax codes')] class extends Component {
                                 @endphp
                                 <tr data-test="agency-row">
                                     <td class="px-4 py-2">
-                                        {{ $a->name }}
+                                        {{ \App\Support\Locales::name($a->name) }}
                                         @if ($flatRateToday !== null)
                                             <flux:badge size="sm" color="blue" class="ml-1" data-test="agency-flat-rate-badge">{{ __('Flat Rate Scheme :rate%', ['rate' => FlatRateScheme::percent($flatRateToday)]) }}</flux:badge>
                                         @endif
                                     </td>
                                     <td class="px-4 py-2 font-mono text-muted-foreground">{{ $a->registration_number ?: '—' }}</td>
-                                    <td class="px-4 py-2 text-muted-foreground">{{ optional($a->payableAccount)->code }} — {{ optional($a->payableAccount)->name }}</td>
+                                    <td class="px-4 py-2 text-muted-foreground">{{ optional($a->payableAccount)->code }} — {{ optional($a->payableAccount)->displayName() }}</td>
                                     <td class="px-4 py-2 text-right">
                                         <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openAgencyEdit({{ $a->id }})" />
                                     </td>
@@ -636,7 +680,7 @@ new #[Title('Tax codes')] class extends Component {
                 <flux:select wire:model="f_agency_id" :label="__('Agency')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->agencies as $a)
-                        <flux:select.option :value="$a->id">{{ $a->name }}</flux:select.option>
+                        <flux:select.option :value="$a->id">{{ \App\Support\Locales::name($a->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
                 <flux:button variant="ghost" size="xs" icon="plus" class="mt-1.5" wire:click="openAgencyCreate" data-test="new-authority-inline">{{ __('New authority') }}</flux:button>
@@ -689,7 +733,7 @@ new #[Title('Tax codes')] class extends Component {
                 >
                     <flux:select.option value="">{{ __('Custom authority…') }}</flux:select.option>
                     @foreach ($this->authorityCatalog as $entry)
-                        <flux:select.option :value="$entry['key']">{{ $entry['name'] }}</flux:select.option>
+                        <flux:select.option :value="$entry['key']">{{ \App\Support\Locales::name($entry['name']) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @endunless

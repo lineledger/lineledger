@@ -2,6 +2,7 @@
 
 namespace App\Services\Migration\Importers;
 
+use App\Enums\AccountSubtype;
 use App\Enums\ItemType;
 use App\Models\Account;
 use App\Models\Company;
@@ -16,6 +17,30 @@ use Throwable;
 
 class ItemsImporter implements CompanyCsvImporter, Importer
 {
+    /**
+     * QuickBooks Desktop's item type names, as its item list exports them.
+     *
+     * @var array<string, string>
+     */
+    private const QUICKBOOKS_TYPES = [
+        'service' => 'service',
+        'inventory part' => 'inventory',
+        'inventory assembly' => 'inventory',
+        'non-inventory part' => 'non_inventory',
+        'non-inventory' => 'non_inventory',
+        'other charge' => 'other_charge',
+        'group' => 'bundle',
+        'subtotal' => 'subtotal',
+        'discount' => 'discount',
+        'payment' => 'payment',
+    ];
+
+    /**
+     * QuickBooks' other item types. Taxes are tax codes here and assets have a
+     * register of their own, so there is no item to make of these.
+     */
+    private const QUICKBOOKS_ONLY_TYPES = ['sales tax item', 'sales tax group', 'fixed asset'];
+
     public function __construct(protected CsvParser $parser) {}
 
     public function templateHeaders(): array
@@ -62,8 +87,11 @@ class ItemsImporter implements CompanyCsvImporter, Importer
         $errors = [];
         $preview = [];
         $createdIds = [];
+        $quickBooksOnly = [];
+        $percentages = [];
         $created = 0;
         $skipped = 0;
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['default_price', 'reorder_point']));
 
         $accountByCode = Account::withoutGlobalScopes()
             ->where('company_id', $company->id)
@@ -92,18 +120,33 @@ class ItemsImporter implements CompanyCsvImporter, Importer
 
         $validTypes = array_map(fn (ItemType $t) => $t->value, ItemType::cases());
 
-        $runner = function () use ($rows, $company, &$errors, &$preview, &$createdIds, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes): void {
+        $undepositedFundsId = Account::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->where('subtype', AccountSubtype::UndepositedFunds->value)
+            ->orderByDesc('is_system')
+            ->value('id');
+
+        $runner = function () use ($rows, $mark, $company, &$errors, &$preview, &$createdIds, &$quickBooksOnly, &$percentages, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes, $undepositedFundsId): void {
             foreach ($rows as $i => $row) {
                 $rowNum = $i + 2;
                 $name = $row['name'];
 
                 if (! $name) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'name is required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('name is required.')];
 
                     continue;
                 }
 
                 $sku = $row['sku'];
+
+                // A QuickBooks list normally has some. They are left out and named
+                // instead of holding up the rest of the list.
+                if (in_array(mb_strtolower((string) $row['type']), self::QUICKBOOKS_ONLY_TYPES, true)) {
+                    $quickBooksOnly[] = "{$name} ({$row['type']})";
+                    $preview[] = ['row' => $rowNum, 'sku' => $sku, 'name' => $name, 'action' => 'left out (no such item type)'];
+
+                    continue;
+                }
 
                 if ($sku && isset($seenSkus[$sku])) {
                     $skipped++;
@@ -123,10 +166,10 @@ class ItemsImporter implements CompanyCsvImporter, Importer
 
                 $type = $isInventory ? ItemType::Inventory : ItemType::Service;
                 if ($row['type']) {
-                    $typeValue = strtolower($row['type']);
+                    $typeValue = self::QUICKBOOKS_TYPES[mb_strtolower(trim($row['type']))] ?? strtolower($row['type']);
 
                     if (! in_array($typeValue, $validTypes, true)) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Unknown type '{$typeValue}'. Valid values: ".implode(', ', $validTypes)];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Unknown type \':type\'. Valid values: :values', ['type' => $typeValue, 'values' => implode(', ', $validTypes)])];
                     } else {
                         $type = ItemType::from($typeValue);
                     }
@@ -140,7 +183,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     }
 
                     if (! isset($accountByCode[$code])) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Account code '{$code}' for {$field} not found."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Account code \':code\' for :field not found.', ['code' => $code, 'field' => $field])];
 
                         return null;
                     }
@@ -156,10 +199,37 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                 $taxCodeId = null;
                 if ($row['default_tax_code']) {
                     if (! isset($taxCodeByCode[$row['default_tax_code']])) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Tax code '{$row['default_tax_code']}' not found."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Tax code \':code\' not found.', ['code' => $row['default_tax_code']])];
                     } else {
                         $taxCodeId = (int) $taxCodeByCode[$row['default_tax_code']];
                     }
+                }
+
+                // QuickBooks lists a percentage discount's "Amount or %" as e.g.
+                // "-10.0%"; a payment item lands in Undeposited Funds.
+                $isRate = str_ends_with((string) $row['default_price'], '%');
+                $ratePct = $isRate ? CsvParser::parseDecimal(rtrim($row['default_price'], '% '), 4, $mark) : null;
+                $priceCents = $isRate ? null : CsvParser::parseCents($row['default_price'], $mark);
+                $reorderPoint = CsvParser::parseDecimal($row['reorder_point'], 4, $mark);
+
+                $unreadable = CsvParser::unreadable($row, ['default_price' => $ratePct ?? $priceCents, 'reorder_point' => $reorderPoint]);
+
+                if ($unreadable !== null) {
+                    $errors[] = ['row' => $rowNum, 'message' => $unreadable];
+                }
+
+                // QuickBooks can charge a percentage with other items too, such as a
+                // fuel surcharge. There is no price to give those here, so they are
+                // left out and named instead of holding up the rest of the list.
+                if ($ratePct !== null && $type !== ItemType::Discount) {
+                    $percentages[] = "{$name} ({$row['default_price']})";
+                    $preview[] = ['row' => $rowNum, 'sku' => $sku, 'name' => $name, 'action' => 'left out (price is a percentage)'];
+
+                    if ($sku) {
+                        unset($seenSkus[$sku]);
+                    }
+
+                    continue;
                 }
 
                 // Resolve (or, on commit, auto-create) the category by name.
@@ -194,13 +264,15 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     'type' => $type,
                     'item_category_id' => $categoryId,
                     'track_inventory' => $tracksInventory,
-                    'income_account_id' => $incomeId,
+                    'income_account_id' => $type->requiresIncomeAccount() ? $incomeId : null,
                     'expense_account_id' => $expenseId,
                     'inventory_asset_account_id' => $tracksInventory ? $invAssetId : null,
                     'cogs_account_id' => $tracksInventory ? $cogsId : null,
-                    'default_price_cents' => CsvParser::parseCents($row['default_price']) ?? 0,
+                    'default_price_cents' => $type === ItemType::Discount ? abs($priceCents ?? 0) : ($priceCents ?? 0),
+                    'default_rate_pct' => $ratePct === null ? null : ltrim($ratePct, '-'),
+                    'deposit_account_id' => $type === ItemType::Payment ? $undepositedFundsId : null,
                     'default_tax_code_id' => $taxCodeId,
-                    'reorder_point' => $row['reorder_point'],
+                    'reorder_point' => $reorderPoint,
                     'qty_on_hand_cached' => 0,
                     'unit_cost_cents_cached' => 0,
                     'is_active' => true,
@@ -221,7 +293,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -231,6 +303,10 @@ class ItemsImporter implements CompanyCsvImporter, Importer
             errors: $errors,
             createdIds: $createdIds,
             summary: ['created' => $created, 'skipped_existing' => $skipped, 'rows' => count($rows)],
+            warnings: array_values(array_filter([
+                $quickBooksOnly === [] ? null : __('Left out, because LineLedger has no items of these QuickBooks types: :items. Set taxes up as tax codes, and add assets on the Fixed assets page.', ['items' => implode(', ', $quickBooksOnly)]),
+                $percentages === [] ? null : __('Left out, because only a discount can have a percentage for its price: :items. Add them yourself if you need them.', ['items' => implode(', ', $percentages)]),
+            ])),
         );
     }
 }

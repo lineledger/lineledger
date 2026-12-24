@@ -31,12 +31,18 @@
 
     <div class="charity">
         <strong>{{ $company->legal_name ?: $company->name }}</strong><br>
-        @if ($company->address_line1){{ $company->address_line1 }}, @endif{{ $company->address_city }} {{ $company->address_region }} {{ $company->address_postal_code }}<br>
-        Charity registration number: <strong>{{ $charityNumber }}</strong>
+        @if ($charityAddress !== ''){{ $charityAddress }}<br>@endif
+        Charity registration number: <strong>{{ $charityNumber ?? '—' }}</strong>
     </div>
 
     <div class="row"><span class="label">Receipt number:</span> {{ $receipt->receipt_no }}</div>
+    @if ($receipt->reissuedFrom)
+        <div class="row">This receipt cancels and replaces receipt number {{ $receipt->reissuedFrom->receipt_no }}.</div>
+    @endif
     <div class="row"><span class="label">Date receipt issued:</span> {{ $receipt->issued_date?->toDateString() ?? '—' }}</div>
+    @if ($issuedPlace !== null)
+        <div class="row"><span class="label">Location receipt issued:</span> {{ $issuedPlace }}</div>
+    @endif
     @if ($receipt->is_consolidated)
         <div class="row"><span class="label">Gifts received in:</span> {{ $receipt->consolidation_year }}</div>
     @else
@@ -45,8 +51,9 @@
 
     <div class="row" style="margin-top: 10px;">
         <span class="label">Donated by:</span> {{ $receipt->donor_name }}<br>
-        @if ($receipt->donor_line1){{ $receipt->donor_line1 }}<br>@endif
-        {{ $receipt->donor_city }} {{ $receipt->donor_region }} {{ $receipt->donor_postal_code }}
+        @foreach ($donorAddress as $line)
+            {{ $line }}<br>
+        @endforeach
     </div>
 
     <table>

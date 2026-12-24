@@ -9,6 +9,8 @@ use Illuminate\Validation\Rule;
 
 class StoreTaxReturnRequest extends FormRequest
 {
+    use AcceptsMetadata;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -48,7 +50,7 @@ class StoreTaxReturnRequest extends FormRequest
             // the scheme.
             'outside_scheme_journal_line_ids' => ['sometimes', 'array'],
             'outside_scheme_journal_line_ids.*' => ['integer'],
-            'adjustments' => ['sometimes', 'array'],
+            'adjustments' => ['sometimes', 'array', 'max:1000'],
             'adjustments.*.kind' => ['required', Rule::enum(TaxReturnAdjustmentKind::class)],
             'adjustments.*.account_id' => [
                 'required',

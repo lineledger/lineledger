@@ -8,6 +8,8 @@ use App\Enums\RecurrenceEndType;
 use App\Enums\RecurrenceFrequency;
 use App\Enums\RecurringAutomationMode;
 use App\Enums\RecurringDocumentType;
+use App\Enums\SalesDocumentKind;
+use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
@@ -18,8 +20,8 @@ use App\Models\Item;
 use App\Models\PaymentTerm;
 use App\Models\RecurringDocument;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
-use App\Services\Posting\TaxCalculator;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -31,6 +33,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Recurring')] class extends Component {
+    use ComputesSalesLines;
     use FillsLineTaxes;
     use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
@@ -120,7 +123,9 @@ new #[Title('Recurring')] class extends Component {
                 'tax' => 0,
                 'secondary_tax' => 0,
                 'total' => 0,
+                ...$this->specialLineState($l),
             ])->all();
+            $this->fillSalesLineAmounts();
 
             foreach (array_keys($this->lines) as $i) {
                 $this->recalcLine($i);
@@ -154,6 +159,7 @@ new #[Title('Recurring')] class extends Component {
             'tax' => 0,
             'secondary_tax' => 0,
             'total' => 0,
+            ...$this->specialLineDefaults(),
         ];
     }
 
@@ -169,6 +175,8 @@ new #[Title('Recurring')] class extends Component {
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void
@@ -180,6 +188,10 @@ new #[Title('Recurring')] class extends Component {
         }
 
         if (! str_ends_with($key, '.item_id')) {
+            if ($this->handleSalesLineUpdate($key)) {
+                return;
+            }
+
             $i = (int) explode('.', $key)[0];
 
             // The tax picker is a multi-select bound to tax_code_ids; fan the
@@ -211,6 +223,10 @@ new #[Title('Recurring')] class extends Component {
 
         if ($value) {
             $item = Item::find($value);
+
+            if (! $this->isBill() && $this->applySpecialSalesItem($i, $item)) {
+                return;
+            }
 
             if ($item) {
                 $this->lines[$i]['account_id'] = $this->isBill()
@@ -275,36 +291,6 @@ new #[Title('Recurring')] class extends Component {
         $this->fillBlankLineTaxes(TaxCode::defaultsForSales($contact?->default_tax_code_id, $contact?->default_secondary_tax_code_id));
     }
 
-    protected function recalcLine(int $i): void
-    {
-        $calc = app(TaxCalculator::class);
-
-        $line = $this->lines[$i];
-
-        $qty = $line['quantity'] === '' ? '0' : $line['quantity'];
-        $price = $line['unit_price'] === '' ? '0' : $line['unit_price'];
-
-        try {
-            $unitCents = Money::fromString($price)->cents;
-        } catch (\Throwable) {
-            $unitCents = 0;
-        }
-
-        $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
-        $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
-
-        // Keep the multi-select picker in step with the columns when a tax code
-        // is set indirectly (item/account/contact defaults, etc.).
-        $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
-
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, null, 0, null, $secondaryTaxCode);
-
-        $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
-        $this->lines[$i]['tax'] = $totals['tax_cents'];
-        $this->lines[$i]['secondary_tax'] = $totals['secondary_tax_cents'];
-        $this->lines[$i]['total'] = $totals['total_cents'];
-    }
-
     public function isBill(): bool
     {
         return $this->document_type === 'bill';
@@ -365,10 +351,12 @@ new #[Title('Recurring')] class extends Component {
             'max_occurrences' => ['nullable', 'required_if:end_type,after_occurrences', 'integer', 'min:1'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
-            'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
+            'lines.*.line_type' => ['nullable', 'string'],
+            'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
         ]);
@@ -391,10 +379,10 @@ new #[Title('Recurring')] class extends Component {
             'max_occurrences' => $validated['max_occurrences'] ?: null,
             'lines' => array_map(fn (array $line): array => [
                 'item_id' => $line['item_id'] ?? null,
-                'account_id' => $line['account_id'],
+                'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'quantity' => $line['quantity'],
-                'unit_price_cents' => Money::fromString($line['unit_price'])->cents,
+                ...$this->salesLinePriceFields($line),
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
             ], $validated['lines']),
@@ -435,7 +423,8 @@ new #[Title('Recurring')] class extends Component {
     #[Computed]
     public function itemOptions()
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
+        return Item::query()
+            ->when($this->isBill(), fn ($q) => $q->purchasable(), fn ($q) => $q->allowedOn(SalesDocumentKind::RecurringDocument))->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
     }
 
     #[Computed]
@@ -560,7 +549,7 @@ new #[Title('Recurring')] class extends Component {
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
         </div>
@@ -656,7 +645,8 @@ new #[Title('Recurring')] class extends Component {
                 <tbody class="lg:divide-y lg:divide-border">
                     <x-account-combo.options key="accounts" :options="$this->accountOptions" />
                     @foreach ($lines as $i => $line)
-                        <tr wire:key="line-{{ $i }}" data-test="recurring-line-row" class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0">
+                        @php($lineType = $line['line_type'] ?? 'standard')
+                        <tr wire:key="line-{{ $i }}" data-test="recurring-line-row" data-line-type="{{ $lineType }}" @class(['block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0', 'bg-muted/60' => $lineType === 'subtotal'])>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
                                 <x-line-item-combo :index="$i" :items="$this->itemOptions" />
@@ -667,24 +657,30 @@ new #[Title('Recurring')] class extends Component {
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Account') }}</span>
-                                <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                @if (in_array($lineType, ['standard', 'discount'], true))
+                                    <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                @endif
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Qty') }}</span>
-                                <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                @if ($lineType === 'standard')
+                                    <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                @endif
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
-                                <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-sales-line.rate :index="$i" :line="$line" test="line-unit-price" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
                                 @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
+                                @if (in_array($lineType, ['standard', 'discount'], true))
                                 <x-tax-picker model="lines.{{ $i }}.tax_code_ids" :options="$this->taxCodeOptions" :selected="$selectedTaxIds" size="sm" test="line-tax" />
+                                @endif
                             </td>
                             <td class="flex items-center justify-between px-2 py-1 font-mono lg:table-cell lg:py-2 lg:text-right" data-test="line-total">
                                 <span class="text-xs font-medium text-muted-foreground lg:hidden">{{ __('Amount') }}</span>
-                                <span>{{ number_format($line['total'] / 100, 2) }}</span>
+                                <x-sales-line.amount :line="$line" />
                             </td>
                             <td class="block px-2 pt-2 text-right lg:table-cell lg:p-2">
                                 <flux:button variant="ghost" size="sm" icon="x-mark" type="button" tabindex="-1" wire:click="removeLine({{ $i }})">

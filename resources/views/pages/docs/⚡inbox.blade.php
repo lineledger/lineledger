@@ -20,7 +20,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/inbox/review-queue.png') }}"
-            alt="{{ __('The Inbox review queue with a drag-and-drop zone above a table of staged documents showing their source, vendor, total, and status badges, with Review and Dismiss buttons') }}"
+            alt="{{ __('The Inbox review queue with a drag-and-drop zone above the Active and Dismissed switch and a table of staged documents showing their source, vendor, total, and status badges, with Review, Dismiss, and Delete buttons') }}"
             caption="{{ __('The Inbox review queue. Drop files in the zone at the top; items appear below and update on their own while they are being read. A Promoted row stays listed until you dismiss it.') }}"
         />
 
@@ -42,7 +42,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('What the status badges mean') }}">
-            {{ __('Pending and Reading… mean the document is queued or being read. Needs review means it is ready for you — it is the only status that shows a Review button. Promoted means you have already turned it into a document; the row stays in the queue with a green badge until you dismiss it. Failed means the reading job itself crashed or timed out: the row offers only Dismiss, so dismiss it and upload the file again. A document the app simply could not make sense of does not fail — it still reaches Needs review, but with nothing read off it (the date starts at today and the amount at zero) and no notice on the review screen to say so, so enter the details by hand.') }}
+            {{ __('Pending and Reading… mean the document is queued or being read. Needs review means it is ready for you — it is the only status that shows a Review button. Promoted means you have already turned it into a document; the row stays in the queue with a green badge until you dismiss it. Failed means the reading job itself crashed or timed out: the row offers only Dismiss and Delete, so delete it and upload the file again. A document that could not be read does not fail — it still reaches Needs review, but with nothing read off it (the date starts at today and the amount at zero), so enter the details by hand. When the reading service could not be reached or returned an error, a notice at the top of the review screen says so; when it simply could not make sense of the document, there is no notice.') }}
         </x-docs.callout>
 
         {{-- ───────────────────── Reading receipts automatically ───────────────────── --}}
@@ -55,12 +55,12 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Sign in as the Owner, or as someone whose role can change organization settings (Full Access) — anyone else is refused Settings → Inbox email with a “403” page.') }}</li>
             <li>{{ __('Open Settings → Inbox email. It is not listed in the Settings menu: go to /settings/inbox-email directly, or follow the Open inbox settings link in the Auto-fill is off notice on a review screen — the link appears only when the switch that is off is your organization’s.') }}</li>
-            <li>{{ __('Switch on Read receipts automatically.') }}</li>
+            <li>{{ __('Switch on Read receipts automatically. The switch is only there when the person who runs your server has enabled automatic reading.') }}</li>
             <li>{{ __('Select the Save button beneath the switch — each switch on this page has its own Save.') }}</li>
         </ol>
 
         <x-docs.callout type="note" heading="{{ __('Reading is doubly opt-in') }}">
-            {{ __('Documents are only ever sent for automatic reading when two switches agree: the person who runs your server has to enable the feature there (and supply an AI key), and your organization has to flip its own Read receipts automatically switch. Until both are on, nothing leaves your books for analysis and every document simply waits in Needs review for you to fill in.') }}
+            {{ __('Documents are only ever sent for automatic reading when two switches agree: the person who runs your server has to enable the feature there (and supply an AI key), and your organization has to flip its own Read receipts automatically switch. Your organization’s Allow AI features switch, on by default on its edit page under Settings → Organizations, has to be on too: while it is off, Read receipts automatically has no effect. Until all of them are on, nothing leaves your books for analysis and every document simply waits in Needs review for you to fill in.') }}
         </x-docs.callout>
 
         <flux:text>
@@ -98,7 +98,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What your operator has to set up') }}">
-            {{ __('Email forwarding depends on two things only the person who runs your server can configure: an inbound mail domain and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but the secret is not, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check both; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all four are listed under Optional subsystems in the LineLedger README.') }}
+            {{ __('Email forwarding depends on three things only the person who runs your server can configure: inbound email itself, an inbound mail domain, and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but inbound email is off or the secret is missing, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check all three; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_EMAIL_ENABLED, INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all five are listed under Optional subsystems in the LineLedger README.') }}
         </x-docs.callout>
 
         {{-- ───────────────────── Review and promote an item ───────────────────── --}}
@@ -109,7 +109,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/inbox/item-review.png') }}"
-            alt="{{ __('The review screen with the receipt preview on the left, the Create as, Vendor / payee, Contact, and Date fields on the right, a Category suggestion line, and the line grid with Category account, Description, Amount, Tax, and Total columns') }}"
+            alt="{{ __('The review screen with the receipt preview on the left, the Create as, Vendor / payee, Contact, Currency, and Date fields on the right, a Category suggestion line, and the line grid with Category account, Description, Amount, Tax, and Total columns') }}"
             caption="{{ __('The review screen. Check the figures we read against the document, fill in anything missing, then create the draft.') }}"
         />
 
@@ -117,6 +117,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('In Create as, choose what to build: Vendor bill (something you will pay later), Expense (paid now), Employee reimbursement (money an employee or owner is owed back), or Match a bank transaction (record the receipt against an imported statement line — see A bank match posts immediately below).') }}</li>
             <li>{{ __('Check the Vendor / payee name. Below it, a bill needs a Contact, narrowed to contacts marked as vendors, with an Add a vendor link if there are none yet. A reimbursement needs an Employee / owner — the same field, relabelled and narrowed to contacts marked as employees, with an Add an employee link if there are none yet. An expense can stand on the typed payee name alone, and a bank match has no contact field.') }}</li>
+            <li>{{ __('If a currency was read and it could be another than your home currency, a Currency box shows it. A bill has to be in its vendor’s currency and a reimbursement in the employee’s, so no draft is created while they differ: choose a contact who uses that currency (the list shows the currency of those who don’t use yours), or correct the Currency and enter the amounts in it.') }}</li>
             <li>{{ __('Check the Date, correcting it if it was misread — a click anywhere in the field opens the calendar. There is no Date on a bank match: the transaction’s own date is used.') }}</li>
             <li>{{ __('On each line, set the Category account the spend should land in — for example Office Supplies or Meals & Entertainment — a Description (it is carried onto the draft’s line and, once posted, into the journal entry), the pre-tax Amount, and the Tax. The Tax menu lets you tick up to two codes (for example GST and PST), and each is shown on its own row in the totals; the box beneath it shows the calculated tax as a placeholder and accepts a typed figure when the receipt says otherwise. Use Add line to split one receipt across several categories, and the × at the end of a line to remove it.') }}</li>
             <li>{{ __('For an expense, also choose Paid from — the same accounts the New expense form offers: a bank or credit-card account, or one switched on with Use to pay expenses in the Chart of Accounts, such as a Shareholder Loan or petty cash. For a bank match, pick the Bank transaction to clear.') }}</li>

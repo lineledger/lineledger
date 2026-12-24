@@ -2,19 +2,25 @@
 
 namespace App\Actions\Sales;
 
+use App\Enums\SalesDocumentKind;
 use App\Enums\SalesReceiptStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
-use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
+use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
-use App\Services\Posting\TaxCalculator;
+use App\Services\Posting\SalesReceiptRefunds;
 use App\Services\Tax\TaxAgencyGuard;
+use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Builds or updates a sales-receipt header and its line items, recalculating
@@ -33,19 +39,36 @@ use Illuminate\Support\Facades\DB;
  *   fx_rate:              ?string (foreign receipt only: its own exchange rate, home
  *                                 units per 1 foreign unit; null → keep the saved rate,
  *                                 or lock the rate on file when it first posts)
+ *   prices_include_tax:   ?bool   (the lines' prices are gross and the tax is taken out
+ *                                 of them; absent or null → false on a new receipt,
+ *                                 unchanged on an existing one)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string, service_date: ?string,
  *     quantity: string|int|float, unit_price_cents: int, line_discount_cents: ?int,
- *     line_discount_pct: ?string, tax_code_id: ?int, class_id: ?int, location_id: ?int,
- *     fund_id: ?int
+ *     line_discount_pct: ?string, tax_code_id: ?int, tax_override_cents: ?int,
+ *     secondary_tax_code_id: ?int, secondary_tax_override_cents: ?int,
+ *     class_id: ?int, location_id: ?int, fund_id: ?int
  *   }>
+ *
+ * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
+ * amount off the line. tax_override_cents / secondary_tax_override_cents, when
+ * non-null, is the tax for that tax code as stated ({@see SalesLineBuilder}).
  */
 final class SaveSalesReceipt
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved. Null
+     * clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['contact_id', 'payment_method_id', 'reference', 'memo'];
+
     public function __construct(
+        protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
-        protected TaxCalculator $taxCalculator,
         protected FixedExchangeRate $fixedRates,
+        protected DepositedReceipts $depositedReceipts,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -53,9 +76,22 @@ final class SaveSalesReceipt
      */
     public function handle(array $data, ?SalesReceipt $receipt = null): SalesReceipt
     {
-        return DB::transaction(function () use ($data, $receipt): SalesReceipt {
+        $existing = $receipt && $receipt->exists ? $receipt : null;
+
+        // An edit begins by locking the receipt's row, as a deposit does before
+        // it takes the receipt, so one can't take it halfway through. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): SalesReceipt {
+            if ($existing?->status === SalesReceiptStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
             $company = app('current_company');
             $receiptDate = CarbonImmutable::parse($data['receipt_date']);
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'] ?? null,
@@ -76,10 +112,17 @@ final class SaveSalesReceipt
             // A sales receipt keeps the currency it was created in. A rate sent
             // with it is this receipt's own; one already saved stays unless
             // replaced, and can't be while a deposit holds the receipt.
-            $existing = $receipt && $receipt->exists ? $receipt : null;
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
+
+            $this->ensureAccountTakesCurrency($company, $data['deposit_to_account_id'], $currencyCode);
+
+            // What a deposit holding this receipt has banked: its total, out of
+            // the account it was received into.
+            $totalBefore = (int) $existing?->total_cents;
+            $accountBefore = (int) $existing?->deposit_to_account_id;
+            $customerBefore = (int) $existing?->contact_id;
 
             $header += DocumentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
@@ -87,6 +130,11 @@ final class SaveSalesReceipt
                 $existing?->getAttribute('fx_rate'),
                 fixedReason: $this->fixedRates->reason($existing),
             );
+
+            // Read before the header and the lines they depend on are rewritten.
+            $kept = KeptLineAmounts::of($existing);
+            $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $header['prices_include_tax'] = $pricesIncludeTax;
 
             if ($existing) {
                 $receipt = $existing;
@@ -102,63 +150,72 @@ final class SaveSalesReceipt
                 ]);
             }
 
+            $receipt->rememberTaxCodesBeingReplaced();
+            app(LinesBeforeEdit::class)->note($receipt);
             $receipt->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $receipt->wasRecentlyCreated) {
+                $receipt->bumpRowVersion();
+            }
 
-            foreach (array_values($data['lines']) as $index => $line) {
-                $taxCode = isset($line['tax_code_id'])
-                    ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['tax_code_id'])
-                    : null;
-
-                $secondaryTaxCode = isset($line['secondary_tax_code_id'])
-                    ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['secondary_tax_code_id'])
-                    : null;
-
-                $totals = $this->taxCalculator->line(
-                    (string) $line['quantity'],
-                    (int) $line['unit_price_cents'],
-                    $taxCode,
-                    (int) ($line['line_discount_cents'] ?? 0),
-                    $line['line_discount_pct'] ?? null,
-                    0,
-                    null,
-                    $secondaryTaxCode,
-                );
-
-                $receipt->lines()->create([
-                    'description' => $line['description'] ?? null,
-                    'service_date' => ! empty($line['service_date'])
-                        ? CarbonImmutable::parse($line['service_date'])->toDateString()
-                        : null,
-                    'quantity' => $line['quantity'],
-                    'unit_price_cents' => (int) $line['unit_price_cents'],
-                    'line_discount_cents' => $totals['discount_cents'],
-                    'line_discount_pct' => $line['line_discount_pct'] ?? null,
-                    'account_id' => $line['account_id'],
-                    'item_id' => $line['item_id'] ?? null,
-                    'tax_code_id' => $taxCode?->id,
-                    'secondary_tax_code_id' => $secondaryTaxCode?->id,
-                    'line_subtotal_cents' => $totals['subtotal_cents'],
-                    'line_tax_cents' => $totals['tax_cents'],
-                    'secondary_tax_cents' => $totals['secondary_tax_cents'],
-                    'line_total_cents' => $totals['total_cents'],
-                    'line_order' => $index,
-                    'class_id' => $line['class_id'] ?? null,
-                    'location_id' => $line['location_id'] ?? null,
-                    'fund_id' => $line['fund_id'] ?? null,
-                ]);
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id'], $pricesIncludeTax, $kept) as $row) {
+                $receipt->lines()->create($row);
             }
 
             $receipt->refresh();
             $receipt->recalculateTotals();
 
-            // Rejected inside this transaction: a posted receipt whose tax has no
-            // agency could not be reposted, so nothing is written.
-            if ($receipt->journal_entry_id !== null) {
-                TaxAgencyGuard::ensureSaleTaxCanPost($receipt->lines);
+            // Refused inside this transaction, so an edit that would leave a
+            // deposit banking another amount than the receipt's writes nothing.
+            if ($existing) {
+                $this->depositedReceipts->ensureUnchangedWhileHeld($receipt, $totalBefore, $accountBefore);
+
+                // Nor may it shrink below what has been refunded from it: the
+                // refunds would pay back more than the sale took in. Nor move
+                // past the day it was refunded, nor to another customer.
+                $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+                $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
+
+                if ((int) $receipt->contact_id !== $customerBefore) {
+                    $this->salesReceiptRefunds->ensureCustomerKeepsRefunds($receipt);
+                }
+
+                // Nor may a posted one be left with tax that has no agency: it
+                // could not be reposted.
+                if ($receipt->journal_entry_id !== null) {
+                    TaxAgencyGuard::ensureSaleTaxCanPost($receipt->lines);
+                }
             }
 
             return $receipt;
-        });
+        }, rerun: true);
+    }
+
+    /**
+     * A bank account in a foreign currency only takes a sale in that currency.
+     * Every line on such an account has to carry its currency, rate and foreign
+     * amount, or revaluation books its home balance away as an unrealized loss,
+     * and the receipt's entry can only supply those in the receipt's own
+     * currency. (A foreign sale into a home-currency account is fine: it lands
+     * at its home value.)
+     *
+     * @throws ValidationException
+     */
+    protected function ensureAccountTakesCurrency(Company $company, mixed $accountId, ?string $currencyCode): void
+    {
+        $accountCurrency = AccountForeignCurrency::of($company, $accountId);
+        $receiptCurrency = mb_strtoupper((string) ($currencyCode ?? $company->currency_code));
+
+        if ($accountCurrency === null || $accountCurrency === $receiptCurrency) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'deposit_to_account_id' => __('That account is in :currency, so it can only take a sale in :currency. This sales receipt is in :receipt: choose an account in :receipt, or one in the home currency.', [
+                'currency' => $accountCurrency,
+                'receipt' => $receiptCurrency,
+            ]),
+        ]);
     }
 
     /**

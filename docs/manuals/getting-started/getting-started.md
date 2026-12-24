@@ -2,7 +2,7 @@
 
 This guide walks you through your first month of bookkeeping in LineLedger, from a brand-new account to a reconciled bank statement and a clean set of month-end reports.
 
-*Written for LineLedger 1.5.2 (December 2026).*
+*Written for LineLedger 1.6.0 (December 2026).*
 
 We follow a small, real-world story: the **Edgemont Photo Club**, an unincorporated association in North Vancouver, British Columbia. Riley Park, the club's volunteer treasurer, sets the club up in LineLedger on January 1, 2026. During January the club:
 
@@ -17,7 +17,7 @@ By January 31 the club's books show exactly what happened: **$10 of membership r
 
 Nothing in this guide requires an accounting background. Where a bookkeeping idea matters (and only where it matters), a short *Why this matters* note explains it in plain language.
 
-> **Note.** LineLedger's interface says **organization** for what accountants might call the company, entity, or society — though a few screens, such as the last step of the setup wizard, still say *company*. They are the same thing. This guide says organization throughout.
+> **Note.** LineLedger's interface says **organization** for what accountants might call the company, entity, or society. They are the same thing, and this guide says organization throughout.
 
 > **Tip.** Every number, name, and date in this guide comes from a real LineLedger session — the screenshots are unretouched. Follow along with your own club's details and your screens will match. The only dates that won't are the ones LineLedger takes from the real calendar: the months on the dashboard's cash-flow chart and the moment a reconciliation is completed follow the day you do the work — December 2026, for these screenshots.
 
@@ -29,7 +29,7 @@ Everything starts at the registration page. If your club is self-hosting LineLed
 
 On the login page, click **Sign up** next to *Don't have an account?* (or browse to `/register`). On *Create an account*, fill in your name, email address, and a password (twice, to confirm it). Tick the box agreeing to the Terms of Service and Privacy Policy and click **Create account**.
 
-Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.5.2 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
+Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.6.0 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running. Once you're logged in, **Settings → About** shows it too, with its release date.
 
 > **Note.** On the hosted LineLedger service, which runs a separate site for each country, a banner along the bottom of the sign-in pages may offer to take you to another country's site. A Canadian club belongs on the Canada site, so accept the offer only if it's pointing you there. A self-hosted server, like the one in these screenshots, never shows the banner.
 
@@ -47,6 +47,8 @@ Before you can set up an organization, LineLedger checks that the email address 
 ## The setup wizard
 
 Once your email is verified, a new account with no organizations lands directly in the eight-step setup wizard, *Setup your organization*. The steps are listed down the left side — Organization info, Organization, Industry & accounts, Features, Sales tax, How to start, Review accounts, and Confirm — and the headings below use the same names. Each one is a quick decision, and the wizard tells you when something can be changed later.
+
+A line under the heading is for people an organization has already invited: open the **Accept invitation** link in the email they sent you instead of setting up an organization of your own. Riley is starting the club's books, so it doesn't apply here.
 
 ![The setup wizard](images/02-wizard-welcome.png)
 *Figure 2 — The setup wizard. Eight small steps, most with sensible defaults.*
@@ -120,7 +122,7 @@ Under *Review your chart of accounts*, the wizard shows the chart it's about to 
 
 ## Step 8 — Confirm
 
-The last panel, *Ready to create your company*, sums up the choices that shape your books: **Company** Edgemont Photo Club, **Jurisdiction** Canada · CAD, **Organization** Club / Association, **Legal structure** Unincorporated association, **Contribution method** Deferral method, and **Chart of accounts** Non-profit · 28 accounts. Check it over and click **Create organization**.
+The last panel, *Ready to create your organization*, sums up the choices that shape your books: **Organization name** Edgemont Photo Club, **Jurisdiction** Canada · CAD, **Organization type** Club / Association, **Legal structure** Unincorporated association, **Contribution method** Deferral method, and **Chart of accounts** Non-profit · 28 accounts. Check it over and click **Create organization**.
 
 ![Step 8 review](images/10-wizard-review.png)
 *Figure 10 — Ready to create: Canada · CAD, Club / Association, Unincorporated association, Deferral method, Non-profit · 28 accounts.*
@@ -181,7 +183,7 @@ action menu offers the same *View ledger*). Come back after the reconciliation c
 
 *Figure 12 — The full chart: 28 accounts, all at 0.00. The Equity section holds the net-asset accounts: Opening Balance Net Assets, Unrestricted Net Assets, Restricted Net Assets, and the system Net Assets account.*
 
-> **Note.** The club's chequing account starts at **$0.00** because the club is starting fresh. If your club already has money in the bank, the organization's owner can open **Accounting → Opening balances**, set the as-of date to the day before your LineLedger start date (December 31, 2025, for a club starting on January 1, 2026), and enter the bank balance against 1000 Chequing on the *Trial balance* tab; LineLedger posts the opening entry for you. The in-app *Opening balances* guide walks through it.
+> **Note.** The club's chequing account starts at **$0.00** because the club is starting fresh. If your club already has money in the bank, the organization's owner can open **Accounting → Opening balances**, set *As of* to the day before your LineLedger start date (December 31, 2025, for a club starting on January 1, 2026; the field opens at your last fiscal year-end), and enter the bank balance against 1000 Chequing on the *Trial balance* tab; LineLedger posts the opening entry for you. The in-app *Opening balances* guide walks through it.
 
 ## Adding an account you need
 
@@ -265,6 +267,8 @@ Two things to set, because the club is backdating to the day Alex actually joine
 
 1. **Date**: 2026-01-05
 2. **Due date**: 2026-01-05 *(the level's terms are "due on receipt")*
+
+Leave **Amounts include tax**, above the lines, unticked. It is for prices that already have sales tax in them, and the club charges none.
 
 ![Draft dues invoice](images/19-invoice-draft.png)
 *Figure 19 — The drafted invoice: one line, "Membership dues: Founding Member", $10.00 to account 4200. The totals read Tax 0.00 — the club charges no GST or PST.*
@@ -426,10 +430,10 @@ Click **Reconcile now**.
 
 ## The proof
 
-LineLedger files the reconciliation and brings you back to the *Reconcile* page: a *Reconciliation complete.* message pops up, the line under the heading now reads *Last reconciled on Jan 31, 2026*, and the January statement is listed below. Click its **2026-01-31** row to open the permanent record, *Reconciliation #1*: balances, the service charge, who completed it and when, and every item cleared. You can attach the bank statement PDF right on this page — future-you will be glad it's there — and **Download** saves the record as PDF, CSV, or Excel.
+LineLedger files the reconciliation and brings you back to the *Reconcile* page: a *Reconciliation complete.* message pops up, the line under the heading now reads *Last reconciled on Jan 31, 2026*, and the January statement is listed below. Click its **2026-01-31** row to open the permanent record, headed *Bank reconciliation*: balances, the service charge, who completed it and when, and every item cleared. You can attach the bank statement PDF right on this page — future-you will be glad it's there — and **Download** saves the record as PDF, CSV, or Excel.
 
 ![Completed reconciliation](images/28-reconciliation-done.png)
-*Figure 28 — Reconciliation #1, completed. Difference $0.00, one deposit and one payment cleared, statement attachable below. The Completed stamp is the real moment Reconcile now was clicked — here, the day these screenshots were taken.*
+*Figure 28 — The bank reconciliation, completed. Difference $0.00, one deposit and one payment cleared, statement attachable below. The Completed stamp is the real moment Reconcile now was clicked — here, the day these screenshots were taken.*
 
 The service charge's ledger entry, which LineLedger posted from the dialog:
 
@@ -443,9 +447,9 @@ The service charge's ledger entry, which LineLedger posted from the dialog:
 With January reconciled, the reports almost write the treasurer's report for you. Open **Reports → All Reports** in the sidebar to see everything available — type in *Search reports…* to find one by name, or star a report to pin it to the sidebar. The four below are the monthly staples for a membership club.
 
 ![Reports hub](images/34-reports-hub.png)
-*Figure 29 — The reports hub. Company & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
+*Figure 29 — The reports hub. Organization & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
 
-> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it. Amounts follow the *Money format* beside them: left on *Automatic*, a French PDF writes 1 234,56 $ and an English one $1,234.56.
+> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it. Amounts follow the *Money format* beside them: left on *Automatic*, a French PDF writes 1 234,56 $ and an English one $1,234.56.
 
 ## Balance sheet — what the club has
 
@@ -489,20 +493,21 @@ January is closed: invoiced, collected, deposited, reconciled, and reported. A f
 - **Invite the executive.** *Settings → Users and roles* → **Invite user** brings in the president or a co-signer with a role that matches what they should see — *View-only* for the board, *Bookkeeper* for a co-treasurer.
   From then on, only one person edits a record at a time: open an invoice a colleague already
   has open and LineLedger shows who is editing it instead of the form, until they're done (an
-  Owner or Admin can take over if they've walked away) — so two treasurers can never overwrite
+  Owner, or anyone whose role allows it, can take over if they've walked away) — so two treasurers can never overwrite
   each other's work.
 - **Close the month.** Once January is reconciled, the owner can lock it: open the organization
   under *Settings → Organizations* and click **Close the books**. Set the lock date to
-  January 31 and choose a mode. **Block** refuses any new, edited or voided transaction dated on
-  or before it, though an Owner or Admin can override a single transaction with their password.
-  **Warn** lets the person entering it go ahead after confirming.
+  January 31, choose a mode and confirm with your password. **Block** refuses any new, edited,
+  voided or deleted transaction dated on or before it, though an Owner, or anyone whose role
+  allows changes in a closed period, can override it for a single transaction with their password.
+  **Warn and confirm** lets the person entering it go ahead after confirming.
 - **Import the bank statement.** *Actions → Import statement* on the bank register accepts
   CSV, Excel, OFX/QFX/QBO and PDF statement files, matches each line against the books, and
   learns your payees, vendors, bills and tax codes as you confirm them, so reconciliation gets
   even faster.
 - **Donations & grants.** When the club starts fundraising, enable the *Donations & grants* feature in settings — the chart already has the accounts waiting.
-- **In-app documentation.** The *Docs* section inside LineLedger covers every module in this
-  guide and the ones you haven't met yet — *Opening balances* for a club that isn't starting
+- **In-app documentation.** *Documentation*, in the menu under your name at the foot of the
+  sidebar, covers every module in this guide and the ones you haven't met yet — *Opening balances* for a club that isn't starting
   from zero, *Insights*, and *Self-hosting & upgrades* for whoever runs your server.
 
 # Appendix A — January at a Glance
@@ -551,6 +556,8 @@ Four documents touched the books in January. Here is each one's journal entry �
 
 *The $10 reached the bank.*
 
+<div style="break-before: page;"></div>
+
 **January 31 — Bank service charge (posted from the reconciliation dialog)**
 
 | Account | Debit | Credit |
@@ -573,4 +580,4 @@ Four documents touched the books in January. Here is each one's journal entry �
 
 Every entry above is also visible inside LineLedger — each posted document links to its GL entry (you saw *JE-000001* on the invoice page), and every posting is recorded in a tamper-evident audit log. The books don't just balance; they can prove it.
 
-*This guide was produced against LineLedger 1.5.2 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*
+*This guide was produced against LineLedger 1.6.0 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*

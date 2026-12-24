@@ -14,8 +14,8 @@
                         <div class="flex items-center justify-end gap-2">
                             @php $schedule = $this->scheduleForReport($report->id); @endphp
                             @if ($schedule)
-                                <flux:badge :color="$schedule->is_active ? 'sky' : 'amber'" size="sm" data-test="schedule-badge">
-                                    {{ $schedule->is_active ? __('Scheduled').' · '.mb_strtolower($schedule->frequency->label()) : __('Schedule paused') }}
+                                <flux:badge :color="$this->sends($schedule) ? 'sky' : 'amber'" size="sm" data-test="schedule-badge">
+                                    {{ $this->sends($schedule) ? __('Scheduled').' · '.mb_strtolower($schedule->frequency->label()) : __('Schedule paused') }}
                                 </flux:badge>
                                 <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="deleteSchedule({{ $schedule->id }})" wire:confirm="{{ __('Remove this email schedule?') }}" data-test="schedule-delete" />
                             @endif
@@ -25,7 +25,7 @@
                             @if ($url)
                                 <flux:button size="xs" variant="primary" icon="play" :href="$url" wire:navigate data-test="memorized-run">{{ __('Run') }}</flux:button>
                             @else
-                                <flux:tooltip :content="__('This report is no longer available for this company\'s current settings.')">
+                                <flux:tooltip :content="__('This report is no longer available for this organization\'s current settings.')">
                                     <flux:badge color="zinc" size="sm" data-test="memorized-unavailable">{{ __('Unavailable') }}</flux:badge>
                                 </flux:tooltip>
                             @endif

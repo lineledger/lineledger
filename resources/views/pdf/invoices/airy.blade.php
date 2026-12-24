@@ -173,7 +173,7 @@
                         <tr><td class="k label">{{ __('Due date') }}</td><td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td></tr>
                     @endif
                     @if ($invoice->terms)
-                        <tr><td class="k label">{{ __('Terms') }}</td><td>{{ $invoice->terms->name }}</td></tr>
+                        <tr><td class="k label">{{ __('Terms') }}</td><td>{{ \App\Support\Locales::name($invoice->terms->name) }}</td></tr>
                     @endif
                     @if (filled($invoice->customer_po))
                         <tr><td class="k label">{{ __('P.O. #') }}</td><td>{{ $invoice->customer_po }}</td></tr>
@@ -217,11 +217,13 @@
             </tr>
         </thead>
         <tbody>
+            {{-- Where prices include tax, each amount is the gross one its rate multiplies out to. --}}
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines, withTax: (bool) $invoice->prices_include_tax); @endphp
             @foreach ($invoice->lines as $line)
                 @if ($settings->hide_zero_qty_lines && (float) $line->quantity == 0.0 && (int) $line->line_subtotal_cents === 0)
                     @continue
                 @endif
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     <td>
                         @if ($showItem && $line->item)
                             <div class="item">{{ $line->item->name }}</div>
@@ -234,20 +236,24 @@
                         @endif
                     </td>
                     @if ($showTax) <td>{{ optional($line->taxCode)->label() }}</td> @endif
-                    @if ($showQty) <td>{{ $qty($line->quantity) }}</td> @endif
+                    @if ($showQty) <td>{{ \App\Support\Sales\LineDisplay::quantity($line, $qty) }}</td> @endif
                     @if ($showRate)
                         <td class="num">
-                            {{ $money((int) $line->unit_price_cents) }}
+                            {{ \App\Support\Sales\LineDisplay::rate($line, $money) }}
                             @if ($line->line_discount_cents)
                                 <div style="font-size: 9px;">{{ __('less :amt disc', ['amt' => $money((int) $line->line_discount_cents)]) }}</div>
                             @endif
                         </td>
                     @endif
-                    <td class="num">{{ $money((int) $line->line_subtotal_cents) }}</td>
+                    <td class="num">{{ $money($lineAmounts[$loop->index]) }}</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
+
+    @if ($invoice->prices_include_tax)
+        <div style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
 
     <div class="dotted"></div>
 
@@ -278,10 +284,10 @@
                     @if ($hasTax || $hasDiscount)
                         <tr><td class="k">{{ __('Subtotal') }}</td><td class="v">{{ $money((int) $invoice->subtotal_cents) }}</td></tr>
                         @if ($hasDiscount)
-                            <tr><td class="k">{{ __('Discount') }}</td><td class="v">-{{ $money((int) $invoice->document_discount_cents) }}</td></tr>
+                            <tr><td class="k">{{ __('Discount') }}</td><td class="v">{{ $money(-$invoice->document_discount_cents) }}</td></tr>
                         @endif
                         @foreach ($taxSummary as $tax)
-                            <tr><td class="k">{{ $tax['label'] }}@if (! str_contains($tax['label'], '%')) {{ \App\Support\DocumentNumbers::percent(LineTaxBreakdown::formatRate($tax['rate'])) }}@endif</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
+                            <tr><td class="k">{{ LineTaxBreakdown::labelWithRate($tax['label'], $tax['rate']) }}</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
                         @endforeach
                     @endif
                     @if ($hasTax || $hasDiscount || $paid > 0 || $credits > 0)

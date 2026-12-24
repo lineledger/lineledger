@@ -6,14 +6,15 @@ use App\Enums\BillStatus;
 use App\Enums\BillType;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\PaymentMethod;
 use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Support\Money;
 use Flux\Flux;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -37,7 +38,7 @@ new #[Title('Pay bills')] class extends Component
      * pays, its vendor, and what it still owes are refused like a #[Locked]
      * property.
      *
-     * @var array<int, array{bill_id: int, contact_id: int, vendor_name: string, bill_no: string, due_date: string, balance: int, apply: string}>
+     * @var array<int, array{bill_id: int, contact_id: int, vendor_name: string, bill_no: string, due_date: string, balance: int, currency: ?string, apply: string}>
      */
     #[LockedRows(except: 'apply')]
     public array $rows = [];
@@ -57,13 +58,7 @@ new #[Title('Pay bills')] class extends Component
     {
         $this->rows = [];
 
-        $bills = Bill::query()
-            ->with('contact:id,display_name')
-            ->where('bill_type', BillType::Vendor->value)
-            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
-            ->orderBy('contact_id')
-            ->orderBy('due_date')
-            ->get();
+        $bills = $this->openBills()->filter(fn (Bill $bill): bool => $this->otherCurrencyNote($bill) === null);
 
         // The same open balance SaveBillPayment holds each application to.
         $balances = app(BillPaymentPoster::class)->openBalancesFor($bills);
@@ -76,9 +71,41 @@ new #[Title('Pay bills')] class extends Component
                 'bill_no' => $b->bill_no,
                 'due_date' => $b->due_date->toDateString(),
                 'balance' => $balances[$b->id] ?? 0,
+                'currency' => $this->company->isHomeCurrency($b->currency_code) ? null : $b->currency_code,
                 'apply' => '',
             ];
         }
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, Bill>
+     */
+    protected function openBills()
+    {
+        return Bill::query()
+            ->with('contact:id,display_name,currency_code')
+            ->where('bill_type', BillType::Vendor->value)
+            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
+            ->orderBy('contact_id')
+            ->orderBy('due_date')
+            ->get();
+    }
+
+    /** A payment is in the vendor's currency. */
+    protected function otherCurrencyNote(Bill $bill): ?string
+    {
+        return app(DocumentCurrencyGuard::class)->refusal($this->company, $bill, $bill->contact?->currency_code);
+    }
+
+    /**
+     * Why the open bills in another currency than their vendor's aren't listed.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function otherCurrencyNotes(): array
+    {
+        return $this->openBills()->map(fn (Bill $bill): ?string => $this->otherCurrencyNote($bill))->filter()->values()->all();
     }
 
     public function payInFull(int $i): void
@@ -90,14 +117,26 @@ new #[Title('Pay bills')] class extends Component
         $this->rows[$i]['apply'] = number_format($this->rows[$i]['balance'] / 100, 2, '.', '');
     }
 
-    public function totalApplied(): int
+    /**
+     * The total to pay, kept apart by currency: each bill is paid in its own.
+     *
+     * @return array<string, int> currency code ('' for the home currency) => cents
+     */
+    public function totalsApplied(): array
     {
-        $t = 0;
+        $totals = [];
+
         foreach ($this->rows as $row) {
-            $t += Money::tryFromString((string) $row['apply'])?->cents ?? 0;
+            $cents = Money::tryFromString((string) $row['apply'])?->cents ?? 0;
+
+            if ($cents !== 0) {
+                $totals[(string) $row['currency']] = ($totals[(string) $row['currency']] ?? 0) + $cents;
+            }
         }
 
-        return $t;
+        ksort($totals);
+
+        return $totals ?: ['' => 0];
     }
 
     public function pay(BillPaymentPoster $poster): void
@@ -148,7 +187,7 @@ new #[Title('Pay bills')] class extends Component
         $count = 0;
 
         try {
-            DB::transaction(function () use ($validated, $byVendor, $poster, &$count) {
+            DocumentSave::whole($this, function () use ($validated, $byVendor, $poster, &$count) {
                 foreach ($byVendor as $contactId => $applications) {
                     $total = array_sum(array_column($applications, 'amount_cents'));
 
@@ -246,7 +285,7 @@ new #[Title('Pay bills')] class extends Component
                             <td class="px-4 py-2">{{ $row['vendor_name'] }}</td>
                             <td class="px-4 py-2 font-mono">{{ $row['bill_no'] }}</td>
                             <td class="px-4 py-2 whitespace-nowrap">{{ $row['due_date'] }}</td>
-                            <td class="px-4 py-2 text-right font-mono">{{ number_format($row['balance'] / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($row['balance'] / 100, 2) }}{{ $row['currency'] ? ' '.$row['currency'] : '' }}</td>
                             <td class="px-4 py-2">
                                 <x-amount-input model="rows.{{ $i }}.apply" class="text-right" data-test="batch-apply-input" />
                             </td>
@@ -262,13 +301,19 @@ new #[Title('Pay bills')] class extends Component
                     <tfoot class="bg-muted">
                         <tr class="text-base">
                             <td colspan="4" class="px-4 py-2 text-right font-semibold">{{ __('Total payment') }}</td>
-                            <td class="px-4 py-2 text-right font-mono font-semibold" data-test="batch-total">{{ number_format($this->totalApplied() / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono font-semibold" data-test="batch-total">
+                                @foreach ($this->totalsApplied() as $currency => $cents)
+                                    <div>{{ number_format($cents / 100, 2) }}{{ $currency !== '' ? ' '.$currency : '' }}</div>
+                                @endforeach
+                            </td>
                             <td></td>
                         </tr>
                     </tfoot>
                 @endif
             </table>
         </div>
+
+        <x-other-currency-notes :notes="$this->otherCurrencyNotes" />
 
         <div class="flex justify-end">
             <flux:button variant="primary" type="submit" data-test="batch-pay-button">{{ __('Record payments') }}</flux:button>

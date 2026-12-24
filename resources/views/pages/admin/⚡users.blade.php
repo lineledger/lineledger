@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Sso\DisconnectSsoIdentity;
 use App\Concerns\ProfileValidationRules;
 use App\Enums\SecurityEvent;
 use App\Models\User;
@@ -217,6 +218,20 @@ new #[Title('Site Admin — Users')] class extends Component {
     }
 
     /**
+     * Forget who the account is at the identity provider: the wrong person was
+     * connected, or the same person was set up anew there. Not for an address
+     * that went to someone new: they would be connected to this account next.
+     */
+    public function disconnectSso(int $userId, DisconnectSsoIdentity $disconnect): void
+    {
+        $user = $this->authorizedUser($userId);
+
+        if ($disconnect->handle($user, auth()->user())) {
+            Flux::toast(variant: 'success', text: __('Single sign-on disconnected for :name.', ['name' => $user->name]));
+        }
+    }
+
+    /**
      * Lock the account out of the platform, or let it back in.
      *
      * Disabling tears down sessions, OAuth tokens and the API keys the user
@@ -315,6 +330,7 @@ new #[Title('Site Admin — Users')] class extends Component {
     {
         return User::query()
             ->withCount('companies')
+            ->with('ssoIdentity')
             ->when($this->statusFilter === 'active', fn ($q) => $q->whereNull('disabled_at'))
             ->when($this->statusFilter === 'disabled', fn ($q) => $q->whereNotNull('disabled_at'))
             ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
@@ -377,7 +393,7 @@ new #[Title('Site Admin — Users')] class extends Component {
                     <flux:badge :color="$user->hasEnabledTwoFactorAuthentication() ? 'green' : 'zinc'" size="sm">
                         {{ $user->hasEnabledTwoFactorAuthentication() ? __('2FA on') : __('2FA off') }}
                     </flux:badge>
-                    <span>{{ trans_choice(':count company|:count companies', $user->companies_count, ['count' => $user->companies_count]) }}</span>
+                    <span>{{ trans_choice(':count organization|:count organizations', $user->companies_count, ['count' => $user->companies_count]) }}</span>
                     <span>{{ __('Joined :date', ['date' => $user->created_at?->isoFormat('ll')]) }}</span>
                 </div>
                 @if ($user->isDisabled())
@@ -406,7 +422,7 @@ new #[Title('Site Admin — Users')] class extends Component {
                     <th class="px-4 py-2 text-left font-medium">{{ __('Email') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('Status') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('2FA') }}</th>
-                    <th class="px-4 py-2 text-right font-medium">{{ __('Companies') }}</th>
+                    <th class="px-4 py-2 text-right font-medium">{{ __('Organizations') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('Joined') }}</th>
                     <th class="px-4 py-2 text-right font-medium"><span class="sr-only">{{ __('Actions') }}</span></th>
                 </tr>

@@ -13,6 +13,7 @@ use App\Support\Payroll\PayrollAccountNumber;
 use App\Support\Payroll\PayrollContactPhone;
 use App\Support\Payroll\PayStatementJurisdiction;
 use Flux\Flux;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -77,6 +78,12 @@ new #[Title('Payroll settings')] class extends Component {
         ];
     }
 
+    /** Pay statement emails attach the PDF. */
+    public bool $f_email_pdf = true;
+
+    /** Pay statement emails link to the employee portal. */
+    public bool $f_email_link = true;
+
     public function addWcRow(): void
     {
         $this->f_wc[] = ['province' => '', 'rate' => '', 'annual_max' => '', 'board_account' => ''];
@@ -123,6 +130,8 @@ new #[Title('Payroll settings')] class extends Component {
             'annual_max' => $s->annual_max_assessable_cents !== null ? (string) ((int) $s->annual_max_assessable_cents / 100) : '',
             'board_account' => (string) ($s->board_account ?? ''),
         ])->all();
+
+        ['pdf' => $this->f_email_pdf, 'link' => $this->f_email_link] = $company->payStatementEmailContents();
 
         foreach ($this->statementToggleDefs() as $key => $def) {
             $this->f_statement[$key] = $company->payStatementSetting($key, $def['default']);
@@ -221,9 +230,13 @@ new #[Title('Payroll settings')] class extends Component {
             'f_rq_file_number.regex' => __('The Revenu Québec file number is RS followed by 4 digits, for example RS0001.'),
         ]);
 
+        if (! $this->f_email_pdf && ! $this->f_email_link) {
+            throw ValidationException::withMessages(['f_email_pdf' => __('Choose at least one: attach the PDF or include a link to the employee portal.')]);
+        }
+
         // Merge the pay-statement toggles into the existing settings JSON.
         $settings = $this->company->settings ?? [];
-        $settings['pay_statement'] = [];
+        $settings['pay_statement'] = ['email_pdf' => $this->f_email_pdf, 'email_link' => $this->f_email_link];
         foreach ($this->statementToggleDefs() as $key => $def) {
             $settings['pay_statement'][$key] = (bool) ($this->f_statement[$key] ?? $def['default']);
         }
@@ -307,7 +320,7 @@ new #[Title('Payroll settings')] class extends Component {
             {{-- Payroll defaults --}}
             <div class="rounded-lg border border-border p-5">
                 <flux:heading size="lg" class="mb-1">{{ __('Defaults') }}</flux:heading>
-                <flux:text class="mb-4 text-sm text-muted-foreground">{{ __('Company-wide payroll defaults.') }}</flux:text>
+                <flux:text class="mb-4 text-sm text-muted-foreground">{{ __('Organization-wide payroll defaults.') }}</flux:text>
                 <flux:input type="number" step="1" min="1" wire:model="f_standard_annual_hours" :label="__('Standard annual hours')" :description="__('Used to derive a salaried employee’s hourly rate for overtime. Default 2080 (52 weeks × 40h).')" class="max-w-xs" />
 
                 <flux:input type="number" step="0.5" min="0" wire:model="f_overtime_threshold" :label="__('Weekly overtime threshold (hours)')" :description="__('When pulling time entries into a pay run, weekly hours past this are paid at 1.5×. Blank = no auto-split. Typical: 44. A single-threshold approximation, not per-province rules.')" class="max-w-xs" />
@@ -368,6 +381,13 @@ new #[Title('Payroll settings')] class extends Component {
                     @foreach ($this->statementToggleDefs() as $key => $def)
                         <flux:checkbox wire:model="f_statement.{{ $key }}" :label="$def['label']" />
                     @endforeach
+                </div>
+
+                <flux:heading size="sm" class="mb-1 mt-5">{{ __('Emailed pay statements') }}</flux:heading>
+                <flux:text class="mb-2 text-sm text-muted-foreground">{{ __('What employees get when you email statements from a pay run. Choose at least one. The statement shows their pay and the last four digits of their SIN.') }}</flux:text>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <flux:checkbox wire:model="f_email_pdf" :label="__('Attach the PDF')" data-test="pay-statement-email-pdf" />
+                    <flux:checkbox wire:model="f_email_link" :label="__('Include a link to the employee portal')" data-test="pay-statement-email-link" />
                 </div>
 
                 <div class="mt-4 rounded-md bg-muted/50 p-3 text-sm text-muted-foreground">

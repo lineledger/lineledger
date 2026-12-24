@@ -77,7 +77,7 @@ new #[Title('Documentation — Opening balances')] class extends Component {}; ?
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('On the Trial balance tab, select Import in the top-right corner.') }}</li>
             <li>{{ __('Select Download template to get a file with three columns — account_code, debit, credit — and fill in one row per account using your own account codes. Put each balance on one side only; leave the other column blank. A QuickBooks trial balance export lists every account, and rows with nothing in either column are simply skipped.') }}</li>
-            <li>{{ __('Choose the file under CSV file and select Preview. The preview marks each row create, update, unchanged, or remove and stops on problems — an unknown account code, a code listed twice, a row with both a debit and a credit, or a negative amount (put the value in the other column instead).') }}</li>
+            <li>{{ __('Choose the file under CSV file and select Preview. The preview marks each row create, update, unchanged, or remove and stops on problems — an unknown account code, a code listed twice, a row with both a debit and a credit, an amount it cannot read, or a negative amount (put the value in the other column instead).') }}</li>
             <li>{{ __('Select Import. Re-importing replaces the whole draft: rows missing from the file are removed, so always upload the complete trial balance.') }}</li>
         </ol>
 
@@ -176,6 +176,10 @@ new #[Title('Documentation — Opening balances')] class extends Component {}; ?
         <flux:text>
             {{ __('Both tabs also take a CSV: select Import, then Download template. The cheques file has bank_account_code, cheque_no, cheque_date, payee_name, amount, and memo, and rows whose cheque number already exists on that bank are skipped, so it is safe to re-run. The deposits file has bank_account_code, deposit_date, description, amount, and memo — deposits get generated numbers, so import that file once. Use the pencil icon on a row to edit an item and the trash icon to remove it; removing voids its posting and re-nets the bank. Only home-currency bank accounts are offered; record a foreign bank’s opening items with a journal entry at the correct exchange rate.') }}
         </flux:text>
+        <flux:text>
+            {{ __('Write the dates as YYYY-MM-DD if you can. The preview writes each date out and warns you when one such as 05/03/2026 could be read two ways. How amounts and dates are read is described under') }}
+            <a class="underline" href="{{ route('docs.migration') }}" wire:navigate>{{ __('Migration') }}</a>{{ __('.') }}
+        </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('What a carried-over cheque or deposit does to your books') }}">
             {{ __('An outstanding cheque debits Opening Balance Equity and credits the bank, dated the day the cheque was written; a deposit in transit debits the bank and credits Opening Balance Equity, dated the day it was deposited. The opening journal entry then nets the bank to your book balance target, which means its own bank line equals the statement-side balance — book balance plus outstanding cheques minus deposits in transit. That line is marked cleared, so when you start the account’s first reconciliation it is ticked for you, while the carried-over cheques and deposits stay unticked until they show up on a statement. Type the First rec beginning balance from the Bank math card (or the Bank accounts card on the Overview) as that reconciliation’s Beginning balance. See') }}
@@ -215,7 +219,7 @@ new #[Title('Documentation — Opening balances')] class extends Component {}; ?
             <li>{{ __('On the Overview tab, select Finalize & lock and confirm “Finalize opening balances? This locks the books through the as-of date. You can un-finalize later.”') }}</li>
         </ol>
         <flux:text>
-            {{ __('Finalizing sets the organization’s lock date to the as-of date — the same period lock described under Accounting — and records the change in the audit log. Every field in the workspace becomes read-only and a banner explains that the books are locked through that date. To change something later, select Un-finalize on the Overview tab: it re-opens the workspace and lifts the lock, but only if the lock date is still the one this workspace set. If you have since closed a later period, that lock is left alone. See') }}
+            {{ __('Finalizing sets the organization’s lock date to the as-of date — the same period lock described under Accounting — and records the change in the audit log. If the books are already closed through a later date, that lock stays. A custom role needs permission to modify the Closing date as well as Opening balances to finalize or un-finalize. Every field in the workspace becomes read-only and a banner explains that the books are locked through that date. To change something later, select Un-finalize on the Overview tab: it re-opens the workspace and puts the lock back to what it was before you finalized, but only if finalizing set the lock that applies now. A lock that was already in place, or that someone has set since, is left alone. See') }}
             <a class="underline" href="{{ route('docs.accounting') }}" wire:navigate>{{ __('Accounting → Period locking') }}</a>{{ __('.') }}
         </flux:text>
 

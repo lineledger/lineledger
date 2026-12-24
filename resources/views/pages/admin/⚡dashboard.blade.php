@@ -56,8 +56,8 @@ new #[Title('Site Admin')] class extends Component {
         @foreach ([
             ['label' => __('Users'), 'value' => $this->stats['users']],
             ['label' => __('Site admins'), 'value' => $this->stats['site_admins']],
-            ['label' => __('Companies'), 'value' => $this->stats['companies']],
-            ['label' => __('Deleted companies'), 'value' => $this->stats['deleted_companies']],
+            ['label' => __('Organizations'), 'value' => $this->stats['companies']],
+            ['label' => __('Deleted organizations'), 'value' => $this->stats['deleted_companies']],
         ] as $card)
             <div class="rounded-lg border border-border p-4">
                 <flux:text class="text-xs text-muted-foreground">{{ $card['label'] }}</flux:text>

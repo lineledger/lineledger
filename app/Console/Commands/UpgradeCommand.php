@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Console\Concerns\ResolvesCompanyArgument;
 use App\Models\Company;
+use App\Support\Upgrade\DataSteps;
 use Closure;
 use Illuminate\Console\Command;
 use Illuminate\Database\Migrations\Migrator;
@@ -27,8 +28,8 @@ use Illuminate\Database\Migrations\Migrator;
  * read the schema those migrations create. --company limits the backfills
  * and the check to one tenant.
  *
- * Future post-migration steps get appended to {@see steps()}, in the order
- * they must run: a title plus a closure returning [exit code, one-line outcome].
+ * The data steps come from {@see DataSteps}, which a restore of an older backup
+ * reads too. Future ones get appended there, in the order they must run.
  */
 class UpgradeCommand extends Command
 {
@@ -39,7 +40,7 @@ class UpgradeCommand extends Command
         {--verify : Run integrity:check afterwards}
         {--company= : Limit the backfills to one company ID or slug}';
 
-    protected $description = 'Run every post-release step in order: migrate, backfill bank line memos and reconciliation stamps, encrypt SINs that restores stored unencrypted, backfill reversal currency memos, and optionally verify ledger integrity.';
+    protected $description = 'Run every post-release step in order: migrate, backfill bank line memos and reconciliation stamps, encrypt SINs that restores stored unencrypted, backfill reversal currency memos, find renamed reimbursement accounts, recompute customer and vendor balances, and optionally verify ledger integrity.';
 
     /** The company --company resolved to, when given. */
     private ?Company $company = null;
@@ -105,7 +106,7 @@ class UpgradeCommand extends Command
     }
 
     /**
-     * The steps, in the order they run. Append new post-migration steps here.
+     * The steps, in the order they run. New data steps go in {@see DataSteps}.
      *
      * @return list<array{string, Closure(): array{int, string}}>
      */
@@ -113,22 +114,11 @@ class UpgradeCommand extends Command
     {
         $steps = [
             ['Migrations', fn (): array => $this->migrate($migrator, $dryRun)],
-            ['Bank line memos', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('banking:backfill-line-memos', $dryRun)],
-            ['Reconciliation stamps', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('banking:backfill-reconciliation-stamps', $dryRun)],
-            // Organizations restored before restores encrypted SINs hold them
-            // unencrypted; this encrypts them in place (see EncryptedColumnRepairer).
-            ['Encrypted columns', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('backup:repair-encrypted-columns', $dryRun)],
-            ['Reversal currency memos', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('currency:backfill-reversal-memos', $dryRun)],
-            // Give every organization its predefined roles and convert members
-            // still on the original roles (nobody's access changes).
-            ['Users and roles', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('access:sync-roles', $dryRun)],
-            // Finish the deletes earlier releases only hid (soft delete): purge
-            // drafts and unused list records, restore used ones as inactive.
-            ['Soft-deleted records', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('deletions:purge-soft-deleted', $dryRun)],
-            // Payroll's own accounts, where another account had one of their
-            // numbers and payroll would have posted to it.
-            ['Payroll accounts', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('payroll:backfill-accounts', $dryRun, ['--payroll-on' => true])],
         ];
+
+        foreach (DataSteps::all() as $step) {
+            $steps[] = [$step->title, fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill($step->command, $dryRun)];
+        }
 
         if ($this->option('verify')) {
             $steps[] = ['Integrity check', fn (): array => $this->afterMigrating($dryRun) ?? $this->verify()];
@@ -195,12 +185,11 @@ class UpgradeCommand extends Command
     }
 
     /**
-     * @param  array<string, mixed>  $arguments
      * @return array{int, string}
      */
-    private function backfill(string $command, bool $dryRun, array $arguments = []): array
+    private function backfill(string $command, bool $dryRun): array
     {
-        $arguments += $dryRun ? ['--dry-run' => true] : [];
+        $arguments = $dryRun ? ['--dry-run' => true] : [];
 
         if ($this->company !== null) {
             $arguments['company'] = $this->company->id;

@@ -1,0 +1,9 @@
+NORTHWIND BANK - BUSINESS CHEQUING
+Statement period March 1, 2026 to March 31, 2026
+
+Date     Description                 Amount        Balance
+Mar 01   Opening balance                           100.00
+Mar 02   POS PURCHASE GROCERY        45.00DR       55.00
+Mar 03   CHEQUE 104                  105.00DR      50.00DR
+Mar 05   PAYROLL DEPOSIT             1,000.00CR    950.00
+Mar 31   Closing balance                           950.00

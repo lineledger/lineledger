@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Contacts\SaveContact;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreContactRequest;
 use App\Http\Requests\Api\V1\UpdateContactRequest;
@@ -29,12 +30,7 @@ abstract class AbstractContactController extends ApiController
     {
         $query = Contact::query()->where($this->role, true);
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['display_name', 'company_name', 'email'],
-            'sortable' => ['display_name', 'created_at', 'id'],
-            'default_sort' => ['display_name', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('contacts'));
 
         return ContactResource::collection($this->paginateApi($query, $request));
     }
@@ -48,7 +44,7 @@ abstract class AbstractContactController extends ApiController
 
     public function store(StoreContactRequest $request): JsonResponse
     {
-        $contact = app(SaveContact::class)->handle($request->validated(), $this->role);
+        $contact = $this->writing(fn (): Contact => app(SaveContact::class)->handle($request->validated(), $this->role));
 
         return (new ContactResource($contact))->response()->setStatusCode(201);
     }
@@ -57,7 +53,7 @@ abstract class AbstractContactController extends ApiController
     {
         abort_unless($contact->{$this->role}, 404);
 
-        $contact = app(SaveContact::class)->handle($request->validated(), $this->role, $contact);
+        $contact = $this->writing(fn (): Contact => app(SaveContact::class)->handle($request->validated(), $this->role, $contact));
 
         return new ContactResource($contact);
     }

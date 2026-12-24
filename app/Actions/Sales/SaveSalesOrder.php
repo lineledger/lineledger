@@ -2,12 +2,13 @@
 
 namespace App\Actions\Sales;
 
+use App\Enums\SalesDocumentKind;
 use App\Enums\SalesOrderStatus;
 use App\Models\SalesOrder;
-use App\Models\TaxCode;
 use App\Services\Posting\DocumentNumberGenerator;
-use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -40,19 +41,33 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveSalesOrder
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved: the
+     * API has no field for some of them. Null clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = [
+        'sales_rep_id', 'expected_date', 'ship_date', 'ship_via', 'fob', 'tracking_no',
+        'customer_po', 'contract_contact', 'terms_id', 'memo', 'customer_message',
+    ];
+
     public function __construct(
+        protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
-        protected TaxCalculator $taxCalculator,
     ) {}
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
      */
-    public function handle(array $data, ?SalesOrder $salesOrder = null): SalesOrder
+    public function handle(array $data, ?SalesOrder $salesOrder = null, ?Model $madeFrom = null): SalesOrder
     {
-        return DB::transaction(function () use ($data, $salesOrder): SalesOrder {
+        return DB::transaction(function () use ($data, $salesOrder, $madeFrom): SalesOrder {
             $company = app('current_company');
             $orderDate = CarbonImmutable::parse($data['order_date']);
+
+            if ($salesOrder?->exists) {
+                $data += $salesOrder->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'],
@@ -91,49 +106,15 @@ final class SaveSalesOrder
                 ]);
             }
 
+            $kept = KeptLineAmounts::of($madeFrom ?? $salesOrder);
             $salesOrder->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $salesOrder->wasRecentlyCreated) {
+                $salesOrder->bumpRowVersion();
+            }
 
-            foreach (array_values($data['lines']) as $index => $line) {
-                $taxCode = isset($line['tax_code_id'])
-                    ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['tax_code_id'])
-                    : null;
-
-                $secondaryTaxCode = isset($line['secondary_tax_code_id'])
-                    ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['secondary_tax_code_id'])
-                    : null;
-
-                $totals = $this->taxCalculator->line(
-                    (string) $line['quantity'],
-                    (int) $line['unit_price_cents'],
-                    $taxCode,
-                    (int) ($line['line_discount_cents'] ?? 0),
-                    $line['line_discount_pct'] ?? null,
-                    0,
-                    null,
-                    $secondaryTaxCode,
-                );
-
-                $salesOrder->lines()->create([
-                    'description' => $line['description'] ?? null,
-                    'service_date' => ! empty($line['service_date'])
-                        ? CarbonImmutable::parse($line['service_date'])->toDateString()
-                        : null,
-                    'quantity' => $line['quantity'],
-                    'unit_price_cents' => (int) $line['unit_price_cents'],
-                    'line_discount_cents' => $totals['discount_cents'],
-                    'line_discount_pct' => $line['line_discount_pct'] ?? null,
-                    'account_id' => $line['account_id'],
-                    'item_id' => $line['item_id'] ?? null,
-                    'tax_code_id' => $taxCode?->id,
-                    'secondary_tax_code_id' => $secondaryTaxCode?->id,
-                    'line_subtotal_cents' => $totals['subtotal_cents'],
-                    'line_tax_cents' => $totals['tax_cents'],
-                    'secondary_tax_cents' => $totals['secondary_tax_cents'],
-                    'line_total_cents' => $totals['total_cents'],
-                    'line_order' => $index,
-                    'class_id' => $line['class_id'] ?? null,
-                    'location_id' => $line['location_id'] ?? null,
-                ]);
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesOrder, kept: $kept) as $row) {
+                $salesOrder->lines()->create($row);
             }
 
             $salesOrder->refresh();

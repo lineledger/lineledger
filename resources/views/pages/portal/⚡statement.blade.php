@@ -115,7 +115,7 @@ new #[Layout('layouts.portal')] #[Title('Statement')] class extends Component
                 @endforelse
                 <tr class="bg-muted">
                     <td class="px-4 py-2 text-right font-semibold" colspan="5">{{ __('Closing balance') }}</td>
-                    <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-statement-closing">{{ number_format($this->report['closing'] / 100, 2) }}</td>
+                    <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-statement-closing">{{ number_format($this->report['closing'] / 100, 2) }} {{ $company->currency_code }}</td>
                 </tr>
             </tbody>
         </table>

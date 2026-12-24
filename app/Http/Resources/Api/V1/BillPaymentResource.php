@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\BillPayment;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class BillPaymentResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -43,6 +46,7 @@ class BillPaymentResource extends JsonResource
                 'bill_id' => $app->bill_id,
                 'amount_cents' => (int) $app->amount_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 }

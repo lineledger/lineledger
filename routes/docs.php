@@ -1,6 +1,11 @@
 <?php
 
+use App\Http\Controllers\Docs\ApiProblemController;
 use Illuminate\Support\Facades\Route;
+
+// What each API problem type means: the page a problem's `type` URI points at.
+// Public, because an integrator with only an API key has no sign-in.
+Route::get('docs/api/problems/{problem}', ApiProblemController::class)->name('docs.api.problem');
 
 Route::middleware(['auth'])->group(function () {
     Route::redirect('docs', 'docs/getting-started');
@@ -41,6 +46,7 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('docs/users-and-roles', 'pages::docs.users-and-roles')->name('docs.users-and-roles');
     Route::livewire('docs/migration', 'pages::docs.migration')->name('docs.migration');
     Route::livewire('docs/api', 'pages::docs.api')->name('docs.api');
+    Route::livewire('docs/mcp', 'pages::docs.mcp')->name('docs.mcp');
     Route::livewire('docs/self-hosting', 'pages::docs.self-hosting')->name('docs.self-hosting');
     Route::livewire('docs/site-administration', 'pages::docs.site-administration')->name('docs.site-administration');
 });

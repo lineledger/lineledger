@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Customers;
 
+use App\Enums\Activity;
 use App\Enums\CustomerStatementType;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Reporting\CustomerStatementPdfRenderer;
+use App\Support\Access\CurrentViewer;
 use App\Support\Reporting\StatementColumns;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -45,6 +47,9 @@ class CustomerStatementController extends Controller
     private function resolve(Request $request, Company $company, Contact $contact): array
     {
         abort_unless($contact->company_id === $company->id && $contact->is_customer, 404);
+
+        // The routes need Print; the page these PDFs come from needs View balance.
+        abort_unless(CurrentViewer::canViewBalances(Activity::Customers), 403);
 
         $type = CustomerStatementType::tryFrom((string) $request->query('type')) ?? CustomerStatementType::OpenInvoices;
 

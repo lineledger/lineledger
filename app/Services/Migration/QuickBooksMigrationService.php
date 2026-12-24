@@ -2,6 +2,7 @@
 
 namespace App\Services\Migration;
 
+use App\Actions\Companies\LockBooksThrough;
 use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Account;
@@ -10,6 +11,8 @@ use App\Models\DataMigrationRun;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Audit\AuditMute;
+use App\Services\Posting\ContactBalances;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -26,6 +29,8 @@ use RuntimeException;
  */
 class QuickBooksMigrationService
 {
+    public function __construct(protected ContactBalances $contactBalances) {}
+
     /**
      * Find the in-progress run for the company, or start a new one.
      *
@@ -102,14 +107,14 @@ class QuickBooksMigrationService
      *
      * Opening-balance runs lock the company at the conversion date. Full-history
      * runs leave the books open by default; pass $lockBooks to freeze everything
-     * on or before the history start date.
+     * on or before the history start date. Neither moves a later lock back.
      */
     public function finalize(DataMigrationRun $run, bool $lockBooks = false): DataMigrationRun
     {
         if ($run->modeEnum() === DataMigrationMode::OpeningBalance) {
-            $run->company->forceFill(['lock_date' => $run->conversion_date])->save();
+            app(LockBooksThrough::class)->handle($run->company, CarbonImmutable::parse($run->conversion_date), 'migration_finalized');
         } elseif ($lockBooks && $run->history_start_date !== null) {
-            $run->company->forceFill(['lock_date' => $run->history_start_date])->save();
+            app(LockBooksThrough::class)->handle($run->company, CarbonImmutable::parse($run->history_start_date), 'migration_finalized');
         }
 
         $run->forceFill([
@@ -137,7 +142,7 @@ class QuickBooksMigrationService
 
     /**
      * Hard-delete every journal entry the full-history replay created and recompute
-     * affected account balances. Guarded: only while the run is in progress and the
+     * affected account, customer and vendor balances. Guarded: only while the run is in progress and the
      * company is unlocked.
      *
      * @return int the number of entries removed
@@ -145,11 +150,11 @@ class QuickBooksMigrationService
     public function rollbackFullHistory(DataMigrationRun $run): int
     {
         if ($run->status !== DataMigrationStatus::InProgress) {
-            throw new RuntimeException('Can only roll back a full-history import while the migration is in progress.');
+            throw new RuntimeException(__('Can only roll back a full-history import while the migration is in progress.'));
         }
 
         if ($run->company->lock_date !== null) {
-            throw new RuntimeException('Cannot roll back: the company is locked.');
+            throw new RuntimeException(__('Cannot roll back: the organization is locked.'));
         }
 
         $companyId = (int) $run->company->id;
@@ -174,17 +179,19 @@ class QuickBooksMigrationService
             ->distinct()
             ->pluck('account_id');
 
-        AuditMute::silence(function () use ($importedEntries, $companyId): void {
+        AuditMute::silence(fn () => OrganizationTurn::aside(function () use ($importedEntries, $companyId): void {
             DB::transaction(function () use ($importedEntries, $companyId): void {
                 $this->deleteReconstructedDocuments($companyId, $importedEntries);
                 JournalLine::query()->whereIn('journal_entry_id', $importedEntries)->delete();
                 DB::table('journal_entries')->where('company_id', $companyId)->whereNotNull('source_external_id')->delete();
             });
-        });
+        }));
 
         foreach ($accountIds as $id) {
             Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
         }
+
+        $this->contactBalances->deleted($companyId, null);
 
         // Clear the recorded GL step so the wizard lets the user re-import.
         $results = $run->step_results ?? [];

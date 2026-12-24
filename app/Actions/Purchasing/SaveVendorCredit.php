@@ -2,17 +2,21 @@
 
 namespace App\Actions\Purchasing;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\VendorCreditStatus;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\TaxCode;
 use App\Models\VendorCredit;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -46,10 +50,11 @@ final class SaveVendorCredit
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
      */
-    public function handle(array $data, ?VendorCredit $credit = null): VendorCredit
+    public function handle(array $data, ?VendorCredit $credit = null, ?Model $madeFrom = null): VendorCredit
     {
-        return DB::transaction(function () use ($data, $credit): VendorCredit {
+        return DB::transaction(function () use ($data, $credit, $madeFrom): VendorCredit {
             $company = app('current_company');
 
             $header = [
@@ -70,6 +75,7 @@ final class SaveVendorCredit
             // with it is this credit's own; one already saved stays unless
             // replaced.
             $existing = $credit && $credit->exists ? $credit : null;
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
@@ -95,6 +101,11 @@ final class SaveVendorCredit
                 ]);
             }
 
+            // Subtotal, Discount and Payment items belong to sales forms only.
+            app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
+
+            $credit->rememberTaxCodesBeingReplaced();
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
             $credit->lines()->delete();
 
             foreach (array_values($data['lines']) as $index => $line) {
@@ -115,6 +126,7 @@ final class SaveVendorCredit
                     0,
                     null,
                     $secondaryTaxCode,
+                    kept: $kept,
                 );
 
                 $credit->lines()->create([

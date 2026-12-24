@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\BankReconciliationStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -11,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Carbon;
 
 #[Fillable([
     'company_id',
@@ -33,7 +36,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 ])]
 class BankReconciliation extends Model
 {
-    use BelongsToCompany, HasFactory;
+    use BelongsToCompany, HasFactory, HasRowVersion, RecordsApiTombstones;
 
     protected static function booted(): void
     {
@@ -126,6 +129,37 @@ class BankReconciliation extends Model
     public function scopeForAccount(Builder $query, int $accountId): Builder
     {
         return $query->where('account_id', $accountId);
+    }
+
+    /**
+     * The account's last reconciliation: the one completed last, whatever its
+     * statement date. Each one begins at the ending balance of the one completed
+     * before it, so this is the only one that can be undone without leaving a later
+     * one starting from a balance that no longer exists.
+     */
+    public static function latestCompletedFor(int $accountId): ?self
+    {
+        return self::query()
+            ->forAccount($accountId)
+            ->completed()
+            ->orderByDesc('completed_at')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * What people know a reconciliation by, since it has no number:
+     * "1000 — Chequing, 2026-03-31".
+     */
+    public function accountAndStatementDate(): string
+    {
+        return trim("{$this->account?->code} — {$this->account?->displayName()}", ' —').", {$this->statementDay()}";
+    }
+
+    /** The statement date as Y-m-d. */
+    public function statementDay(): string
+    {
+        return Carbon::parse($this->statement_date)->toDateString();
     }
 
     public function isCompleted(): bool

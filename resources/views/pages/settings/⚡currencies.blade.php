@@ -4,23 +4,41 @@ use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Accounting\RunHomeCurrencyAdjustment;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
+use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Company;
 use App\Models\CompanyCurrency;
 use App\Models\CurrencyRevaluation;
 use App\Models\ExchangeRate;
 use App\Services\Currency\ExchangeRateService;
 use App\Services\Currency\MissingExchangeRateException;
+use App\Services\Currency\ExchangeRateDriver;
 use App\Support\Currency;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Currencies')] class extends Component {
+    use HandlesPeriodLockOverride;
+
+    /**
+     * How many dates the rate list starts with, and how many more each
+     * Show older rates adds: about three months of daily rates.
+     */
+    private const RATE_DATES_PER_PAGE = 90;
+
     public Company $company;
+
+    /** How many dates the rate list covers, counting back from the newest. */
+    #[Locked]
+    public int $rateDates = self::RATE_DATES_PER_PAGE;
 
     public string $f_currency_code = '';
 
@@ -51,7 +69,7 @@ new #[Title('Currencies')] class extends Component {
         $action->handle($this->company, $validated['f_currency_code']);
 
         $this->f_currency_code = '';
-        unset($this->foreignCurrencies, $this->availableOptions);
+        unset($this->foreignCurrencies, $this->availableOptions, $this->rateCurrencies, $this->rateHistory);
 
         Flux::toast(variant: 'success', text: __(':code enabled.', ['code' => $validated['f_currency_code']]));
     }
@@ -98,7 +116,7 @@ new #[Title('Currencies')] class extends Component {
         );
 
         $this->r_rate = '';
-        unset($this->recentRates);
+        unset($this->rateCurrencies, $this->rateHistory);
 
         Flux::toast(variant: 'success', text: __('Exchange rate saved.'));
     }
@@ -119,9 +137,17 @@ new #[Title('Currencies')] class extends Component {
 
         $rate->delete();
 
-        unset($this->recentRates);
+        unset($this->rateCurrencies, $this->rateHistory);
 
         Flux::toast(variant: 'success', text: __('Exchange rate removed.'));
+    }
+
+    /** Extends the rate list by another block of older dates. */
+    public function showOlderRates(): void
+    {
+        $this->rateDates += self::RATE_DATES_PER_PAGE;
+
+        unset($this->rateHistory);
     }
 
     #[Requires(Activity::Journal, PermissionAction::Create)]
@@ -133,6 +159,12 @@ new #[Title('Currencies')] class extends Component {
             $revaluation = $action->handle($this->company, CarbonImmutable::parse($validated['reval_date']));
         } catch (MissingExchangeRateException $e) {
             Flux::toast(variant: 'danger', text: __('Missing a closing rate — enter a manual rate for that date first.'));
+
+            return;
+        } catch (PeriodLockedException $e) {
+            if (! $this->offerPeriodLockOverride($e, 'runRevaluation')) {
+                $this->addError('reval_date', $e->getMessage());
+            }
 
             return;
         } catch (\DomainException $e) {
@@ -206,36 +238,109 @@ new #[Title('Currencies')] class extends Component {
     }
 
     /**
-     * The 25 most recent rates, fetched and manual, plus every manual rate of
-     * this organization however old. A manual rate keeps applying until a
-     * newer one is entered, so one from months ago can still be the rate in
-     * use; it has to stay listed to be found and removed.
+     * The currencies the rate list has a column for: the organization's
+     * foreign currencies, and any other that one of its own manual rates is
+     * in, so that every manual rate it could remove stays listed.
+     *
+     * @return list<string>
      */
     #[Computed]
-    public function recentRates()
+    public function rateCurrencies(): array
     {
-        $home = mb_strtoupper((string) $this->company->currency_code);
-
-        $recent = ExchangeRate::query()
-            ->where(fn ($q) => $q->whereNull('company_id')->orWhere('company_id', $this->company->id))
-            ->where('quote_code', $home)
-            ->orderByDesc('rate_date')
-            ->orderByDesc('id')
-            ->limit(25)
-            ->get();
-
         $manual = ExchangeRate::query()
             ->where('company_id', $this->company->id)
             ->where('source', ExchangeRate::SOURCE_MANUAL)
-            ->where('quote_code', $home)
+            ->where('quote_code', $this->homeCode())
+            ->distinct()
+            ->pluck('base_code');
+
+        return $this->foreignCurrencies->pluck('currency_code')
+            ->concat($manual)
+            ->map(fn ($code) => mb_strtoupper((string) $code))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The rate list, one row per date, newest first: date => currency =>
+     * the rates on file for it that day, the organization's own first.
+     *
+     * It covers the newest $rateDates dates that have a rate, and every
+     * manual rate of this organization older than those, listed apart as
+     * `earlier`. A manual rate keeps applying until a newer one is entered,
+     * so one from months ago can still be the rate in use; it has to stay
+     * listed to be found and removed.
+     *
+     * @return array{rows: array<string, array<string, list<ExchangeRate>>>, earlier: array<string, array<string, list<ExchangeRate>>>, older: bool}
+     */
+    #[Computed]
+    public function rateHistory(): array
+    {
+        if ($this->rateCurrencies === []) {
+            return ['rows' => [], 'earlier' => [], 'older' => false];
+        }
+
+        // One date more than is shown says whether there are older ones.
+        $dates = $this->ratesOnFile()
+            ->distinct()
             ->orderByDesc('rate_date')
-            ->orderByDesc('id')
+            ->limit($this->rateDates + 1)
+            ->pluck('rate_date');
+
+        $older = $dates->count() > $this->rateDates;
+        $since = $older ? CarbonImmutable::parse($dates->get($this->rateDates - 1))->toDateString() : null;
+
+        $rates = $this->ratesOnFile()
+            ->when($since !== null, fn (Builder $query) => $query->where('rate_date', '>=', $since))
+            ->get();
+
+        $earlier = $since === null ? collect() : ExchangeRate::query()
+            ->where('company_id', $this->company->id)
+            ->where('source', ExchangeRate::SOURCE_MANUAL)
+            ->where('quote_code', $this->homeCode())
+            ->whereIn('base_code', $this->rateCurrencies)
+            ->where('rate_date', '<', $since)
+            ->orderByDesc('rate_date')
             ->limit(100)
             ->get();
 
-        return $recent->merge($manual)
-            ->sortBy([['rate_date', 'desc'], ['id', 'desc']])
-            ->values();
+        $byDate = function (Collection $rates): array {
+            $rows = [];
+
+            foreach ($rates->sortBy([
+                fn (ExchangeRate $a, ExchangeRate $b) => ($a->company_id === null) <=> ($b->company_id === null),
+                ['id', 'desc'],
+            ]) as $rate) {
+                $rows[$rate->rate_date->toDateString()][mb_strtoupper($rate->base_code)][] = $rate;
+            }
+
+            krsort($rows);
+
+            return $rows;
+        };
+
+        return ['rows' => $byDate($rates), 'earlier' => $byDate($earlier), 'older' => $older];
+    }
+
+    /**
+     * Every rate the list can show: the shared fetched ones and this
+     * organization's own, into the home currency, for the list's currencies.
+     *
+     * @return Builder<ExchangeRate>
+     */
+    private function ratesOnFile(): Builder
+    {
+        return ExchangeRate::query()
+            ->where(fn ($q) => $q->whereNull('company_id')->orWhere('company_id', $this->company->id))
+            ->where('quote_code', $this->homeCode())
+            ->whereIn('base_code', $this->rateCurrencies);
+    }
+
+    private function homeCode(): string
+    {
+        return mb_strtoupper((string) $this->company->currency_code);
     }
 }; ?>
 
@@ -301,7 +406,7 @@ new #[Title('Currencies')] class extends Component {
                         <flux:select wire:model="f_currency_code" :label="__('Add a currency')" class="max-w-xs">
                             <flux:select.option value="">{{ __('— Select —') }}</flux:select.option>
                             @foreach ($this->availableOptions as $code => $label)
-                                <flux:select.option :value="$code">{{ $label }}</flux:select.option>
+                                <flux:select.option :value="$code">{{ $code }} — {{ Currency::name($code) }}</flux:select.option>
                             @endforeach
                         </flux:select>
                         <flux:button type="submit" variant="primary">{{ __('Enable') }}</flux:button>
@@ -314,7 +419,9 @@ new #[Title('Currencies')] class extends Component {
 
                 <div>
                     <flux:heading size="sm">{{ __('Exchange rates') }}</flux:heading>
-                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ __('Rates are :home per 1 foreign unit. Daily rates are fetched automatically; enter a manual rate to override.', ['home' => $company->currency_code]) }}</flux:text>
+                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ ExchangeRateDriver::fetches()
+                        ? __('Rates are :home per 1 foreign unit. Daily rates are fetched automatically; enter a manual rate to override.', ['home' => $company->currency_code])
+                        : __('Rates are :home per 1 foreign unit. Automatic rates are turned off on this server, so enter each rate here.', ['home' => $company->currency_code]) }}</flux:text>
 
                     <form wire:submit="saveRate" class="mt-3 flex items-end gap-3">
                         <flux:select wire:model="r_currency_code" :label="__('Currency')" class="max-w-[10rem]">
@@ -333,36 +440,63 @@ new #[Title('Currencies')] class extends Component {
                         {{ __('To use another rate for one transaction, such as your bank’s, type it in that transaction’s Exchange rate box instead.') }}
                     </flux:text>
 
-                    @if ($this->recentRates->isNotEmpty())
-                        <flux:table class="mt-4">
-                            <flux:table.columns>
-                                <flux:table.column>{{ __('Date') }}</flux:table.column>
-                                <flux:table.column>{{ __('Pair') }}</flux:table.column>
-                                <flux:table.column>{{ __('Rate') }}</flux:table.column>
-                                <flux:table.column>{{ __('Source') }}</flux:table.column>
-                                <flux:table.column></flux:table.column>
-                            </flux:table.columns>
-                            <flux:table.rows>
-                                @foreach ($this->recentRates as $rate)
-                                    <flux:table.row :key="$rate->id">
-                                        <flux:table.cell>{{ $rate->rate_date->toDateString() }}</flux:table.cell>
-                                        <flux:table.cell>{{ $rate->base_code }} → {{ $rate->quote_code }}</flux:table.cell>
-                                        <flux:table.cell variant="strong">{{ rtrim(rtrim($rate->rate, '0'), '.') }}</flux:table.cell>
-                                        <flux:table.cell>
-                                            <flux:badge size="sm" :color="$rate->source === 'manual' ? 'blue' : 'zinc'">{{ ucfirst($rate->source) }}</flux:badge>
-                                        </flux:table.cell>
-                                        <flux:table.cell>
-                                            {{-- Only the organization's own manual rates: a fetched rate is shared by every organization. --}}
-                                            @if ($rate->company_id !== null && (int) $rate->company_id === (int) $company->id && $rate->source === ExchangeRate::SOURCE_MANUAL)
-                                                @callable($this, 'deleteRate')
-                                                <flux:button size="xs" variant="ghost" wire:click="deleteRate({{ $rate->id }})" wire:confirm="{{ __('Remove the manual :pair rate for :date? Transactions already posted keep the rate they were posted at.', ['pair' => $rate->base_code.' → '.$rate->quote_code, 'date' => $rate->rate_date->toDateString()]) }}" data-test="remove-rate-button">{{ __('Remove') }}</flux:button>
-                                                @endcallable
-                                            @endif
-                                        </flux:table.cell>
-                                    </flux:table.row>
+                    @php($rateHistory = $this->rateHistory)
+                    @if ($rateHistory['rows'] !== [] || $rateHistory['earlier'] !== [])
+                        {{-- One row per date, a column per currency. About a week shows at a glance; older days are a scroll away. --}}
+                        <div role="region" aria-label="{{ __('Exchange rates') }}" tabindex="0" class="mt-4 max-h-80 overflow-auto rounded-lg border border-border" data-test="exchange-rate-list">
+                            <table class="min-w-full border-separate border-spacing-0 text-sm whitespace-nowrap">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" class="sticky top-0 left-0 z-20 bg-muted px-3 py-2 text-start font-medium text-muted-foreground">{{ __('Date') }}</th>
+                                        @foreach ($this->rateCurrencies as $code)
+                                            <th scope="col" class="sticky top-0 z-10 bg-muted px-3 py-2 text-start font-medium text-muted-foreground" title="{{ Currency::name($code) }}">{{ $code }}</th>
+                                        @endforeach
+                                    </tr>
+                                </thead>
+                                @foreach (['rows' => $rateHistory['rows'], 'earlier' => $rateHistory['earlier']] as $group => $rows)
+                                    @continue($rows === [])
+                                    <tbody wire:key="rate-group-{{ $group }}">
+                                        @if ($group === 'earlier')
+                                            <tr>
+                                                <th scope="rowgroup" colspan="{{ count($this->rateCurrencies) + 1 }}" class="border-t border-border bg-muted px-3 py-2 text-start text-xs font-medium text-muted-foreground" data-test="earlier-manual-rates">{{ __('Older manual rates') }}</th>
+                                            </tr>
+                                        @endif
+                                        @foreach ($rows as $date => $cells)
+                                            <tr wire:key="rate-{{ $group }}-{{ $date }}" data-test="rate-row">
+                                                <th scope="row" class="sticky left-0 z-1 border-t border-border bg-background px-3 py-2 text-start font-normal tabular-nums">{{ $date }}</th>
+                                                @foreach ($this->rateCurrencies as $code)
+                                                    <td class="border-t border-border px-3 py-2">
+                                                        @forelse ($cells[$code] ?? [] as $rate)
+                                                            <div class="flex items-center gap-2">
+                                                                <span class="font-medium tabular-nums">{{ rtrim(rtrim($rate->rate, '0'), '.') }}</span>
+                                                                {{-- A fetched rate goes unmarked unless another rate shares its cell. --}}
+                                                                @if ($rate->source !== ExchangeRate::SOURCE_API || count($cells[$code]) > 1)
+                                                                    <flux:badge size="sm" :color="$rate->source === ExchangeRate::SOURCE_MANUAL ? 'blue' : 'zinc'">{{ match ($rate->source) { ExchangeRate::SOURCE_API => __('Automatic'), ExchangeRate::SOURCE_MANUAL => __('Manual'), ExchangeRate::SOURCE_OPENING => __('Opening'), default => ucfirst($rate->source) } }}</flux:badge>
+                                                                @endif
+                                                                {{-- Only the organization's own manual rates: a fetched rate is shared by every organization. --}}
+                                                                @if ($rate->company_id !== null && (int) $rate->company_id === (int) $company->id && $rate->source === ExchangeRate::SOURCE_MANUAL)
+                                                                    @callable($this, 'deleteRate')
+                                                                    <flux:button size="xs" variant="ghost" wire:click="deleteRate({{ $rate->id }})" wire:confirm="{{ __('Remove the manual :pair rate for :date? Transactions already posted keep the rate they were posted at.', ['pair' => $rate->base_code.' → '.$rate->quote_code, 'date' => $date]) }}" data-test="remove-rate-button">{{ __('Remove') }}</flux:button>
+                                                                    @endcallable
+                                                                @endif
+                                                            </div>
+                                                        @empty
+                                                            <span class="text-muted-foreground">—</span>
+                                                        @endforelse
+                                                    </td>
+                                                @endforeach
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
                                 @endforeach
-                            </flux:table.rows>
-                        </flux:table>
+                            </table>
+
+                            @if ($rateHistory['older'])
+                                <div class="sticky left-0 border-t border-border p-2 text-center">
+                                    <flux:button size="sm" variant="ghost" wire:click="showOlderRates" data-test="show-older-rates">{{ __('Show older rates') }}</flux:button>
+                                </div>
+                            @endif
+                        </div>
                     @endif
                 </div>
 
@@ -370,7 +504,7 @@ new #[Title('Currencies')] class extends Component {
 
                 <div>
                     <flux:heading size="sm">{{ __('Period-end revaluation') }}</flux:heading>
-                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ __('Restate open foreign balances (AR, AP, bank) at the closing rate as of a date. Posts an unrealized gain/loss entry and an automatic reversal the next day.') }}</flux:text>
+                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ __('Restate open foreign balances (AR, AP, bank) at the closing rate as of a date. Posts an unrealized gain/loss entry and an automatic reversal the next day.') }} {{ __('A balance that is already settled is cleared to Exchange Gain or Loss and stays cleared.') }}</flux:text>
 
                     <form wire:submit="runRevaluation" class="mt-3 flex items-end gap-3">
                         <flux:input wire:model="reval_date" :label="__('As of')" type="date" class="max-w-[12rem]" />
@@ -402,5 +536,7 @@ new #[Title('Currencies')] class extends Component {
                 </div>
             @endif
         </div>
+
+        <x-period-lock-override :company="$company" :message="$periodLockMessage" />
     </x-pages::settings.layout>
 </section>

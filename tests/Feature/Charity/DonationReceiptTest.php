@@ -3,9 +3,11 @@
 use App\Actions\Charity\SaveDonationReceipt;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
+use App\Enums\AuditAction;
 use App\Enums\CompanyRole;
 use App\Enums\DonationReceiptStatus;
 use App\Models\Account;
+use App\Models\AccountingAuditLog;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\DonationReceipt;
@@ -240,4 +242,37 @@ test('the T3010 report is gated to registered charities', function () {
 
     expect(array_keys(ReportCatalog::flatten($forProfit, $user)))->not->toContain('reports.t3010');
     Livewire::test('pages::reports.t3010', ['company' => $forProfit])->assertStatus(403);
+});
+
+test('two people voiding or reissuing one receipt at the same moment cancel it once', function (string $second) {
+    $receipt = app(SaveDonationReceipt::class)->handle(donationReceiptData());
+    $issuer = app(DonationReceiptIssuer::class);
+    $issuer->issue($receipt);
+
+    // Loaded as issued before the first one commits; a cash receipt has no
+    // journal entry whose own void would stop the second.
+    $stale = DonationReceipt::query()->findOrFail($receipt->id);
+    $corrected = $issuer->reissue($receipt->fresh());
+
+    expect($stale->isIssued())->toBeTrue()
+        ->and(fn () => $second === 'void' ? $issuer->void($stale, 'Wrong amount') : $issuer->reissue($stale))->toThrow(InvalidArgumentException::class, 'is no longer issued')
+        ->and(DonationReceipt::query()->orderBy('id')->pluck('id')->all())->toBe([$receipt->id, $corrected->id])
+        ->and($receipt->fresh()->void_reason)->toBe('Reissued as a corrected receipt.')
+        ->and(AccountingAuditLog::query()->where('action', AuditAction::DonationReceiptVoided->value)->count())->toBe(1);
+})->with(['void', 'reissue']);
+
+test('an in-kind gift needs an appraisal only when it is worth more than $1,000', function () {
+    $receipt = fn (int $cents): DonationReceipt => app(SaveDonationReceipt::class)->handle(donationReceiptData([
+        'gift_type' => 'in_kind',
+        'amount_cents' => $cents,
+        'in_kind_description' => 'Donated laptop',
+        'debit_account_id' => Account::query()->where('type', AccountType::Asset->value)->orderBy('code')->firstOrFail()->id,
+        'revenue_account_id' => $this->income->id,
+    ]));
+
+    $atThreshold = $receipt(100_000);
+    app(DonationReceiptIssuer::class)->issue($atThreshold);
+
+    expect($atThreshold->fresh()->status)->toBe(DonationReceiptStatus::Issued)
+        ->and(fn () => app(DonationReceiptIssuer::class)->issue($receipt(100_001)))->toThrow(InvalidArgumentException::class, 'over $1,000');
 });

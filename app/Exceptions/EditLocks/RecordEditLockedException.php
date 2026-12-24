@@ -4,6 +4,7 @@ namespace App\Exceptions\EditLocks;
 
 use App\Contracts\ClientSafeException;
 use App\Services\EditLocks\EditLockHolder;
+use App\Support\Api\ProblemType;
 use Illuminate\Contracts\Debug\ShouldntReport;
 use RuntimeException;
 
@@ -31,5 +32,10 @@ class RecordEditLockedException extends RuntimeException implements ClientSafeEx
     public function clientSafeMessage(): string
     {
         return __('This :noun is being edited by someone else in LineLedger. Try again shortly.', ['noun' => $this->noun]);
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::RecordBeingEdited;
     }
 }

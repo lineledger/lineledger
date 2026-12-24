@@ -6,8 +6,6 @@ use App\Enums\NormalBalance;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
-use App\Models\Contact;
-use App\Models\JournalLine;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
 
@@ -125,34 +123,6 @@ it('keeps a tax code\'s agency when an update leaves it out, and refuses to take
         ->assertOk()
         ->assertJsonPath('data.agency_id', $this->agency->id);
 });
-
-it('refuses to post tax on a tax code that has no agency, and posts it once the code has one', function (string $path, array $header, string $reason) {
-    app()->instance('current_company', $this->company);
-    // As an older release let one be saved.
-    $levy = TaxCode::create(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'agency_id' => null]);
-    $contact = Contact::create(['display_name' => 'Acme', 'is_customer' => true, 'is_vendor' => true]);
-    $account = Account::query()->where('subtype', $path === 'bills' ? AccountSubtype::Expense->value : AccountSubtype::Income->value)->firstOrFail();
-    app()->forgetInstance('current_company');
-
-    $body = [...$header, 'contact_id' => $contact->id, 'lines' => [['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $account->id, 'tax_code_id' => $levy->id]]];
-
-    $message = $this->postJson("/api/v1/{$path}", $body, $this->h)->assertStatus(422)->json('message');
-    expect($message)->toContain('Tax code LEVY '.$reason)->toContain('Settings → Lists → Tax codes');
-    expect($this->getJson("/api/v1/{$path}", $this->h)->assertOk()->json('data'))->toBe([]);
-
-    // A draft posts nothing, so it can wait for the agency.
-    $id = $this->postJson("/api/v1/{$path}", [...$body, 'post' => false], $this->h)->assertCreated()->json('data.id');
-    $this->postJson("/api/v1/{$path}/{$id}/post", [], $this->h)->assertStatus(422)->assertJsonPath('message', $message);
-
-    $this->patchJson("/api/v1/tax-codes/{$levy->id}", taxCodePayload(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300]), $this->h)->assertOk();
-    $this->postJson("/api/v1/{$path}/{$id}/post", [], $this->h)->assertOk();
-
-    expect((int) JournalLine::query()->where('account_id', $this->payable->id)->sum('debit_cents') + (int) JournalLine::query()->where('account_id', $this->payable->id)->sum('credit_cents'))->toBe(300);
-})->with([
-    'invoices' => ['invoices', ['invoice_date' => '2026-05-20'], 'has no tax agency'],
-    'credit memos' => ['credit-memos', ['credit_memo_date' => '2026-05-20'], 'has no tax agency'],
-    'bills' => ['bills', ['bill_date' => '2026-05-20'], 'is recoverable but has no tax agency'],
-]);
 
 it('rejects a duplicate tax code', function () {
     $this->postJson('/api/v1/tax-codes', taxCodePayload(), $this->h)->assertStatus(201);

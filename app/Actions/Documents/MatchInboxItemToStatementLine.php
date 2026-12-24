@@ -6,6 +6,7 @@ use App\Enums\StatementLineMatchStatus;
 use App\Models\BankStatementLine;
 use App\Models\Expense;
 use App\Models\InboxItem;
+use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\ExpensePoster;
 use Carbon\CarbonImmutable;
@@ -29,6 +30,7 @@ final class MatchInboxItemToStatementLine
         private readonly PromoteInboxItem $promote,
         private readonly ExpensePoster $poster,
         private readonly StatementLineCurrencyGuard $currencyGuard,
+        private readonly KnownTransactions $known,
     ) {}
 
     /**
@@ -36,13 +38,17 @@ final class MatchInboxItemToStatementLine
      */
     public function handle(InboxItem $item, BankStatementLine $line, array $overrides): Expense
     {
-        if ($line->created_journal_entry_id !== null) {
-            throw new RuntimeException('That bank transaction has already been recorded.');
-        }
-
-        $line->ensureNotPossibleMatch();
-
         return DB::transaction(function () use ($item, $line, $overrides): Expense {
+            // Somebody else may have recorded it since it was read.
+            $this->known->lock($line);
+
+            if ($line->created_journal_entry_id !== null) {
+                throw new RuntimeException(__('That bank transaction has already been recorded.'));
+            }
+
+            $line->ensureNotPossibleMatch();
+            $this->known->ensureNotInBooks($line);
+
             // The bank line dictates which account the money left and when — pay the
             // expense from it, dated to the transaction, so posting credits that
             // account and the legs reconcile against the statement.

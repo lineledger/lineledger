@@ -136,7 +136,7 @@ class SourceLinkResolver
 
         return $entry->source_type === null
             ? __('Journal entry')
-            : class_basename($entry->source_type);
+            : self::typeLabel($entry->source_type);
     }
 
     /**

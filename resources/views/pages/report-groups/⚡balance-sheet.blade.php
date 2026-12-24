@@ -142,7 +142,7 @@ new #[Title('Combined Balance Sheet')] #[AuthorizesReportGroup] class extends Co
         </div>
         <div class="flex items-end gap-2">
             <flux:input type="date" wire:model.live="asOf" :label="__('As of')" class="max-w-[180px]" />
-            <flux:switch wire:model.live="byCompany" :label="__('By company')" />
+            <flux:switch wire:model.live="byCompany" :label="__('By organization')" />
             @can('update', $reportGroup)
                 <flux:button icon="cog-6-tooth" variant="ghost" :href="route('report-groups.balance-sheet.sections', $reportGroup)" wire:navigate data-test="sections-config-link">{{ __('Sections') }}</flux:button>
             @endcan

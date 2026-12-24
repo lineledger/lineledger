@@ -21,14 +21,14 @@ enum BankStatementImportStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Uploaded => 'Uploaded',
-            self::Parsing => 'Parsing…',
-            self::NeedsMapping => 'Needs column mapping',
-            self::Parsed => 'Parsed',
-            self::Matching => 'Matching…',
-            self::Ready => 'Ready to review',
-            self::Committed => 'Committed',
-            self::Failed => 'Failed',
+            self::Uploaded => __('Uploaded'),
+            self::Parsing => __('Parsing…'),
+            self::NeedsMapping => __('Needs column mapping'),
+            self::Parsed => __('Parsed'),
+            self::Matching => __('Matching…'),
+            self::Ready => __('Ready to review'),
+            self::Committed => __('Committed'),
+            self::Failed => __('Failed'),
         };
     }
 

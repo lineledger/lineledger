@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Sales\RecordCustomerRefund;
+use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
 use App\Enums\CreditMemoStatus;
@@ -12,10 +14,12 @@ use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\JournalLine;
 use App\Models\User;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\EditLocks\EditLockManager;
 use App\Services\Posting\ChequePoster;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ReceiptPoster;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -458,4 +462,57 @@ it('refuses to repost a credit memo below its refunds even when the Action is sk
 
     expect($memo->fresh()->total_cents)->toBe(10000);
     expect($this->ar->fresh()->balance_cents)->toBe(-10000);
+});
+
+it('keeps a refunded credit memo with its customer until the refund is removed', function (string $method) {
+    $memo = postedCreditMemo(10000);
+    $other = Contact::factory()->customer()->create(['display_name' => 'Other Co']);
+    $refund = app(RecordCustomerRefund::class)->handle($memo, [
+        'method' => $method, 'amount_cents' => 4000, 'refund_date' => now()->toDateString(),
+        'bank_account_id' => $this->bank->id, 'deposit_to_account_id' => $this->undeposited->id,
+    ]);
+
+    $edit = fn (int $contactId): array => [
+        'contact_id' => $contactId,
+        'credit_memo_date' => now()->toDateString(),
+        'lines' => [['description' => 'Return', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->income->id]],
+    ];
+
+    // It went through before: the credit moved, the refund stayed.
+    expect(fn () => app(SaveCreditMemo::class)->handle($edit($other->id), $memo->fresh()))
+        ->toThrow(ValidationException::class, "This credit memo has been refunded, so it can't move to another customer. Remove its refunds first.")
+        ->and($memo->fresh()->contact_id)->toBe($this->customer->id);
+
+    // Anything else about it can still change, with the same customer.
+    app(SaveCreditMemo::class)->handle($edit($this->customer->id) + ['memo' => 'Damaged in transit'], $memo->fresh());
+    expect($memo->fresh()->memo)->toBe('Damaged in transit');
+
+    // Off goes the refund, and the credit memo is free to move.
+    app(TransactionDeleter::class)->delete($refund);
+    app(CreditMemoPoster::class)->repost(app(SaveCreditMemo::class)->handle($edit($other->id), $memo->fresh()));
+
+    $receivable = fn (Contact $contact): int => (int) JournalLine::query()->where('account_id', $this->ar->id)->where('contact_id', $contact->id)->where('is_posted', true)->get()->sum(fn (JournalLine $line): int => (int) $line->debit_cents - (int) $line->credit_cents);
+
+    expect($memo->fresh()->contact_id)->toBe($other->id)
+        ->and($receivable($this->customer))->toBe(0)
+        ->and($receivable($other))->toBe(-10000);
+})->with(['a card refund' => ['card'], 'a draft refund cheque' => ['cheque']]);
+
+it('says so beside the customer on the edit form', function () {
+    $memo = postedCreditMemo(10000);
+    $other = Contact::factory()->customer()->create(['display_name' => 'Other Co']);
+    app(RecordCustomerRefund::class)->handle($memo, [
+        'method' => 'card', 'amount_cents' => 10000, 'refund_date' => now()->toDateString(), 'deposit_to_account_id' => $this->undeposited->id,
+    ]);
+
+    Livewire::test('pages::credit-memos.form', ['company' => $this->company, 'credit_memo' => $memo->fresh()])
+        ->call('selectContact', $other->id)
+        ->call('postCreditMemo')
+        ->assertHasErrors('contact_id')
+        ->assertSee('This credit memo has been refunded, so it can\'t move to another customer. Remove its refunds first.')
+        ->assertNoRedirect();
+
+    expect($memo->fresh()->contact_id)->toBe($this->customer->id)
+        ->and((int) $other->fresh()->ar_balance_cents)->toBe(0)
+        ->and((int) $this->customer->fresh()->ar_balance_cents)->toBe(0);
 });

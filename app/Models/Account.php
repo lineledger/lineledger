@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
+use App\Enums\AccountRole;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CashFlowActivity;
@@ -17,6 +20,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property NormalBalance $normal_balance
+ */
 #[Fillable([
     'company_id',
     'parent_id',
@@ -35,6 +41,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'normal_balance',
     'currency_code',
     'is_system',
+    'system_role',
     'is_active',
     'use_in_transfers',
     'use_for_expenses',
@@ -44,7 +51,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[ObservedBy(AccountObserver::class)]
 class Account extends Model
 {
-    use BelongsToCompany, SoftDeletes;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * The Equity-subtype account that balances opening-balance entries. For-profit
@@ -150,6 +157,7 @@ class Account extends Model
     /**
      * The system control account employee reimbursements settle against. Seeded
      * with the employees feature, so it may be absent — callers must handle null.
+     * Found by its role: people may rename and renumber a system account.
      *
      * @param  Builder<Account>  $query
      * @return Builder<Account>
@@ -158,8 +166,8 @@ class Account extends Model
     {
         return $query
             ->where('is_system', true)
-            ->where('subtype', AccountSubtype::CurrentLiability->value)
-            ->where('name', 'Employee Reimbursements Payable');
+            ->where('subtype', AccountRole::EmployeeReimbursements->subtype()->value)
+            ->where('system_role', AccountRole::EmployeeReimbursements->value);
     }
 
     /**
@@ -322,11 +330,22 @@ class Account extends Model
             'cash_flow_activity' => CashFlowActivity::class,
             'normal_balance' => NormalBalance::class,
             'is_system' => 'boolean',
+            'system_role' => AccountRole::class,
             'is_active' => 'boolean',
             'use_in_transfers' => 'boolean',
             'use_for_expenses' => 'boolean',
             'balance_cents' => 'integer',
             'business_use_percent' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Cached balances, recomputed from the ledger, don't move row_version.
+     *
+     * @return list<string>
+     */
+    public function rowVersionIgnores(): array
+    {
+        return ['balance_cents'];
     }
 }

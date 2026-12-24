@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', 'settings/profile');
 
+    Route::livewire('settings/about', 'pages::settings.about')->name('about');
+
     Route::livewire('settings/profile', 'pages::settings.profile')->name('profile.edit');
 
     Route::livewire('settings/legal', 'pages::settings.legal')->name('legal.edit');

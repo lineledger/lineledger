@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Enums\AccountRole;
 use App\Models\Account;
 use App\Support\Gifi\GifiCatalog;
 
@@ -16,6 +17,48 @@ class AccountObserver
     {
         if ($account->gifi_code === null && $account->subtype !== null) {
             $account->gifi_code = GifiCatalog::defaultForSubtype($account->subtype);
+        }
+
+        $this->assignRole($account);
+    }
+
+    public function updating(Account $account): void
+    {
+        if ($account->isDirty(['name', 'is_system', 'subtype'])) {
+            $this->assignRole($account);
+        }
+    }
+
+    /**
+     * An account the app uses is given its role with its seeded name, and keeps it
+     * under any other. So a seeded or copied chart needs nothing more, and an
+     * account whose role an upgrade couldn't work out gets it once its owner has
+     * named it that again. One that is no longer that kind of account loses it.
+     */
+    private function assignRole(Account $account): void
+    {
+        $current = $account->getAttribute('system_role');
+
+        if ($current instanceof AccountRole) {
+            if (! $current->fits($account)) {
+                $account->setAttribute('system_role', null);
+            }
+
+            return;
+        }
+
+        if (($role = AccountRole::named($account)) === null) {
+            return;
+        }
+
+        $companyId = ! $account->exists && app()->bound('current_company') ? app('current_company')->id : $account->company_id;
+        $taken = Account::query()->withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('system_role', $role->value)
+            ->exists();
+
+        if (! $taken) {
+            $account->setAttribute('system_role', $role);
         }
     }
 

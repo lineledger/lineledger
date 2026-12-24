@@ -8,6 +8,9 @@ use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
+use App\Livewire\LineAmountCheck;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Classification;
@@ -17,10 +20,12 @@ use App\Models\Item;
 use App\Models\Location;
 use App\Models\TaxCode;
 use App\Models\VendorCredit;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Posting\VendorCreditPoster;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -28,11 +33,11 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Vendor credit')] class extends Component
+new #[Title('Vendor credit')] class extends NumberedDocumentForm
 {
     use EntersExchangeRate;
     use FillsVendorLineDefaults;
@@ -64,6 +69,18 @@ new #[Title('Vendor credit')] class extends Component
      */
     public array $lines = [];
 
+    /**
+     * The bill this new credit was started from, whose line amounts it gives back.
+     */
+    #[Locked]
+    public ?int $source_bill_id = null;
+
+    #[Computed]
+    public function sourceBill(): ?Bill
+    {
+        return $this->source_bill_id !== null ? Bill::query()->with('lines')->find($this->source_bill_id) : null;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->vendorCredit;
@@ -84,12 +101,17 @@ new #[Title('Vendor credit')] class extends Component
         return $this->vendor_credit_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['vendor_credit_no', VendorCredit::class, $this->vendorCredit];
+    }
+
     public function mount(Company $company, ?VendorCredit $vendor_credit = null): void
     {
         $this->company = $company;
 
         if ($vendor_credit && $vendor_credit->exists) {
-            abort_if($vendor_credit->status === VendorCreditStatus::Void, 403, 'Voided vendor credits cannot be edited.');
+            abort_if($vendor_credit->status === VendorCreditStatus::Void, 403, __('Voided vendor credits cannot be edited.'));
 
             $this->vendorCredit = $vendor_credit->load('lines');
             $this->contact_id = $vendor_credit->contact_id;
@@ -118,7 +140,7 @@ new #[Title('Vendor credit')] class extends Component
             ])->all();
         } else {
             $this->vendor_credit_date = $this->company->currentDateTime()->toDateString();
-            $this->vendor_credit_no = app(DocumentNumberGenerator::class)->next($company, VendorCredit::class, 'vendor_credit_no', 'VC');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, VendorCredit::class, 'vendor_credit_no', 'VC'));
             $this->lines = [$this->emptyLine()];
 
             $this->prefillFromBill($company);
@@ -139,6 +161,7 @@ new #[Title('Vendor credit')] class extends Component
             return;
         }
 
+        $this->source_bill_id = $bill->id;
         $this->contact_id = $bill->contact_id;
         $this->memo = __('Credit for bill :number', ['number' => $bill->bill_no]);
 
@@ -162,6 +185,12 @@ new #[Title('Vendor credit')] class extends Component
         ])->all();
 
         $this->lines = $lines ?: [$this->emptyLine()];
+
+        // What the form shows is what it would save: a credit has no typed tax
+        // amount or business share, which the bill's lines may carry.
+        foreach (array_keys($this->lines) as $i) {
+            $this->recalcLine($i);
+        }
     }
 
     /**
@@ -319,6 +348,10 @@ new #[Title('Vendor credit')] class extends Component
             $unitCents = 0;
         }
 
+        if (! LineAmountCheck::fits($this, $i, (string) $qty, $unitCents)) {
+            $qty = '0';
+        }
+
         $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
         $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
 
@@ -328,7 +361,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->vendorCredit ?? $this->sourceBill));
 
         $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
         $this->lines[$i]['tax'] = $totals['tax_cents'];
@@ -354,11 +387,10 @@ new #[Title('Vendor credit')] class extends Component
         $wasPosted = $this->vendorCredit?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveVendorCredit refuses a rate it can't take
-            // and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->vendorCredit) : $poster->post($this->vendorCredit);
+            DocumentSave::andPost($this, $this->vendorCredit,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->vendorCredit) : $poster->post($this->vendorCredit),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postVendorCredit')) {
                 $this->addError('lines', $e->getMessage());
@@ -402,12 +434,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_vendor', true)],
-            'vendor_credit_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('vendor_credits', 'vendor_credit_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->vendorCredit?->id),
-            ],
+            'vendor_credit_no' => $this->numberRules(),
             'vendor_credit_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'vendor_message' => ['nullable', 'string'],
@@ -416,7 +443,7 @@ new #[Title('Vendor credit')] class extends Component
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.service_date' => ['nullable', 'date'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -428,7 +455,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $this->vendorCredit = app(SaveVendorCredit::class)->handle([
             'contact_id' => $validated['contact_id'],
-            'vendor_credit_no' => $validated['vendor_credit_no'],
+            'vendor_credit_no' => $this->numberToSave(),
             'vendor_credit_date' => $validated['vendor_credit_date'],
             'memo' => $validated['memo'] ?: null,
             'vendor_message' => $validated['vendor_message'] ?: null,
@@ -446,7 +473,7 @@ new #[Title('Vendor credit')] class extends Component
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
             ], $validated['lines']),
-        ], $this->vendorCredit);
+        ], $this->vendorCredit, $this->sourceBill);
     }
 
     #[Computed]
@@ -472,7 +499,7 @@ new #[Title('Vendor credit')] class extends Component
     #[Computed]
     public function itemOptions()
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
+        return Item::query()->purchasable()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
     }
 
     #[Computed]
@@ -670,6 +697,7 @@ new #[Title('Vendor credit')] class extends Component
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-line-amount-error :index="$i" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
@@ -716,25 +744,25 @@ new #[Title('Vendor credit')] class extends Component
                 </tbody>
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     <tr>
-                        <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
+                        <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                         <td class="px-2 py-2 text-right font-mono" data-test="vendor-credit-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="vendor-credit-tax-row">
-                            <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
+                            <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
                             <td class="px-2 py-2 text-right font-mono" data-test="vendor-credit-tax">{{ number_format($this->totals['tax'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforelse
                     <tr class="text-base">
-                        <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
+                        <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="vendor-credit-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>

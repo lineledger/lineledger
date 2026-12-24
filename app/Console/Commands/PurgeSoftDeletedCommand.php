@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -34,6 +35,9 @@ use Illuminate\Support\Facades\Schema;
  * - A soft-deleted list record nothing uses is deleted for good, with an
  *   audit row. One still in use (the contact API used to hide contacts with
  *   history) is brought back as inactive, so the documents naming it open.
+ *
+ * A deleted organization is skipped and said so; the next run after it is
+ * restored finishes it.
  *
  * Idempotent; part of `app:upgrade`.
  */
@@ -79,6 +83,16 @@ class PurgeSoftDeletedCommand extends Command
         }
 
         foreach ($companies as $company) {
+            // A deleted organization is left as it is: deleting a document
+            // looks its organization up like the app does, which doesn't find
+            // a deleted one. If it is restored, the next app:upgrade finishes
+            // its deletes.
+            if ($company->trashed()) {
+                $this->line(sprintf('Company %s — skipped: the organization is deleted. Its deletes are finished if it is restored.', $company->slug));
+
+                continue;
+            }
+
             app()->instance('current_company', $company);
 
             try {
@@ -183,8 +197,13 @@ class PurgeSoftDeletedCommand extends Command
                 $counts['restored']++;
 
                 if (! $dryRun) {
-                    $row->forceFill(['is_active' => false]);
-                    $row->restore();
+                    // With its audit row and the API's record of the change: an
+                    // upgrade run again after a stop finds the row restored and
+                    // would not add them.
+                    DB::transaction(function () use ($row): void {
+                        $row->forceFill(['is_active' => false]);
+                        $row->restore();
+                    });
                 }
             }
         }

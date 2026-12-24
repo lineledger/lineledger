@@ -13,6 +13,7 @@ use App\Support\Mcp\ContactCardPresenter;
 use App\Support\Mcp\DocumentLinePresenter;
 use App\Support\Mcp\DocumentTaxSummary;
 use App\Support\Mcp\StatementSections;
+use App\Support\Sales\DocumentLineSequence;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -119,7 +120,10 @@ class GetInvoiceTool extends Tool
         ]);
 
         $currency = $invoice->currency_code ?: $this->company()->currency_code;
-        $lines = new DocumentLinePresenter($currency);
+        $pricesIncludeTax = (bool) $invoice->prices_include_tax;
+        $lines = new DocumentLinePresenter($currency, $pricesIncludeTax);
+        // Where prices include tax, a line's amount is the gross one.
+        $amounts = DocumentLineSequence::amounts($invoice->lines->values(), withTax: $pricesIncludeTax);
 
         $payments = $this->postedApplications($invoice)
             ->map(fn (ReceiptApplication $a): array => [
@@ -148,17 +152,19 @@ class GetInvoiceTool extends Tool
                 'contract_contact' => $invoice->contract_contact,
                 'sales_order' => $invoice->salesOrder?->order_no,
                 'currency' => $currency,
+                // True when each line's unit_price and amount already include tax.
+                'prices_include_tax' => $pricesIncludeTax,
                 'fx_rate' => $foreign ? DocumentLinePresenter::trimDecimal($invoice->fx_rate) : null,
                 'home_total' => $foreign ? $this->decimalHome((int) $invoice->home_total_cents) : null,
             ],
             'customer' => $invoice->contact !== null ? ContactCardPresenter::toArray($invoice->contact) : null,
-            'lines' => $invoice->lines->values()->map(fn (InvoiceLine $line, int $i): array => $lines->toArray($line, $i + 1))->all(),
+            'lines' => $invoice->lines->values()->map(fn (InvoiceLine $line, int $i): array => $lines->toArray($line, $i + 1, $amounts[$i]))->all(),
             'tax' => array_map(fn (array $t): array => [
                 'code' => $t['code'],
                 'rate' => $t['rate'],
                 'base' => $lines->decimal($t['base_cents']),
                 'amount' => $lines->decimal($t['tax_cents']),
-            ], DocumentTaxSummary::for($invoice->lines)),
+            ], DocumentTaxSummary::for($invoice->lines, $invoice->taxedAmounts())),
             // Tax charged as lines of its own, posted straight to a tax-payable
             // account (imported invoices do this): the line amount is the tax.
             'tax_lines' => $this->taxLines($invoice)->map(fn (InvoiceLine $line): array => [
@@ -188,7 +194,8 @@ class GetInvoiceTool extends Tool
     {
         $currency = $detail['invoice']['currency'];
         $money = fn (int $cents): string => $this->moneyIn($cents, $currency);
-        $presenter = new DocumentLinePresenter($currency);
+        $pricesIncludeTax = (bool) $invoice->prices_include_tax;
+        $presenter = new DocumentLinePresenter($currency, $pricesIncludeTax);
 
         $out = ["Invoice {$invoice->invoice_no} (API id {$invoice->id}) — {$invoice->status->label()}"];
 
@@ -213,15 +220,18 @@ class GetInvoiceTool extends Tool
             : 'Customer: unknown';
 
         $out[] = '';
-        $out[] = 'Lines:';
+        $out[] = $pricesIncludeTax
+            ? 'Lines (prices include tax: each price and amount below is the gross one, and the subtotal further down is before tax):'
+            : 'Lines:';
+        $amounts = DocumentLineSequence::amounts($invoice->lines->values(), withTax: $pricesIncludeTax);
         foreach ($invoice->lines->values() as $i => $line) {
-            $out[] = $presenter->toText($line, $i + 1);
+            $out[] = $presenter->toText($line, $i + 1, $amounts[$i]);
         }
 
         if ($detail['tax'] !== []) {
             $out[] = '';
             $out[] = 'Tax by code:';
-            foreach (DocumentTaxSummary::for($invoice->lines) as $tax) {
+            foreach (DocumentTaxSummary::for($invoice->lines, $invoice->taxedAmounts()) as $tax) {
                 $out[] = "- {$tax['code']} {$tax['rate']}%: on ".$money($tax['base_cents']).' → '.$money($tax['tax_cents']);
             }
         }
@@ -240,8 +250,9 @@ class GetInvoiceTool extends Tool
 
         $out[] = '';
         $out[] = 'Subtotal: '.$money((int) $invoice->subtotal_cents);
-        if ((int) $invoice->document_discount_cents !== 0) {
-            $out[] = 'Discount: -'.$money((int) $invoice->document_discount_cents);
+        $discount = (int) $invoice->document_discount_cents;
+        if ($discount !== 0) {
+            $out[] = 'Discount: '.($discount > 0 ? '-' : '').$money(abs($discount));
         }
         $out[] = 'Tax: '.$money((int) $invoice->tax_cents);
         $out[] = 'Total: '.$money((int) $invoice->total_cents);

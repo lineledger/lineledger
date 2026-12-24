@@ -8,6 +8,8 @@ use Illuminate\Validation\Rule;
 
 class UpdateTaxAgencyRequest extends FormRequest
 {
+    use AcceptsMetadata;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -33,7 +35,7 @@ class UpdateTaxAgencyRequest extends FormRequest
             // SaveTaxAgency owns the rules: who may use the scheme, the range
             // and order of the rates, and which accounts qualify.
             'flat_rate_scheme' => ['sometimes', 'nullable', 'array'],
-            'flat_rate_scheme.rates' => ['required_with:flat_rate_scheme', 'array'],
+            'flat_rate_scheme.rates' => ['required_with:flat_rate_scheme', 'array', 'max:1000'],
             'flat_rate_scheme.rates.*.from' => ['required', 'date_format:Y-m-d'],
             'flat_rate_scheme.rates.*.basis_points' => ['required', 'integer'],
             'flat_rate_scheme.left_on' => ['nullable', 'date_format:Y-m-d'],

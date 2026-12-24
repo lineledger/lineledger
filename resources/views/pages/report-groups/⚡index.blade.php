@@ -31,15 +31,24 @@ new #[Title('Combined reports')] class extends Component {
             'f_companies' => ['required', 'array', 'min:2', 'max:10'],
             'f_companies.*' => ['integer'],
         ], [
-            'f_companies.min' => __('Pick at least two companies to combine.'),
-            'f_companies.max' => __('A group can combine at most ten companies.'),
+            'f_companies.required' => __('Pick at least two organizations to combine.'),
+            'f_companies.min' => __('Pick at least two organizations to combine.'),
+            'f_companies.max' => __('A group can combine at most ten organizations.'),
         ]);
 
         $companies = $this->ownedCompanyOptions()->whereIn('id', $validated['f_companies'])->values();
 
+        // A company the user can't (or can no longer) report on isn't among the
+        // options, so a submitted one drops out here.
+        if ($companies->count() < 2) {
+            $this->addError('f_companies', __('Pick at least two organizations to combine.'));
+
+            return;
+        }
+
         // Single-currency groups only: every member must share one currency.
         if ($companies->pluck('currency_code')->unique()->count() > 1) {
-            $this->addError('f_companies', __('All companies in a group must use the same currency.'));
+            $this->addError('f_companies', __('All organizations in a group must use the same currency.'));
 
             return;
         }
@@ -105,7 +114,7 @@ new #[Title('Combined reports')] class extends Component {
 <section class="w-full">
     @include('partials.settings-heading')
 
-    <x-pages::settings.layout :heading="__('Combined reports')" :subheading="__('Combine reports across companies you belong to.')">
+    <x-pages::settings.layout :heading="__('Combined reports')" :subheading="__('Combine reports across organizations you belong to.')">
         <div class="mb-4 flex justify-end">
             <flux:button variant="primary" icon="plus" wire:click="openCreate" data-test="new-report-group-button">{{ __('New group') }}</flux:button>
         </div>
@@ -145,12 +154,12 @@ new #[Title('Combined reports')] class extends Component {
         <form wire:submit="create" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('New combined report group') }}</flux:heading>
-                <flux:subheading>{{ __('Pick two or more companies that share a currency.') }}</flux:subheading>
+                <flux:subheading>{{ __('Pick two or more organizations that share a currency.') }}</flux:subheading>
             </div>
 
             <flux:input wire:model="f_name" :label="__('Group name')" required data-test="report-group-name" />
 
-            <flux:checkbox.group :label="__('Companies')" wire:model="f_companies">
+            <flux:checkbox.group :label="__('Organizations')" wire:model="f_companies">
                 @foreach ($this->ownedCompanyOptions as $company)
                     <flux:checkbox
                         :value="$company->id"

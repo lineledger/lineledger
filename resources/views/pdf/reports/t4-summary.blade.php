@@ -25,6 +25,7 @@
         <thead>
             <tr>
                 <th>{{ __('Employee') }}</th>
+                <th>{{ __('10 Province') }}</th>
                 <th class="num">{{ __('14 Income') }}</th><th class="num">{{ __('16 CPP') }}</th><th class="num">{{ __('18 EI') }}</th>
                 <th class="num">{{ __('22 Tax') }}</th><th class="num">{{ __('24 EI ins.') }}</th><th class="num">{{ __('26 CPP pens.') }}</th>
             </tr>
@@ -33,6 +34,7 @@
         @foreach ($slips as $slip)
             <tr>
                 <td>{{ $slip['name'] }}</td>
+                <td>{{ $slip['province'] ?? '' }}</td>
                 <td class="num">{{ $fmt($slip['box14']) }}</td>
                 <td class="num">{{ $fmt($slip['box16'] + $slip['box16a']) }}</td>
                 <td class="num">{{ $fmt($slip['box18']) }}</td>
@@ -44,7 +46,7 @@
         </tbody>
         <tfoot>
             <tr>
-                <td>{{ __('Totals') }}</td>
+                <td colspan="2">{{ __('Totals') }}</td>
                 <td class="num">{{ $fmt($summary['box14']) }}</td>
                 <td class="num">{{ $fmt($summary['box16'] + $summary['box16a']) }}</td>
                 <td class="num">{{ $fmt($summary['box18']) }}</td>

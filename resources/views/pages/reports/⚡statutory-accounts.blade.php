@@ -43,7 +43,7 @@ new #[Title('Statutory Accounts')] class extends Component
 
     public function mount(Company $company): void
     {
-        abort_unless($company->supports(JurisdictionCapability::UkStatutoryAccounts), 403, 'Statutory accounts are only available for UK companies.');
+        abort_unless($company->supports(JurisdictionCapability::UkStatutoryAccounts), 403, __('Statutory accounts are only available for UK organizations.'));
 
         $this->company = $company;
         $this->form = $this->formFor($this->profile());

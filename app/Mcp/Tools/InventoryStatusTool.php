@@ -52,6 +52,10 @@ class InventoryStatusTool extends Tool
             ? "Inventory items at or below their reorder point for {$this->company()->name} ({$items->count()}):"
             : "Inventory status for {$this->company()->name} ({$lowCount} of {$items->count()} item(s) at or below reorder point):";
 
+        // Unit cost times quantity is the stock's value: only a connection with
+        // View balance on Stock on hand gets it.
+        $seesValue = $this->actorSeesBalances(Activity::Inventory);
+
         $lines = [$heading, ''];
 
         foreach ($items as $item) {
@@ -63,9 +67,10 @@ class InventoryStatusTool extends Tool
                 ? 'reorder at '.(float) $reorder
                 : 'no reorder point';
 
+            $cost = $seesValue ? ", unit cost {$this->money($item['unit_cost_cents'])}" : '';
             $flag = $item['below_reorder'] ? ' — REORDER' : '';
 
-            $lines[] = "• {$item['name']}{$sku}: {$qty} on hand, {$reorderLabel}, unit cost {$this->money($item['unit_cost_cents'])}{$flag}";
+            $lines[] = "• {$item['name']}{$sku}: {$qty} on hand, {$reorderLabel}{$cost}{$flag}";
         }
 
         if (! $lowOnly && $lowCount === 0) {

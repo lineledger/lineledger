@@ -14,7 +14,7 @@
     wire:ignore.self keeps the wrapper's own attributes out of the morph.
 --}}
 @props([
-    'label' => 'Payee',
+    'label' => __('Payee'),
     'placeholder' => null,
     'options' => [],
     'selectedId' => null,

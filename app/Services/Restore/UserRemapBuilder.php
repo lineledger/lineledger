@@ -24,11 +24,13 @@ use Illuminate\Support\Facades\DB;
  * by email; the other 2 will be attributed to you").
  *
  * `backup.restore_user_matching` (RESTORE_USER_MATCHING) picks who step 1 may
- * match: 'instance' (default) any user on this server; 'restorer' only the
- * importing user, by their own email, so on a server shared by unrelated
- * customers a crafted bundle can't confirm someone else's email or name, or
- * make them a member of the copy. Every other bundle user falls back as in
- * step 2.
+ * match. 'instance' (default): the importing user and the people who already
+ * share an organization with them; anyone on this server when the operator
+ * restores, from the command line or as a site admin. 'restorer': only the
+ * importing user, by their own email. Either way a member's bundle can't
+ * confirm the email or name of someone they don't work with, or make them a
+ * member of the copy: everyone else falls back as in step 2, whether or not
+ * they have an account.
  */
 final class UserRemapBuilder
 {
@@ -41,12 +43,13 @@ final class UserRemapBuilder
      * bundle's users have an account on: everyone falls back to the importer.
      *
      * @param  array<int, array{id:int,email:string,name:string}>  $bundleUsers  Decoded users.json payload.
+     * @param  bool  $fromConsole  Started from the command line, so by the operator.
      * @return array{
      *     map: array<int, int>,
      *     matches: array<int, array{old_id:int, email:string, name:string, target_user_id:int, match:'email'|'fallback'}>
      * }
      */
-    public function build(array $bundleUsers, User $importingUser, bool $matchByEmail = true): array
+    public function build(array $bundleUsers, User $importingUser, bool $matchByEmail = true, bool $fromConsole = false): array
     {
         if ($bundleUsers === []) {
             return ['map' => [], 'matches' => []];
@@ -79,6 +82,9 @@ final class UserRemapBuilder
         } elseif ($matchByEmail && $loweredEmails !== []) {
             $rows = User::query()
                 ->whereIn(DB::raw('LOWER(email)'), $loweredEmails)
+                ->when(! $fromConsole && ! $importingUser->site_admin, fn ($query) => $query->where(fn ($query) => $query
+                    ->whereKey($importingUser->id)
+                    ->orWhereHas('companies', fn ($query) => $query->whereIn('companies.id', $importingUser->companies()->pluck('companies.id')))))
                 ->where(fn ($query) => $query
                     ->whereNotNull('email_verified_at')
                     ->orWhere('id', $importingUser->id))
@@ -128,7 +134,7 @@ final class UserRemapBuilder
 
     /**
      * Whether the installation lets a restore match only the importing user.
-     * Anything but 'restorer' keeps the default, matching across the server.
+     * Anything but 'restorer' keeps the default, 'instance'.
      */
     public static function matchesRestorerOnly(): bool
     {

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Actions\MasterData\SaveTaxCode;
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\TaxAppliesTo;
 use App\Support\Locales;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -21,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['company_id', 'code', 'name', 'rate_basis_points', 'agency_id', 'is_recoverable', 'applies_to', 'is_active'])]
 class TaxCode extends Model
 {
-    use BelongsToCompany;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones;
 
     /**
      * @return BelongsTo<TaxAgency, $this>

@@ -14,6 +14,7 @@ use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\SalesPurchaseReportBuilder;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\ComparisonRow;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -153,7 +154,7 @@ new #[Title('Purchases by Vendor')] class extends Component {
             'Purchases by Vendor',
             $this->effectiveTitle('Purchases by Vendor'),
             $this->company,
-            ["{$this->startDate} to {$this->endDate}".$this->comparisonNote()],
+            ["{$this->startDate} to {$this->endDate}".$this->comparisonNote(), HomeCurrency::note($this->company)],
             $headers,
             $rows,
             moneyColumns: $moneyColumns,
@@ -191,6 +192,7 @@ new #[Title('Purchases by Vendor')] class extends Component {
                 'company' => $this->company,
                 'title' => $this->effectiveTitle(__('Purchases by Vendor')),
                 'period' => $this->startDate.' '.__('to').' '.$this->endDate.$this->comparisonNote(),
+                'metaLines' => array_filter([HomeCurrency::note($this->company)]),
                 'headers' => $headers,
                 'rows' => $rows,
                 'totals' => $totals,
@@ -204,6 +206,7 @@ new #[Title('Purchases by Vendor')] class extends Component {
     <x-reports.control-bar
         :title="$this->effectiveTitle(__('Purchases by Vendor'))"
         :subtitle="$company->name.' · '.$startDate.' '.__('to').' '.$endDate.($this->contactFilter ? ' · '.$this->contactFilter->display_name : '').$this->comparisonNote()"
+        :note="\App\Support\Accounting\HomeCurrency::note($company)"
         mode="range"
         :comparison="true"
         :tracks-classes="$this->tracksClasses"

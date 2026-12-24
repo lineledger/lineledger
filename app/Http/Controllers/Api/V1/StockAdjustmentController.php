@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Inventory\SaveStockAdjustment;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreStockAdjustmentRequest;
 use App\Http\Requests\Api\V1\UpdateStockAdjustmentRequest;
 use App\Http\Resources\Api\V1\StockAdjustmentResource;
 use App\Models\StockAdjustment;
 use App\Services\Posting\StockAdjustmentPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -23,12 +25,7 @@ class StockAdjustmentController extends ApiController
     {
         $query = StockAdjustment::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'date_column' => 'adjustment_date',
-            'search' => ['adjustment_no', 'notes'],
-            'sortable' => ['adjustment_date', 'adjustment_no', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('stock-adjustments'));
 
         return StockAdjustmentResource::collection($this->paginateApi($query, $request));
     }
@@ -68,7 +65,7 @@ class StockAdjustmentController extends ApiController
             $this->conflict('This posted document cannot be edited; void and recreate.');
         }
 
-        $adjustment = app(SaveStockAdjustment::class)->handle($request->validated(), $stockAdjustment);
+        $adjustment = $this->writing(fn (): StockAdjustment => app(SaveStockAdjustment::class)->handle($request->validated(), $stockAdjustment));
 
         return new StockAdjustmentResource($adjustment->fresh(['lines']));
     }
@@ -83,7 +80,7 @@ class StockAdjustmentController extends ApiController
         }
 
         if ($stockAdjustment->journal_entry_id !== null) {
-            $this->conflict('This stock adjustment is already posted.');
+            $this->conflict('This stock adjustment is already posted.', ProblemType::AlreadyPosted);
         }
 
         $adjustment = $this->posting(function () use ($stockAdjustment): StockAdjustment {

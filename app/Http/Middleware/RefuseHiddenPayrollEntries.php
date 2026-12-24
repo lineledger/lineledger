@@ -2,9 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Exceptions\Api\ProblemException;
 use App\Models\JournalEntry;
 use App\Support\Access\ApiViewer;
 use App\Support\Access\PayrollDetail;
+use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -28,11 +30,12 @@ class RefuseHiddenPayrollEntries
     public function handle(Request $request, Closure $next): Response
     {
         foreach ($request->route()?->parameters() ?? [] as $parameter) {
-            abort_if(
-                $parameter instanceof JournalEntry && PayrollDetail::hidesEntry($parameter, ApiViewer::permissions()),
-                Response::HTTP_FORBIDDEN,
-                __('This is a payroll entry, and the person who created this API key can\'t open pay runs in the organization.'),
-            );
+            if ($parameter instanceof JournalEntry && PayrollDetail::hidesEntry($parameter, ApiViewer::permissions())) {
+                throw new ProblemException(
+                    ProblemType::InsufficientPermission,
+                    __('This is a payroll entry, and the person who created this API key can\'t open pay runs in the organization.'),
+                );
+            }
         }
 
         return $next($request);

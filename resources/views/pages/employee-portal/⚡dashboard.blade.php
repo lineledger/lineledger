@@ -41,16 +41,18 @@ new #[Layout('layouts.employee-portal')] #[Title('My pay')] class extends Compon
             ->whereHas('payRun', fn ($q) => $q->whereIn('status', [PayRunStatus::Posted->value, PayRunStatus::Paid->value]))
             ->with('payRun:id,run_no,pay_date,status')
             ->get()
-            ->sortByDesc(fn (PayRunLine $line) => $line->payRun->pay_date?->timestamp ?? 0)
+            // Two runs on one pay date: the later one's statement counts the other.
+            ->sortByDesc(fn (PayRunLine $line) => [$line->payRun->pay_date?->timestamp ?? 0, $line->payRun->id])
             ->values();
     }
 
     /**
      * Calendar years for which the employer has FINALIZED a slip filing of the
-     * given type that includes this employee. Draft (un-finalized) years never
+     * given type that includes this employee, with how many slips they have in it
+     * (a T4 for each province they worked in). Draft (un-finalized) years never
      * appear here — a slip only reaches the portal once it is issued.
      *
-     * @return Collection<int, int>
+     * @return Collection<int, int> Slip count by year
      */
     private function finalizedSlipYears(SlipType $type): Collection
     {
@@ -58,16 +60,16 @@ new #[Layout('layouts.employee-portal')] #[Title('My pay')] class extends Compon
             ->where('company_id', $this->company->id)
             ->where('slip_type', $type->value)
             ->whereHas('lines', fn ($q) => $q->where('contact_id', (int) auth('customer')->id()))
+            ->withCount(['lines as slips_count' => fn ($q) => $q->where('contact_id', (int) auth('customer')->id())])
             ->orderByDesc('year')
-            ->pluck('year')
-            ->map(fn ($year) => (int) $year)
-            ->values();
+            ->get()
+            ->mapWithKeys(fn (PayrollSlipFiling $filing): array => [(int) $filing->year => (int) $filing->getAttribute('slips_count')]);
     }
 
     /**
      * Calendar years for which this employee has a finalized T4 slip.
      *
-     * @return Collection<int, int>
+     * @return Collection<int, int> Slip count by year
      */
     #[Computed]
     public function t4Years(): Collection
@@ -78,7 +80,7 @@ new #[Layout('layouts.employee-portal')] #[Title('My pay')] class extends Compon
     /**
      * Calendar years for which this employee has a finalized RL-1 slip.
      *
-     * @return Collection<int, int>
+     * @return Collection<int, int> Slip count by year
      */
     #[Computed]
     public function rl1Years(): Collection
@@ -255,7 +257,7 @@ new #[Layout('layouts.employee-portal')] #[Title('My pay')] class extends Compon
                 <div class="mb-3">
                     <flux:subheading class="mb-2">{{ __('T4 slips') }}</flux:subheading>
                     <div class="flex flex-wrap gap-2">
-                        @foreach ($this->t4Years as $year)
+                        @foreach ($this->t4Years as $year => $slipCount)
                             <flux:button
                                 size="sm"
                                 variant="ghost"
@@ -263,7 +265,7 @@ new #[Layout('layouts.employee-portal')] #[Title('My pay')] class extends Compon
                                 :href="route('employee-portal.t4.pdf', ['company' => $company->slug, 'year' => $year])"
                                 data-test="t4-link"
                             >
-                                {{ $year }}
+                                {{ $slipCount > 1 ? __(':year (:count slips)', ['year' => $year, 'count' => $slipCount]) : $year }}
                             </flux:button>
                         @endforeach
                     </div>
@@ -274,7 +276,7 @@ new #[Layout('layouts.employee-portal')] #[Title('My pay')] class extends Compon
                 <div>
                     <flux:subheading class="mb-2">{{ __('RL-1 slips') }}</flux:subheading>
                     <div class="flex flex-wrap gap-2">
-                        @foreach ($this->rl1Years as $year)
+                        @foreach ($this->rl1Years as $year => $slipCount)
                             <flux:button
                                 size="sm"
                                 variant="ghost"

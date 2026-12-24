@@ -21,7 +21,7 @@ final class References
         $references = [];
 
         foreach ($row as $column => $value) {
-            $target = RowTransformer::referenceTarget($table, (string) $column);
+            $target = RowTransformer::referenceTarget($table, (string) $column, $row);
 
             if ($target !== null && self::isId($value)) {
                 $references[] = ['column' => (string) $column, 'table' => $target, 'id' => (int) $value];

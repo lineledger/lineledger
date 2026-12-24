@@ -9,6 +9,8 @@ use App\Livewire\Attributes\LockedRows;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
@@ -18,18 +20,21 @@ use App\Models\PaymentMethod;
 use App\Rules\MoneyString;
 use App\Rules\PaymentDepositAccount;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Accounting\ControlAccountBalances;
+use App\Support\Accounting\ControlAccountRoles;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Receive payment')] class extends Component {
+new #[Title('Receive payment')] class extends NumberedDocumentForm {
     use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -100,13 +105,26 @@ new #[Title('Receive payment')] class extends Component {
         return $this->receipt_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['receipt_no', CustomerReceipt::class, $this->receipt];
+    }
+
     public function mount(Company $company, ?CustomerReceipt $receipt = null): void
     {
         $this->company = $company;
 
         if ($receipt && $receipt->exists) {
-            abort_if($receipt->status === ReceiptStatus::Void, 403, 'Voided receipts cannot be edited.');
-            abort_if($receipt->isRefund(), 403, 'A refund can\'t be edited. Remove it and record it again.');
+            abort_if($receipt->status === ReceiptStatus::Void, 403, __('Voided receipts cannot be edited.'));
+            abort_if($receipt->isRefund(), 403, __('A refund can\'t be edited. Remove it and record it again.'));
+
+            // A payment received on an invoice (its Payment line) is edited on the invoice.
+            if ($receipt->isFromInvoicePaymentLine()) {
+                Flux::toast(variant: 'warning', text: __('This payment was received on an invoice. Change it on the invoice.'));
+                $this->redirectRoute('invoices.show', ['company' => $company->slug, 'invoice' => $receipt->paid_on_invoice_id]);
+
+                return;
+            }
 
             $this->refundedCents = $receipt->refundedCents();
 
@@ -127,7 +145,7 @@ new #[Title('Receive payment')] class extends Component {
         }
 
         $this->receipt_date = $this->company->currentDateTime()->toDateString();
-        $this->receipt_no = app(DocumentNumberGenerator::class)->next($company, CustomerReceipt::class, 'receipt_no', 'REC');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, CustomerReceipt::class, 'receipt_no', 'REC'));
 
         $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->where('is_active', true)->first();
 
@@ -137,7 +155,8 @@ new #[Title('Receive payment')] class extends Component {
             $inv = Invoice::find((int) request('invoice'));
             if ($inv) {
                 $this->contact_id = $inv->contact_id;
-                $this->amount = number_format($inv->balanceCents() / 100, 2, '.', '');
+                // An invoice in another currency can't take this payment (see otherCurrencyNotes()).
+                $this->amount = $this->otherCurrencyNote($inv) === null ? number_format($inv->balanceCents() / 100, 2, '.', '') : '';
                 $this->refreshApplyTable();
                 $this->applyContactPaymentDefault();
             }
@@ -282,10 +301,12 @@ new #[Title('Receive payment')] class extends Component {
         $editingSameContact = $this->receipt?->exists && $this->receipt->contact_id === $this->contact_id;
 
         if ($editingSameContact) {
-            $existingApplications = $this->receipt->applications->keyBy('invoice_id');
+            // Added up, because the API lets a payment name an invoice twice.
+            $existingApplications = $this->receipt->applications->groupBy('invoice_id')->map(fn ($rows): int => (int) $rows->sum('amount_cents'));
         }
 
         $invoices = Invoice::query()
+            ->with('contact:id,currency_code')
             ->where('contact_id', $this->contact_id)
             ->where(function ($q) use ($existingApplications) {
                 $q->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value]);
@@ -297,7 +318,9 @@ new #[Title('Receive payment')] class extends Component {
             })
             ->orderBy('due_date')
             ->orderBy('id')
-            ->get();
+            ->get()
+            // One an earlier release applied this receipt to stays, whatever its currency.
+            ->filter(fn (Invoice $inv): bool => $existingApplications->has($inv->id) || $this->otherCurrencyNote($inv) === null);
 
         // The same open balance SaveReceipt holds each application to: what the
         // invoice owes, treating this receipt's own existing application as
@@ -305,8 +328,7 @@ new #[Title('Receive payment')] class extends Component {
         $balances = app(ReceiptPoster::class)->openBalancesFor($invoices, $this->receipt);
 
         foreach ($invoices as $inv) {
-            $existing = $existingApplications->get($inv->id);
-            $existingApplied = (int) ($existing->amount_cents ?? 0);
+            $existingApplied = $existingApplications->get($inv->id, 0);
 
             $this->applyTable[] = [
                 'invoice_id' => $inv->id,
@@ -325,6 +347,46 @@ new #[Title('Receive payment')] class extends Component {
         }
 
         $this->autoApply();
+    }
+
+    /**
+     * Why this payment can't pay the invoice, when they are in different
+     * currencies. A saved payment keeps its own; any other is in the customer's.
+     */
+    protected function otherCurrencyNote(Invoice $invoice): ?string
+    {
+        $currency = $this->receipt !== null && $this->receipt->contact_id === $invoice->contact_id
+            ? $this->receipt->currency_code
+            : $invoice->contact?->currency_code;
+
+        return app(DocumentCurrencyGuard::class)->refusal($this->company, $invoice, $currency);
+    }
+
+    /**
+     * Why the customer's open invoices in another currency than this payment
+     * aren't among those to apply it to.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function otherCurrencyNotes(): array
+    {
+        if (! $this->contact_id) {
+            return [];
+        }
+
+        return Invoice::query()
+            ->with('contact:id,currency_code')
+            ->where('contact_id', $this->contact_id)
+            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
+            ->whereNotIn('id', array_column($this->applyTable, 'invoice_id'))
+            ->orderBy('due_date')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Invoice $invoice): ?string => $this->otherCurrencyNote($invoice))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**
@@ -358,7 +420,46 @@ new #[Title('Receive payment')] class extends Component {
         $this->distributionIsAuto = true;
     }
 
+    /**
+     * Save and (re)post as ONE unit of work, as the API does: a repost refused
+     * by the poster (locked period, bad amount) must roll the rewritten
+     * applications back too, or the invoices would be left re-applied on paper
+     * with nothing recomputed.
+     */
     public function save(ReceiptPoster $poster): void
+    {
+        $wasPosted = $this->receipt?->journal_entry_id !== null;
+
+        try {
+            $receipt = DocumentSave::whole($this, function () use ($wasPosted, $poster): CustomerReceipt {
+                $receipt = app(SaveReceipt::class)->handle($this->validatedPaymentData(), $this->receipt);
+
+                $wasPosted ? $poster->repost($receipt) : $poster->post($receipt);
+
+                return $receipt;
+            }, $this->receipt);
+        } catch (PeriodLockedException $e) {
+            if (! $this->offerPeriodLockOverride($e, 'save')) {
+                $this->addError('amount', $e->getMessage());
+            }
+
+            return;
+        } catch (\RuntimeException $e) {
+            $this->addError('amount', $e->getMessage());
+
+            return;
+        }
+
+        Flux::toast(variant: 'success', text: $wasPosted ? __('Receipt updated.') : __('Payment recorded.'));
+        $this->redirectRoute('receipts.show', ['company' => $this->company->slug, 'receipt' => $receipt->id], navigate: true);
+    }
+
+    /**
+     * Validate the form and shape it into the payload {@see SaveReceipt} takes.
+     *
+     * @return array<string, mixed>
+     */
+    protected function validatedPaymentData(): array
     {
         $companyId = $this->company->id;
 
@@ -381,12 +482,7 @@ new #[Title('Receive payment')] class extends Component {
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'receipt_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('customer_receipts', 'receipt_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->receipt?->id),
-            ],
+            'receipt_no' => $this->numberRules(),
             'receipt_date' => ['required', 'date'],
             'deposit_to_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId), new PaymentDepositAccount($this->receipt?->deposit_to_account_id)],
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
@@ -399,9 +495,7 @@ new #[Title('Receive payment')] class extends Component {
         $amountCents = Money::fromString($validated['amount'])->cents;
 
         if ($amountCents <= 0) {
-            $this->addError('amount', __('Amount must be greater than zero.'));
-
-            return;
+            throw ValidationException::withMessages(['amount' => __('Amount must be greater than zero.')]);
         }
 
         $applications = [];
@@ -423,65 +517,29 @@ new #[Title('Receive payment')] class extends Component {
         }
 
         if ($totalApplied > $amountCents) {
-            $this->addError('applyTable', __('Applied total exceeds payment amount.'));
-
-            return;
+            throw ValidationException::withMessages(['applyTable' => __('Applied total exceeds payment amount.')]);
         }
 
         if ($this->refundedCents > 0 && $totalApplied + $this->refundedCents > $amountCents) {
-            $this->addError('applyTable', __(':refunded of this payment has been refunded to the customer, so at most :max can be applied to invoices.', [
+            throw ValidationException::withMessages(['applyTable' => __(':refunded of this payment has been refunded to the customer, so at most :max can be applied to invoices.', [
                 'refunded' => Money::fromCents($this->refundedCents)->toDecimalString(),
                 'max' => Money::fromCents(max(0, $amountCents - $this->refundedCents))->toDecimalString(),
-            ]));
-
-            return;
+            ])]);
         }
 
-        $wasPosted = $this->receipt?->journal_entry_id !== null;
-
-        // Save and (re)post as ONE unit of work, as the API does: a repost
-        // refused by the poster (locked period, bad amount) must roll the
-        // rewritten applications back too, or the invoices would be left
-        // re-applied on paper with nothing recomputed.
-        try {
-            $receipt = DB::transaction(function () use ($validated, $amountCents, $applications, $wasPosted, $poster): CustomerReceipt {
-                $receipt = app(SaveReceipt::class)->handle([
-                    'contact_id' => $validated['contact_id'],
-                    'receipt_no' => $validated['receipt_no'],
-                    'receipt_date' => $validated['receipt_date'],
-                    'deposit_to_account_id' => $validated['deposit_to_account_id'],
-                    'payment_method_id' => $validated['payment_method_id'] ?: null,
-                    'reference' => $validated['reference'] ?: null,
-                    'amount_cents' => $amountCents,
-                    // The bank's rate, on a foreign-currency payment only.
-                    'fx_rate' => $this->exchangeRateForSave(),
-                    'memo' => $validated['memo'] ?: null,
-                    'applications' => $applications,
-                ], $this->receipt);
-
-                $wasPosted ? $poster->repost($receipt) : $poster->post($receipt);
-
-                return $receipt;
-            });
-        } catch (PeriodLockedException $e) {
-            // The rolled-back save mutated the bound model in memory; put it back.
-            $this->receipt?->refresh();
-
-            if (! $this->offerPeriodLockOverride($e, 'save')) {
-                $this->addError('amount', $e->getMessage());
-            }
-
-            return;
-        } catch (\RuntimeException $e) {
-            // The rolled-back save mutated the bound model in memory; put it back.
-            $this->receipt?->refresh();
-            $this->addError('amount', $e->getMessage());
-
-            return;
-        }
-
-        Flux::toast(variant: 'success', text: $wasPosted ? __('Receipt updated.') : __('Payment recorded.'));
-        $this->redirectRoute('receipts.show', ['company' => $this->company->slug, 'receipt' => $receipt->id], navigate: true);
+        return [
+            'contact_id' => $validated['contact_id'],
+            'receipt_no' => $this->numberToSave(),
+            'receipt_date' => $validated['receipt_date'],
+            'deposit_to_account_id' => $validated['deposit_to_account_id'],
+            'payment_method_id' => $validated['payment_method_id'] ?: null,
+            'reference' => $validated['reference'] ?: null,
+            'amount_cents' => $amountCents,
+            // The bank's rate, on a foreign-currency payment only.
+            'fx_rate' => $this->exchangeRateForSave(),
+            'memo' => $validated['memo'] ?: null,
+            'applications' => $applications,
+        ];
     }
 
     #[Computed]
@@ -513,11 +571,13 @@ new #[Title('Receive payment')] class extends Component {
     {
         return Invoice::query()
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->with('contact:id,display_name')
+            ->with('contact:id,display_name,currency_code')
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->limit(20)
-            ->get(['id', 'contact_id', 'invoice_no', 'invoice_date', 'total_cents', 'amount_paid_cents']);
+            ->get(['id', 'contact_id', 'invoice_no', 'invoice_date', 'total_cents', 'amount_paid_cents', 'currency_code'])
+            // A payment is in the customer's currency and can't pay one in another.
+            ->filter(fn (Invoice $invoice): bool => app(DocumentCurrencyGuard::class)->refusal($this->company, $invoice, $invoice->contact?->currency_code) === null);
     }
 
     #[Computed]
@@ -554,6 +614,9 @@ new #[Title('Receive payment')] class extends Component {
      * net balance, so the user can see why an invoice's own balance differs from
      * what the customer actually owes. Null when no customer or no credit.
      *
+     * All three are home-currency cents, as the ledger is: the apply table shows a
+     * foreign customer's invoices in their own currency, at whatever rates.
+     *
      * @return array{credit: int, open_invoices: int, net: int}|null
      */
     #[Computed]
@@ -565,21 +628,21 @@ new #[Title('Receive payment')] class extends Component {
 
         $openInvoices = array_sum(array_column($this->applyTable, 'balance'));
 
+        if ($this->company->isMulticurrencyEnabled()) {
+            $shown = array_column($this->applyTable, 'balance', 'invoice_id');
+            $openInvoices = HomeCurrency::applyTableTotal($this->company, Invoice::query()->whereKey(array_keys($shown))->get(), $shown, $this->receipt);
+        }
+
         // The customer's existing on-account credit = the gap between their open invoices
         // and their true GL AR balance (credit memos + unapplied payments + GL credits).
         // Same figure AR Aging uses; floored so a net-credit customer reads $0 owing.
-        $arAccountIds = Account::query()
-            ->where('company_id', $this->company->id)
-            ->where('subtype', AccountSubtype::AccountsReceivable->value)
-            ->pluck('id');
-
-        $glAr = $arAccountIds->isEmpty() ? 0 : (int) DB::table('journal_lines as jl')
-            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
-            ->where('je.company_id', $this->company->id)
-            ->where('je.is_posted', true)
-            ->whereIn('jl.account_id', $arAccountIds)
-            ->where('jl.contact_id', $this->contact_id)
-            ->sum(DB::raw('jl.debit_cents - jl.credit_cents'));
+        // The apply table counts what the payment being edited already pays as still
+        // open, so its own entries are left out of the ledger balance too.
+        $glAr = ControlAccountBalances::byContact(
+            $this->company->id,
+            [$this->contact_id],
+            $this->receipt?->balanceEntryIds() ?? [],
+        )[$this->contact_id][ControlAccountRoles::CUSTOMER]['home'] ?? 0;
 
         $credit = max(0, $openInvoices - max(0, $glAr));
 
@@ -711,12 +774,14 @@ new #[Title('Receive payment')] class extends Component {
 
         @if ($this->creditSummary)
             @php($summary = $this->creditSummary)
+            {{-- The rest of the form is in the payment's currency, so say which this is. --}}
+            @php($homeUnit = $this->exchangeRateCurrency() ? ' '.$company->currency_code : '')
             <div class="rounded-lg border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-700/60 dark:bg-emerald-950/30" data-test="receipt-credit-summary">
                 <div class="flex items-start gap-3">
                     <flux:icon name="receipt-refund" class="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <div class="flex-1">
                         <flux:text class="font-medium text-emerald-800 dark:text-emerald-200">
-                            {{ __('This customer has :amount in available credit.', ['amount' => number_format($summary['credit'] / 100, 2)]) }}
+                            {{ __('This customer has :amount in available credit.', ['amount' => number_format($summary['credit'] / 100, 2).$homeUnit]) }}
                             <flux:link
                                 :href="route('reports.contact-statement', ['company' => $company->slug, 'contact' => $contact_id, 'kind' => 'ar'])"
                                 wire:navigate
@@ -729,15 +794,15 @@ new #[Title('Receive payment')] class extends Component {
                         <div class="mt-2 grid grid-cols-3 gap-3 text-sm">
                             <div>
                                 <div class="text-muted-foreground">{{ __('Open invoices') }}</div>
-                                <div class="font-mono" data-test="receipt-credit-open">{{ number_format($summary['open_invoices'] / 100, 2) }}</div>
+                                <div class="font-mono" data-test="receipt-credit-open">{{ number_format($summary['open_invoices'] / 100, 2) }}{{ $homeUnit }}</div>
                             </div>
                             <div>
                                 <div class="text-muted-foreground">{{ __('Available credit') }}</div>
-                                <div class="font-mono">({{ number_format($summary['credit'] / 100, 2) }})</div>
+                                <div class="font-mono">({{ number_format($summary['credit'] / 100, 2) }}){{ $homeUnit }}</div>
                             </div>
                             <div>
                                 <div class="text-muted-foreground">{{ __('Net balance') }}</div>
-                                <div class="font-mono font-semibold" data-test="receipt-credit-net">{{ number_format($summary['net'] / 100, 2) }}</div>
+                                <div class="font-mono font-semibold" data-test="receipt-credit-net">{{ number_format($summary['net'] / 100, 2) }}{{ $homeUnit }}</div>
                             </div>
                         </div>
                     </div>
@@ -800,6 +865,8 @@ new #[Title('Receive payment')] class extends Component {
                 @error('applyTable') <flux:text class="mt-2 text-red-600">{{ $message }}</flux:text> @enderror
             </div>
         @endif
+
+        <x-other-currency-notes :notes="$this->otherCurrencyNotes" />
 
         @error('amount') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

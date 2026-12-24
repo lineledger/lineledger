@@ -1,0 +1,19 @@
+Profit & loss for Demo Company Inc. (Jan 1, 2026 – Dec 31, 2026):
+
+Income
+  Sales: CA$1,440.00
+  Total income: CA$1,440.00
+
+Expenses
+  Advertising: CA$670.00
+  Wages & Salaries Expense: CA$5,500.00
+  Employer CPP/QPP Expense: CA$319.51
+  Employer EI Expense: CA$113.96
+  Employer QPIP Expense: CA$15.05
+  Vacation Pay Expense: CA$220.00
+  QHSF Expense: CA$48.25
+  CNESST Expense: CA$37.50
+  Workers' Compensation Expense: CA$41.10
+  Total expenses: CA$6,965.37
+
+Net loss: CA$5,525.37

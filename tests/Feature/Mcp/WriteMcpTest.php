@@ -2,6 +2,7 @@
 
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
+use App\Enums\InvoiceStatus;
 use App\Enums\McpProposalStatus;
 use App\Enums\Section;
 use App\Mcp\Tools\Write\ConfirmProposalTool;
@@ -127,6 +128,40 @@ it('Confirm: posts exactly once and a replay is a no-op', function () {
     expect((string) $again->content())->toContain('already confirmed');
     expect(Invoice::count())->toBe(1);
     expect(JournalEntry::count())->toBe(1);
+});
+
+it('Propose: asks for the price of a line, so nothing is given away by leaving it out', function (array $price) {
+    $company = writableTenant();
+    $customer = Contact::factory()->customer()->create();
+    $income = firstAccount(AccountType::Income);
+
+    $response = (new ProposeInvoiceTool)->handle(new Request([
+        'contact_id' => $customer->id,
+        'invoice_date' => '2026-03-01',
+        'lines' => [['account' => $income->id, 'description' => 'Mug', 'quantity' => 3, ...$price]],
+    ]));
+
+    expect($response->isError())->toBeTrue()
+        ->and((string) $response->content())->toContain('a numeric "unit_price" is required')
+        ->and(McpWriteProposal::count())->toBe(0);
+})->with(['left out' => [[]], 'null' => [['unit_price' => null]]]);
+
+it('Confirm: posts an invoice that comes to 0.00, paid at once', function () {
+    $company = writableTenant();
+    $customer = Contact::factory()->customer()->create();
+    $income = firstAccount(AccountType::Income);
+
+    (new ProposeInvoiceTool)->handle(new Request([
+        'contact_id' => $customer->id,
+        'invoice_date' => '2026-03-01',
+        'lines' => [['account' => $income->id, 'description' => 'Free sample', 'quantity' => 1, 'unit_price' => 0]],
+    ]));
+
+    $confirm = (new ConfirmProposalTool)->handle(new Request(['token' => McpWriteProposal::firstOrFail()->idempotency_key]));
+
+    expect($confirm->isError())->toBeFalse()
+        ->and(Invoice::sole()->status)->toBe(InvoiceStatus::Paid)
+        ->and(McpWriteProposal::firstOrFail()->confirmed_journal_entry_id)->not->toBeNull();
 });
 
 it('Propose: rejects a line targeting a system/control account', function () {

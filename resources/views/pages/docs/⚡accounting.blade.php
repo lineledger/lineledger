@@ -21,7 +21,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Search by code or name, and switch on Show inactive to include accounts you no longer use. Code and Name always show, and Subtype and Balance are on by default. The Columns menu switches Subtype, Balance, Description, and Account ID (API) on and off — plus GIFI when your organization files a T2, T5013, or T2125, and Currency once multi-currency is on — and remembers your choice. Built-in accounts carry a System badge, mapped accounts a GIFI badge, and a parent account’s balance also shows an “incl. sub-accounts” total. An account’s code and name are links to the General Ledger filtered to that account; the row menu offers the same View ledger, plus Edit, Deactivate, and Merge….') }}
+            {{ __('Search by code or name, and switch on Show inactive to include accounts you no longer use. Code and Name always show, and Subtype and Balance are on by default. The Columns menu switches Subtype, Balance, Description, and Account ID (API) on and off — plus GIFI when your organization files a T2, T5013, or T2125, and Currency once multi-currency is on — and remembers your choice. Built-in accounts carry a System badge, mapped accounts a GIFI badge, and a parent account’s balance also shows an “incl. sub-accounts” total. An account’s code and name are links to the General Ledger filtered to that account; the row menu offers the same View ledger, plus Edit, Deactivate, and Merge…. On an inactive account it offers Activate instead, and Delete, which works only on an account nothing uses.') }}
         </flux:text>
 
         <x-docs.figure
@@ -90,11 +90,12 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('An account’s type is fixed once it has transactions') }}">
-            {{ __('As soon as an account carries a journal line — draft or posted — the Type dropdown is disabled on Edit, and the dialog says so: “This account has transactions, so its type can no longer be changed.” Retyping would rewrite how every past entry rolls up on the financial statements. If you coded something to the wrong kind of account, merge it into the right one or move the entries with a journal entry. When you stop using an account, mark it inactive instead of deleting it so its history stays intact.') }}
+            {{ __('As soon as an account carries a journal line — draft or posted — the Type dropdown is disabled on Edit, and the dialog says so: “This account has transactions, so its type can no longer be changed.” Retyping would rewrite how every past entry rolls up on the financial statements. If you coded something to the wrong kind of account, merge it into the right one or move the entries with a journal entry. When you stop using an account, mark it inactive so its history stays intact; an account with transactions cannot be deleted.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('System accounts can be renamed and recoded') }}">
-            {{ __('Built-in system accounts — Accounts Receivable, Accounts Payable, Undeposited Funds, Retained Earnings, and the rest — let you edit the code and the name so you can match Demo Company Inc.’s numbering scheme. Their type is locked from the start (“This is a system account. Its type cannot be changed.”), because it drives every report and every posting rule the app relies on. A system account cannot be merged away, and its row menu offers only View ledger and Edit — no Deactivate or Merge. The Edit account dialog still shows the Active switch for a system account, though, and saving with it off does deactivate the account, so leave that switch on: the app’s own postings depend on these accounts.') }}
+            {{ __('Built-in system accounts — Accounts Receivable, Accounts Payable, Undeposited Funds, Retained Earnings, and the rest — let you edit the code and the name so you can match Demo Company Inc.’s numbering scheme. Their type is locked from the start (“This is a system account. Its type cannot be changed.”), because it drives every report and every posting rule the app relies on. A system account cannot be merged away, and its row menu offers only View ledger and Edit — no Deactivate, Merge, or Delete. The Edit account dialog still shows the Active switch for a system account, though, and saving with it off does deactivate the account, so leave that switch on: the app’s own postings depend on these accounts.') }}
+            {{ __('The payroll accounts and Employee Reimbursements Payable work the same way: the app finds them by what they are for, whatever number and name you give them.') }}
         </x-docs.callout>
 
         <x-docs.figure
@@ -104,7 +105,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="tip">
-            {{ __('Inactive accounts are hidden from the account pickers on invoices, bills, journal entries, and every other transaction form, so day-to-day entry stays uncluttered. Their history stays on every report. If you need to edit an older journal entry that posts to an account you have since deactivated, reactivate the account first so it is offered in the line’s Account picker again.') }}
+            {{ __('Inactive accounts are hidden from the account pickers on invoices, bills, journal entries, and every other transaction form, so day-to-day entry stays uncluttered. Their history stays on every report. An older journal entry that posts to an account you have since deactivated can still be edited: its lines keep that account.') }}
         </x-docs.callout>
 
         <flux:text>
@@ -210,7 +211,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('Debits must equal credits') }}">
-            {{ __('Every journal entry has to balance: total debits must equal total credits in your home currency. The app refuses to post an entry that does not balance, one dated in a locked period, or one that would disturb a reconciled bank statement. Posting writes the lines to the general ledger, where they flow into every report that touches the affected accounts; a draft, by contrast, changes nothing in your books until you post it.') }}
+            {{ __('Every journal entry has to balance: total debits must equal total credits in your home currency. The app refuses to post an entry that does not balance, one dated in a locked period, one that would disturb a reconciled bank statement, or one that uses the tax code or tax payable account of a sales tax return already filed for its date. Posting writes the lines to the general ledger, where they flow into every report that touches the affected accounts; a draft, by contrast, changes nothing in your books until you post it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Lines that post to Accounts Receivable or Accounts Payable need a name') }}">
@@ -231,13 +232,13 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Editing or voiding a posted entry') }}</flux:heading>
         <flux:text>
-            {{ __('Open a manual entry and select Edit. The form warns that “This entry is posted. Saving overwrites it in place and changes already-reported balances.” The entry must still balance, both its original date and the date you save it with must fall after any lock date, and none of its bank lines may be ticked on a completed reconciliation (undo the reconciliation first). The Entry # field stays editable, so the entry keeps its number unless you change it there. Select Save changes; the before-and-after is written to the audit trail. To cancel an entry instead, choose Void from the Actions menu and confirm: the app posts a reversing entry dated today and marks the original Voided, so the ledger keeps both. A debit line to a Fixed Asset account also shows a Create asset record button on the entry page — see') }}
+            {{ __('Open a manual entry and select Edit. The form warns that “This entry is posted. Saving overwrites it in place and changes already-reported balances.” The entry must still balance, both its original date and the date you save it with must fall after any lock date, and none of its bank lines may be ticked on a completed reconciliation (undo the reconciliation first). An entry counted in a filed sales tax return cannot be changed either, but it can be voided, unless today falls in a filed period too. The Entry # field stays editable, so the entry keeps its number unless you change it there. Select Save changes; the before-and-after is written to the audit trail. To cancel an entry instead, choose Void from the Actions menu and confirm: the app posts a reversing entry dated today and marks the original Voided, so the ledger keeps both. A debit line to a Fixed Asset account also shows a Create asset record button on the entry page — see') }}
             <a class="underline" href="{{ route('docs.fixed-assets') }}" wire:navigate>{{ __('Fixed assets') }}</a>{{ __('.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Deleting an entry') }}</flux:heading>
         <flux:text>
-            {{ __('Open a manual entry and choose Delete from the Actions menu. A draft never reached your books, so deleting it simply removes it; a posted or voided entry leaves your books with its lines (and, for a voided one, the void’s reversing entry), as described under Deleting a transaction below. Either way the deletion is recorded in the audit log. A bank-feed entry can be deleted the same way, and its statement line goes back for review. An entry created by another document is managed from that document instead, and the reversing entry a void wrote goes only with the entry it reverses.') }}
+            {{ __('Open a manual entry and choose Delete from the Actions menu. A draft never reached your books, so deleting it simply removes it; a posted or voided entry leaves your books with its lines (and, for a voided one, the void’s reversing entry), as described under Deleting a transaction below. Either way the deletion is recorded in the audit log. A bank-feed entry can be deleted the same way, and its statement line goes back for review. An entry created by another document is managed from that document instead, and the reversing entry a void wrote goes only with the entry it reverses. A fixed asset’s monthly depreciation can be deleted only while it is a draft; void a posted one instead. An entry that records a currency revaluation cannot be deleted.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6" id="deleting-a-transaction">{{ __('Deleting a transaction') }}</flux:heading>
@@ -258,7 +259,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
             {{ __('Nothing disappears without a trace. The audit log records the deletion with a full copy of what was deleted, who deleted it, when and why, and the chain still verifies. Reports › Voided/Deleted Transactions lists every transaction voided or deleted in a period, and opens a deleted one as it stood. A deleted document’s number, and its journal entry’s number, are never handed out again automatically, though you can type a document number back in by hand. An old link to a deleted document opens that record instead.') }}
         </flux:text>
         <x-docs.callout type="note">
-            {{ __('Delete needs the same Delete permission as Void. An owner can turn off deleting posted and voided transactions in the organization settings, for void-only books; drafts, estimates and orders can always be deleted. Filed tax returns and issued official donation receipts are only ever voided; a draft tax return can be deleted from its Actions menu. A deleted cheque’s number stays spent on its bank account.') }}
+            {{ __('Delete needs the same Delete permission as Void. An owner can turn off deleting posted and voided transactions in the organization settings, for void-only books; drafts, estimates and orders can always be deleted. An issued official donation receipt is only ever voided. A filed tax return has to be voided before it can be deleted; a draft or voided one can be deleted from its Actions menu. A deleted cheque’s number stays spent on its bank account.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Source-linked entries') }}</flux:heading>
@@ -310,6 +311,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
 
         <x-docs.callout type="note">
             {{ __('The reversal is created as a Draft so you can review it before it hits your books. The draft shows a Reverses badge linking to the original straight away; the original gains its Reversed by badge, linking back to the reversal, only once you post the reversal. Reverse is only offered on manual entries — back out a source-linked entry from its document.') }}
+            {{ __('An entry is reversed once: while its reversal is posted, Reverse is no longer offered, a second draft can’t be posted, and the entry can be voided only after its reversal is. A draft whose original has since been voided can’t be posted either; delete the draft.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Journal entry templates ───────────────────────── --}}
@@ -353,7 +355,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         {{-- ───────────────────────── Recurring journal entries ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Recurring (memorized) journal entries') }}</flux:heading>
         <flux:text>
-            {{ __('Where a template helps you re-key an entry on demand, a recurring schedule puts it on a calendar: the app generates the entry for you on each due date, so a standing accrual or an amortization schedule shows up without you having to remember it. Open Accounting → Recurring entries from the sidebar to manage your schedules; the list shows each one’s Frequency, Next run, how many entries it has Generated, and its status — Active, Ended, or Needs attention.') }}
+            {{ __('Where a template helps you re-key an entry on demand, a recurring schedule puts it on a calendar: the app generates the entry for you on each due date, so a standing accrual or an amortization schedule shows up without you having to remember it. Open Accounting → Recurring entries from the sidebar to manage your schedules; the list shows each one’s Frequency, Next run, how many entries it has Generated, and its status — Active, Paused, Ended, or Needs attention.') }}
         </flux:text>
 
         <p><strong>{{ __('To set up a recurring schedule:') }}</strong></p>
@@ -362,7 +364,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
             <li>{{ __('Enter a Schedule name and the Memo applied to each generated entry.') }}</li>
             <li>{{ __('Choose a Frequency — Weekly, Monthly, Quarterly, Semi-annual, or Annual — and a Start date. For monthly and longer cadences, Runs on decides the day: “A specific day of the month” (with a Day of month; days past the end of a short month fall on its last day), “Last day of the month”, or “Last business day of the month” (the last Monday to Friday; statutory holidays are not skipped). The first run falls in the Start date’s own month — on the Start date itself for a specific day, or on that month’s last day or last business day — and each later run comes one period after the one before, so a Quarterly schedule on day 10 that starts January 10 runs on January 10, then April 10, then July 10.') }}</li>
             <li>{{ __('Under Ends, leave it on “Never (until paused)”, or choose On date with an End date, or “After number of occurrences” with a Number of occurrences.') }}</li>
-            <li>{{ __('Add the Template lines: an Account, a Debit or Credit, and an optional Line memo on each, plus Class and Location selectors when your organization tracks them. The grid is simpler than the one-off entry form — there is no Tax code column, Fund selector, or customer and vendor picker. Unlike a template, a schedule must balance before you can save it; select Save schedule when the Totals row reads Balanced.') }}</li>
+            <li>{{ __('Add the Template lines: an Account, a Debit or Credit, and an optional Line memo on each, plus Class, Location and Fund selectors when your organization tracks them. The grid is simpler than the one-off entry form — there is no Tax code column or customer and vendor picker. Unlike a template, a schedule must balance before you can save it; select Save schedule when the Totals row reads Balanced.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -372,7 +374,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('Generated entries are always drafts') }}">
-            {{ __('A schedule never posts on its own — each due date produces a Draft journal entry for you to review and post, so nothing hits your books unseen. Open a schedule to see its Next run and Generated counters and a Generated entries table linking every entry it has produced. Select Generate now to create the next one early, or use the Actions menu to Edit, Pause, Resume, or Delete it. If an account the schedule depends on is deleted, the schedule pauses itself, shows a red Needs attention badge, and records the reason on its page rather than failing quietly.') }}
+            {{ __('A schedule never posts on its own — each due date produces a Draft journal entry for you to review and post, so nothing hits your books unseen. Open a schedule to see its Next run and Generated counters and a Generated entries table linking every entry it has produced. Select Generate now to create the next one early, or use the Actions menu to Edit, Pause, Resume, or Delete it. If an entry cannot be created, for example because a line on a foreign-currency account has no exchange rate for the date, the schedule pauses itself, shows a red Needs attention badge, records the reason on its page, and emails the organization’s owners. Fix the cause (for a missing rate, enter one under Settings → Currencies), then select Resume.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Memorize an entry you already have') }}">
@@ -407,7 +409,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning">
-            {{ __('In Block mode, without an override, the app will not post anything dated on or before the lock date, and it refuses to edit a posted invoice, bill, payment, or manual journal entry when either its original date or its new date falls on or before it. Voiding is the one action checked only against a new date: it is checked against the void date, which is today, so a posted entry or document dated inside the locked period can still be voided and its reversing entry lands today. To reopen the books, choose Change lock date, leave the Lock date blank, and confirm with your password. Deleting a transaction is checked against every date it touched, since it takes the original out of its own period, so one dated in the locked period needs the override. Every change to the lock date is recorded in the audit log. Finishing the Opening Balances workspace with Finalize & lock sets the same lock date through your conversion date.') }}
+            {{ __('In Block mode, without an override, the app will not post anything dated on or before the lock date, and it refuses to edit a posted invoice, bill, payment, or manual journal entry when either its original date or its new date falls on or before it. Voiding is the one action checked only against a new date: it is checked against the void date, which is today, so a posted entry or document dated inside the locked period can still be voided and its reversing entry lands today. To reopen the books, choose Change lock date, leave the Lock date blank, and confirm with your password. Deleting a transaction is checked against every date it touched, since it takes the original out of its own period, so one dated in the locked period needs the override. Every change to the lock date is recorded in the audit log. Finishing the Opening Balances workspace with Finalize & lock sets the same lock date through your conversion date, unless the books are already closed through a later one.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Year-end adjusting entries from your accountant') }}">

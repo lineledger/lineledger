@@ -119,6 +119,25 @@ function payrollApiHiddenIds(): array
     return [test()->run->id, test()->cheque->id, test()->remittance->id, test()->reversal->id];
 }
 
+/**
+ * The whole answer for an entry the key can't see into: nothing in it depends
+ * on the entry.
+ *
+ * @return array{type: string, title: string, status: int, detail: string, message: string}
+ */
+function hiddenPayrollEntryProblem(): array
+{
+    $detail = 'This is a payroll entry, and the person who created this API key can\'t open pay runs in the organization.';
+
+    return [
+        'type' => url('/docs/api/problems/insufficient-permission'),
+        'title' => 'Insufficient permission',
+        'status' => 403,
+        'detail' => $detail,
+        'message' => $detail,
+    ];
+}
+
 it('lists payroll entries and their reversals as "Payroll", with totals and no lines', function () {
     $response = payrollApiCall($this->bookkeeper, 'GET', '/journal-entries')->assertOk()->assertJsonPath('meta.total', 5);
     $rows = collect($response->json('data'))->keyBy('id');
@@ -152,11 +171,33 @@ it('lists payroll entries and their reversals as "Payroll", with totals and no l
         ->and($rows[$this->manual->id]['lines'][0])->contact_id->toBe($this->employee->id)->debit_cents->toBe(5_000);
 });
 
+it('withholds the metadata of a payroll entry too, in a list and in a batch', function () {
+    foreach ([$this->run, $this->cheque, $this->manual] as $entry) {
+        $entry->forceFill(['metadata' => ['paid_to' => 'Jane Employee']])->saveQuietly();
+    }
+
+    $list = payrollApiCall($this->bookkeeper, 'GET', '/journal-entries')->assertOk();
+    $rows = collect($list->json('data'))->keyBy('id');
+
+    expect($rows[$this->run->id]['metadata'])->toBe([])
+        ->and($rows[$this->cheque->id]['metadata'])->toBe([])
+        ->and($rows[$this->manual->id]['metadata'])->toBe(['paid_to' => 'Jane Employee'])
+        // An object still, as everywhere else.
+        ->and($list->getContent())->toContain('"metadata":{}')->not->toContain('"metadata":[]');
+
+    $batch = payrollApiCall($this->bookkeeper, 'POST', '/batch', ['operations' => [['method' => 'GET', 'path' => '/journal-entries?search=JE-000101']]])->assertOk();
+    expect($batch->getContent())->toContain('JE-000101')->not->toContain('Jane');
+
+    // Someone who can open pay runs reads it as it was saved.
+    $open = collect(payrollApiCall($this->payrollClerk, 'GET', '/journal-entries')->assertOk()->json('data'))->keyBy('id');
+    expect($open[$this->run->id]['metadata'])->toBe(['paid_to' => 'Jane Employee']);
+});
+
 it('refuses to open a payroll entry or the reversal of one', function () {
     foreach (payrollApiHiddenIds() as $id) {
         $response = payrollApiCall($this->bookkeeper, 'GET', "/journal-entries/{$id}")->assertForbidden();
 
-        expect($response->json())->toBe(['message' => 'This is a payroll entry, and the person who created this API key can\'t open pay runs in the organization.']);
+        expect($response->json())->toBe(hiddenPayrollEntryProblem());
     }
 
     payrollApiCall($this->bookkeeper, 'GET', "/journal-entries/{$this->manual->id}")->assertOk()->assertJsonPath('data.memo', 'Gift for Jane Employee');
@@ -210,7 +251,7 @@ it('refuses every write on a payroll entry without saying what it is', function 
             $response = payrollApiCall($this->bookkeeper, $method, "/journal-entries/{$id}{$suffix}", $body);
 
             $response->assertForbidden();
-            expect($response->json())->toBe(['message' => 'This is a payroll entry, and the person who created this API key can\'t open pay runs in the organization.']);
+            expect($response->json())->toBe(hiddenPayrollEntryProblem());
         }
     }
 

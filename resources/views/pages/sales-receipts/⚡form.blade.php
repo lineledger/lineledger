@@ -7,11 +7,14 @@ use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
-use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Enums\SalesDocumentKind;
+use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
@@ -19,11 +22,11 @@ use App\Models\Item;
 use App\Models\PaymentMethod;
 use App\Models\SalesReceipt;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Rules\PaymentDepositAccount;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\SalesReceiptPoster;
-use App\Services\Posting\TaxCalculator;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -32,11 +35,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Sales receipt')] class extends Component {
+new #[Title('Sales receipt')] class extends NumberedDocumentForm {
     use EntersExchangeRate;
+    use ComputesSalesLines;
     use FillsLineTaxes;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -66,9 +69,20 @@ new #[Title('Sales receipt')] class extends Component {
     public string $memo = '';
 
     /**
+     * The lines' prices are gross: the tax is taken out of each line's amount
+     * rather than added to it (see ComputesSalesLines).
+     */
+    public bool $prices_include_tax = false;
+
+    /**
      * @var array<int, array{item_id: ?int, account_id: ?int, description: string, quantity: string, unit_price: string, discount_pct: string, tax_code_id: ?int, subtotal: int, tax: int, total: int}>
      */
     public array $lines = [];
+
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->receipt;
+    }
 
     protected function editLockRecord(): ?Model
     {
@@ -90,12 +104,17 @@ new #[Title('Sales receipt')] class extends Component {
         return $this->receipt_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['sales_receipt_no', SalesReceipt::class, $this->receipt];
+    }
+
     public function mount(Company $company, ?SalesReceipt $receipt = null): void
     {
         $this->company = $company;
 
         if ($receipt && $receipt->exists) {
-            abort_if($receipt->status === SalesReceiptStatus::Void, 403, 'Voided sales receipts cannot be edited.');
+            abort_if($receipt->status === SalesReceiptStatus::Void, 403, __('Voided sales receipts cannot be edited.'));
 
             $this->receipt = $receipt->load('lines');
             $this->contact_id = $receipt->contact_id;
@@ -105,6 +124,7 @@ new #[Title('Sales receipt')] class extends Component {
             $this->payment_method_id = $receipt->payment_method_id;
             $this->reference = $receipt->reference ?? '';
             $this->memo = $receipt->memo ?? '';
+            $this->prices_include_tax = (bool) $receipt->prices_include_tax;
 
             $this->lines = $receipt->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
@@ -120,7 +140,12 @@ new #[Title('Sales receipt')] class extends Component {
                 'tax' => (int) $l->line_tax_cents,
                 'secondary_tax' => (int) $l->secondary_tax_cents,
                 'total' => (int) $l->line_total_cents,
+                ...$this->specialLineState($l),
+                ...$this->statedLineState($l),
+                ...$this->unshownLineFields($l),
             ])->all();
+            $this->fillSalesLineAmounts();
+            $this->stampStatedTaxBasis();
 
             $this->syncExchangeRate();
 
@@ -128,7 +153,7 @@ new #[Title('Sales receipt')] class extends Component {
         }
 
         $this->receipt_date = $this->company->currentDateTime()->toDateString();
-        $this->sales_receipt_no = app(DocumentNumberGenerator::class)->next($company, SalesReceipt::class, 'sales_receipt_no', 'SR');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, SalesReceipt::class, 'sales_receipt_no', 'SR'));
 
         $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->where('is_active', true)->first();
         $this->deposit_to_account_id = $undeposited?->id ?? $this->depositToOptions->first()?->id;
@@ -157,6 +182,26 @@ new #[Title('Sales receipt')] class extends Component {
             'tax' => 0,
             'secondary_tax' => 0,
             'total' => 0,
+            ...$this->specialLineDefaults(),
+            ...$this->statedLineDefaults(),
+            ...$this->unshownLineFields(),
+        ];
+    }
+
+    /**
+     * What a line can hold that this form has no input for: its service date,
+     * class, location and fund. The API sets them, so the form carries them
+     * through an edit, or saving here would clear them.
+     *
+     * @return array{service_date: string, class_id: ?int, location_id: ?int, fund_id: ?int}
+     */
+    protected function unshownLineFields(?object $line = null): array
+    {
+        return [
+            'service_date' => $line?->service_date?->toDateString() ?? '',
+            'class_id' => $line?->class_id,
+            'location_id' => $line?->location_id,
+            'fund_id' => $line?->fund_id,
         ];
     }
 
@@ -172,6 +217,8 @@ new #[Title('Sales receipt')] class extends Component {
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void
@@ -181,6 +228,10 @@ new #[Title('Sales receipt')] class extends Component {
         }
 
         if (! str_ends_with($key, '.item_id')) {
+            if ($this->handleSalesLineUpdate($key)) {
+                return;
+            }
+
             $i = (int) explode('.', $key)[0];
 
             if (str_ends_with($key, '.tax_code_ids')) {
@@ -200,6 +251,10 @@ new #[Title('Sales receipt')] class extends Component {
 
         if ($value) {
             $item = Item::find($value);
+
+            if ($this->applySpecialSalesItem($i, $item)) {
+                return;
+            }
 
             if ($item && $item->type === ItemType::Bundle) {
                 $this->expandBundle($i, $item);
@@ -300,6 +355,16 @@ new #[Title('Sales receipt')] class extends Component {
     }
 
     /**
+     * Ticking or clearing "Amounts include tax" changes what every price
+     * means, so every line is worked out again. A tax stated for a line stays:
+     * it is what the shop charged whichever way the prices are meant.
+     */
+    public function updatedPricesIncludeTax(): void
+    {
+        $this->recalcSalesLines();
+    }
+
+    /**
      * A new date brings the rate on file for it, filled in unless a rate was
      * typed (see EntersExchangeRate).
      */
@@ -311,35 +376,6 @@ new #[Title('Sales receipt')] class extends Component {
     public function updatedContactId(): void
     {
         $this->syncExchangeRate();
-    }
-
-    protected function recalcLine(int $i): void
-    {
-        $calc = app(TaxCalculator::class);
-        $line = $this->lines[$i];
-
-        $qty = $line['quantity'] === '' ? '0' : $line['quantity'];
-        $price = $line['unit_price'] === '' ? '0' : $line['unit_price'];
-
-        try {
-            $unitCents = Money::fromString($price)->cents;
-        } catch (Throwable) {
-            $unitCents = 0;
-        }
-
-        $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
-        $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
-
-        $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
-
-        $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
-
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
-
-        $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
-        $this->lines[$i]['tax'] = $totals['tax_cents'];
-        $this->lines[$i]['secondary_tax'] = $totals['secondary_tax_cents'];
-        $this->lines[$i]['total'] = $totals['total_cents'];
     }
 
     public function saveDraft(): void
@@ -359,25 +395,16 @@ new #[Title('Sales receipt')] class extends Component {
     {
         $wasPosted = $this->receipt?->journal_entry_id !== null;
 
-        try {
-            // SaveSalesReceipt refuses a new rate while a deposit holds the
-            // receipt; the form shows that rate read-only, so this is a race.
-            if (! $this->persist()) {
-                return;
-            }
-        } catch (TaxCodeWithoutAgencyException $e) {
-            // Tax on a code with no agency to post it to.
-            $this->addError('lines', $e->getMessage());
-
-            return;
-        } catch (PostingValidationException $e) {
-            $this->addError('fx_rate', $e->getMessage());
-
-            return;
-        }
+        $saved = false;
 
         try {
-            $wasPosted ? $poster->repost($this->receipt) : $poster->post($this->receipt);
+            DocumentSave::andPost($this, $this->receipt,
+                save: function () use (&$saved): void {
+                    $this->persist();
+                    $saved = true;
+                },
+                post: fn () => $wasPosted ? $poster->repost($this->receipt) : $poster->post($this->receipt),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'post')) {
                 $this->addError('lines', $e->getMessage());
@@ -385,7 +412,10 @@ new #[Title('Sales receipt')] class extends Component {
 
             return;
         } catch (RuntimeException $e) {
-            $this->addError('lines', $e->getMessage());
+            // The one thing SaveSalesReceipt refuses with the plain exception is
+            // a new rate while a deposit holds the receipt (the form shows that
+            // rate read-only, so this is a race).
+            $this->addError(! $saved && $e::class === PostingValidationException::class ? 'fx_rate' : 'lines', $e->getMessage());
 
             return;
         }
@@ -394,7 +424,7 @@ new #[Title('Sales receipt')] class extends Component {
         $this->redirectRoute('sales-receipts.show', ['company' => $this->company->slug, 'receipt' => $this->receipt->id], navigate: true);
     }
 
-    protected function persist(): bool
+    protected function persist(): void
     {
         $companyId = $this->company->id;
 
@@ -418,51 +448,63 @@ new #[Title('Sales receipt')] class extends Component {
 
         $validated = $this->validate([
             'contact_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'sales_receipt_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('sales_receipts', 'sales_receipt_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->receipt?->id),
-            ],
+            'sales_receipt_no' => $this->numberRules(),
             'receipt_date' => ['required', 'date'],
             'deposit_to_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId), new PaymentDepositAccount($this->receipt?->deposit_to_account_id)],
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
             'reference' => ['nullable', 'string', 'max:100'],
             'memo' => ['nullable', 'string'],
+            'prices_include_tax' => ['boolean'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
-            'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
+            'lines.*.line_type' => ['nullable', 'string'],
+            'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
+            // Carried through from the saved line (see unshownLineFields()).
+            'lines.*.service_date' => ['nullable', 'date'],
+            'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
+            'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
+            'lines.*.fund_id' => ['nullable', 'integer', Rule::exists('funds', 'id')->where('company_id', $companyId)],
+            // Carried through from the saved line too (see ComputesSalesLines).
+            ...$this->statedLineRules(),
             ...$this->exchangeRateRules(),
         ], $this->exchangeRateMessages());
 
+        $lines = array_values($validated['lines']);
+        $stated = $this->statedLineFields($lines);
+
         $this->receipt = app(SaveSalesReceipt::class)->handle([
             'contact_id' => $validated['contact_id'] ?: null,
-            'sales_receipt_no' => $validated['sales_receipt_no'],
+            'sales_receipt_no' => $this->numberToSave(),
             'receipt_date' => $validated['receipt_date'],
             'deposit_to_account_id' => $validated['deposit_to_account_id'],
             'payment_method_id' => $validated['payment_method_id'] ?: null,
             'reference' => $validated['reference'] ?: null,
             'memo' => $validated['memo'] ?: null,
+            'prices_include_tax' => (bool) $validated['prices_include_tax'],
             'fx_rate' => $this->exchangeRateForSave(),
-            'lines' => array_map(fn (array $line): array => [
+            'lines' => array_map(fn (array $line, int $position): array => [
                 'item_id' => $line['item_id'] ?? null,
-                'account_id' => $line['account_id'],
+                'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'quantity' => $line['quantity'],
-                'unit_price_cents' => Money::fromString($line['unit_price'])->cents,
+                ...$this->salesLinePriceFields($line),
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
-            ], $validated['lines']),
+                ...$stated[$position],
+                'service_date' => ($line['service_date'] ?? '') ?: null,
+                'class_id' => $line['class_id'] ?? null,
+                'location_id' => $line['location_id'] ?? null,
+                'fund_id' => $line['fund_id'] ?? null,
+            ], $lines, array_keys($lines)),
         ], $this->receipt);
-
-        return true;
     }
 
     #[Computed]
@@ -488,7 +530,7 @@ new #[Title('Sales receipt')] class extends Component {
     #[Computed]
     public function itemOptions()
     {
-        return Item::query()->with('category')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku', 'item_category_id'])
+        return Item::query()->allowedOn(SalesDocumentKind::SalesReceipt)->with('category')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku', 'item_category_id'])
             ->map(fn ($i) => ['id' => $i->id, 'name' => $i->name, 'sku' => $i->sku, 'category' => $i->category?->name]);
     }
 
@@ -627,6 +669,8 @@ new #[Title('Sales receipt')] class extends Component {
 
         <flux:input wire:model="memo" :label="__('Memo')" />
 
+        <flux:checkbox wire:model.live="prices_include_tax" :label="__('Amounts include tax')" :description="__('Each price already includes its tax. The tax is taken out of each amount instead of added to it.')" data-test="prices-include-tax" />
+
         <div class="overflow-x-auto rounded-lg border border-border">
             <table
                 class="w-full text-sm"
@@ -668,7 +712,8 @@ new #[Title('Sales receipt')] class extends Component {
                 <tbody class="lg:divide-y lg:divide-border">
                     <x-account-combo.options key="accounts" :options="$this->accountOptions" />
                     @foreach ($lines as $i => $line)
-                        <tr wire:key="sr-line-{{ $i }}" data-test="sales-receipt-line-row" class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0">
+                        @php($lineType = $line['line_type'] ?? 'standard')
+                        <tr wire:key="sr-line-{{ $i }}" data-test="sales-receipt-line-row" data-line-type="{{ $lineType }}" @class(['block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0', 'bg-muted/60' => $lineType === 'subtotal'])>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
                                 <x-line-item-combo :index="$i" :items="$this->itemOptions" />
@@ -679,29 +724,37 @@ new #[Title('Sales receipt')] class extends Component {
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Account') }}</span>
-                                <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="sr-line-account" />
+                                @if (in_array($lineType, ['standard', 'discount'], true))
+                                    <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="sr-line-account" />
+                                @endif
                                 @error('lines.'.$i.'.account_id') <flux:text class="mt-1 text-xs text-red-600">{{ __('Account is required.') }}</flux:text> @enderror
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Qty') }}</span>
-                                <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="sr-line-qty" />
+                                @if ($lineType === 'standard')
+                                    <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="sr-line-qty" />
+                                @endif
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
-                                <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="sr-line-unit-price" />
+                                <x-sales-line.rate :index="$i" :line="$line" test="sr-line-unit-price" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
-                                <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="sr-line-discount-pct" />
+                                @if ($lineType === 'standard')
+                                    <x-sales-line.discount :index="$i" :line="$line" test="sr-line-discount-pct" />
+                                @endif
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
                                 @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
+                                @if (in_array($lineType, ['standard', 'discount'], true))
                                 <x-tax-picker model="lines.{{ $i }}.tax_code_ids" :options="$this->taxCodeOptions" :selected="$selectedTaxIds" size="sm" test="line-tax" />
+                                @endif
                             </td>
                             <td class="flex items-center justify-between px-2 py-1 font-mono lg:table-cell lg:py-2 lg:text-right" data-test="sr-line-total">
                                 <span class="text-xs font-medium text-muted-foreground lg:hidden">{{ __('Amount') }}</span>
-                                <span>{{ number_format($line['total'] / 100, 2) }}</span>
+                                <x-sales-line.amount :line="$line" />
                             </td>
                             <td class="block px-2 pt-2 text-right lg:table-cell lg:p-2">
                                 <flux:button variant="ghost" size="sm" icon="x-mark" type="button" tabindex="-1" wire:click="removeLine({{ $i }})">
@@ -713,25 +766,25 @@ new #[Title('Sales receipt')] class extends Component {
                 </tbody>
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     <tr>
-                        <td colspan="6" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
+                        <td colspan="7" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                         <td class="px-2 py-2 text-right font-mono" data-test="sales-receipt-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="sales-receipt-tax-row">
-                            <td colspan="6" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td colspan="7" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
+                            <td colspan="7" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
                             <td class="px-2 py-2 text-right font-mono" data-test="sales-receipt-tax">{{ number_format($this->totals['tax'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforelse
                     <tr class="text-base">
-                        <td colspan="6" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
+                        <td colspan="7" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="sales-receipt-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
@@ -762,6 +815,7 @@ new #[Title('Sales receipt')] class extends Component {
         @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
+        <x-sales-line.stated-tax-errors />
 
         <div class="flex items-center justify-between">
             <flux:button variant="filled" type="button" icon="plus" wire:click="addLine">{{ __('Add line') }}</flux:button>

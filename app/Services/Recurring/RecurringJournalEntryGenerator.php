@@ -4,17 +4,20 @@ namespace App\Services\Recurring;
 
 use App\Actions\Accounting\SaveJournalEntry;
 use App\Enums\RecurrenceEndType;
+use App\Enums\ScheduledWork;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\RecurringJournalEntry;
+use App\Scopes\CompanyScope;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 /**
  * Turns memorized journal-entry schedules into Draft journal entries by feeding the
@@ -28,7 +31,9 @@ use RuntimeException;
  * A schedule holds home amounts only. A line on a foreign-currency account gets
  * its foreign amount from SaveJournalEntry at the occurrence date's rate, so the
  * draft is worth reviewing before it is posted; with no rate on file for that
- * date the schedule pauses and says why.
+ * date the schedule pauses and says why, as it does for any draft that can't be
+ * built, and the owners are told. An unexpected error is thrown, undoing this
+ * schedule's work; the caller goes on to the next schedule.
  */
 class RecurringJournalEntryGenerator
 {
@@ -38,11 +43,15 @@ class RecurringJournalEntryGenerator
      */
     protected const MAX_CATCHUP = 60;
 
-    public function __construct(protected NextRunDateCalculator $calculator) {}
+    public function __construct(
+        protected NextRunDateCalculator $calculator,
+        protected ScheduleProblemAlert $alert,
+    ) {}
 
     /**
      * Generate every occurrence due on or before $today (catching up if the
      * scheduler missed days), advancing the schedule and applying its end rule.
+     * Nothing in a restored copy that has them paused ({@see ScheduledWork}).
      *
      * @return Collection<int, JournalEntry>
      */
@@ -50,17 +59,36 @@ class RecurringJournalEntryGenerator
     {
         $created = collect();
 
-        DB::transaction(function () use ($schedule, $today, $created): void {
+        // The calendar day as a date column holds it, midnight UTC. $today is
+        // midnight where the organization is, which is another instant.
+        $today = CarbonImmutable::parse($today->toDateString());
+        $organization = Company::query()->findOrFail($schedule->company_id);
+
+        if ($organization->pausesScheduledWork(ScheduledWork::RecurringJournalEntries)) {
+            return $created;
+        }
+
+        // Bound as the transaction begins, not only while a draft is built: that
+        // is when it takes its turn with the saves people make (OrganizationTurn).
+        $this->withCompany($organization, fn () => DB::transaction(function () use ($schedule, $today, $created): void {
             $row = $this->lockFresh($schedule);
+
+            if ($row === null) {
+                return;
+            }
+
             $company = Company::query()->findOrFail($row->company_id);
 
-            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($row));
+            $reason = $this->withCompany($company, fn (): ?string => Locales::using('en', fn (): ?string => $this->blockingReason($row)));
             if ($reason !== null) {
-                $this->pause($row, $reason);
+                $this->pause($company, $row, $reason);
 
                 return;
             }
 
+            // A refusal is kept, so it is raised in the language the organization
+            // shares, not the worker's.
+            $language = Locales::forDocument(null, $company);
             $iterations = 0;
 
             while ($row->is_active
@@ -74,17 +102,17 @@ class RecurringJournalEntryGenerator
                     break;
                 }
 
+                $date = CarbonImmutable::parse($row->next_run_date->toDateString());
+
                 try {
-                    $created->push($this->generateStep(
-                        $row,
-                        $company,
-                        CarbonImmutable::parse($row->next_run_date->toDateString()),
-                    ));
-                } catch (ValidationException $e) {
+                    $created->push(Locales::using($language, fn (): JournalEntry => DB::transaction(fn (): JournalEntry => $this->generateStep($row, $company, $date))));
+                } catch (Throwable $e) {
                     // The draft could not be built — e.g. a line on a foreign-currency
-                    // account and no exchange rate on file for the date. Pause this
-                    // schedule with the reason rather than fail the company's run.
-                    $this->pause($row, (string) (collect($e->errors())->flatten()->first() ?? $e->getMessage()));
+                    // account and no exchange rate on file for the date. The date
+                    // stays due, so it is drafted once the schedule is resumed.
+                    $reason = ScheduleRefusal::storedReasonOrThrow($e, $language);
+                    $row->refresh();
+                    $this->pause($company, $row, $reason);
 
                     break;
                 }
@@ -93,7 +121,7 @@ class RecurringJournalEntryGenerator
                     break;
                 }
             }
-        });
+        }));
 
         return $created;
     }
@@ -107,11 +135,12 @@ class RecurringJournalEntryGenerator
     {
         return DB::transaction(function () use ($schedule): JournalEntry {
             $row = $this->lockFresh($schedule);
-            $company = Company::query()->findOrFail($row->company_id);
 
-            if (! $row->is_active) {
-                throw new RuntimeException('This recurring schedule is paused or ended.');
+            if ($row === null || ! $row->is_active) {
+                throw new RuntimeException(__('This recurring schedule is paused or ended.'));
             }
+
+            $company = Company::query()->findOrFail($row->company_id);
 
             $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($row));
             if ($reason !== null) {
@@ -196,16 +225,17 @@ class RecurringJournalEntryGenerator
 
     /**
      * Re-read the schedule under a row lock so concurrent workers cannot both
-     * generate the same occurrence, with its line template eager-loaded.
+     * generate the same occurrence, with its line template eager-loaded. Null
+     * once the schedule was deleted: it generates nothing more.
      */
-    protected function lockFresh(RecurringJournalEntry $schedule): RecurringJournalEntry
+    protected function lockFresh(RecurringJournalEntry $schedule): ?RecurringJournalEntry
     {
         return RecurringJournalEntry::query()
-            ->withoutGlobalScopes()
+            ->withoutGlobalScope(CompanyScope::class)
             ->whereKey($schedule->getKey())
             ->lockForUpdate()
             ->with('lines')
-            ->firstOrFail();
+            ->first();
     }
 
     /**
@@ -217,23 +247,25 @@ class RecurringJournalEntryGenerator
         $accountIds = $row->lines->pluck('account_id')->filter()->unique();
 
         if ($accountIds->isEmpty()) {
-            return 'The schedule has no lines.';
+            return __('The schedule has no lines.');
         }
 
         $foundIds = Account::query()->whereIn('id', $accountIds)->pluck('id');
 
         if ($foundIds->count() !== $accountIds->count()) {
-            return 'A line account no longer exists.';
+            return __('A line account no longer exists.');
         }
 
         return null;
     }
 
-    protected function pause(RecurringJournalEntry $row, string $reason): void
+    protected function pause(Company $company, RecurringJournalEntry $row, string $reason): void
     {
         $row->is_active = false;
         $row->paused_reason = $reason;
         $row->save();
+
+        $this->alert->send($company, $row, $reason);
     }
 
     /**

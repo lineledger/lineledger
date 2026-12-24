@@ -4,11 +4,15 @@ namespace App\Http\Requests\Api\V1;
 
 use App\Enums\BillType;
 use App\Models\Company;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreBillRequest extends FormRequest
 {
+    use AcceptsMetadata;
+    use KeepsLineOrder;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -44,6 +48,8 @@ class StoreBillRequest extends FormRequest
             'due_date' => ['nullable', 'date', 'after_or_equal:bill_date'],
             'terms_id' => ['nullable', 'integer', $inCompany('payment_terms')],
             'memo' => ['nullable', 'string'],
+            // Must be the vendor's own currency: see DocumentCurrencyGuard.
+            'currency_code' => ['nullable', 'string'],
             // A foreign-currency bill's own exchange rate (see SaveBill).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
 
@@ -57,6 +63,17 @@ class StoreBillRequest extends FormRequest
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             // Mixed-use expense: the business share of the line's receipt (Expense accounts only).
             'lines.*.business_use_percent' => ['nullable', 'numeric', 'gt:0', 'max:100'],
+            ...BillLineRules::optionalFields($company),
+        ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [
+            fn (Validator $validator) => BillLineRules::validate($validator, (array) $this->input('lines', [])),
         ];
     }
 }

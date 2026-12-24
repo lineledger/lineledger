@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\ApiKeys\UpdateApiKey;
 use App\Enums\ApiAbility;
 use App\Enums\ApiResource;
 use App\Enums\SecurityEvent;
@@ -93,10 +94,27 @@ new class extends Component {
     {
         $groups = [];
         foreach (ApiResource::cases() as $resource) {
-            $groups[$resource->domain()][] = $resource;
+            if ($resource->domain() !== null) {
+                $groups[$resource->domain()][] = $resource;
+            }
         }
 
         return $groups;
+    }
+
+    /**
+     * Resources no domain scope covers (webhook endpoints, reports), each offered on its
+     * own.
+     *
+     * @return array<int, ApiResource>
+     */
+    public function getNamedResourcesProperty(): array
+    {
+        return array_values(array_filter(
+            ApiResource::cases(),
+            fn (ApiResource $resource): bool => $resource->domain() === null
+                && ($resource !== ApiResource::WebhookEndpoints || config('webhooks.enabled')),
+        ));
     }
 
     protected function refreshPermissions(): void
@@ -125,6 +143,8 @@ new class extends Component {
             ->map(fn (CompanyApiKey $key) => [
                 'id' => $key->id,
                 'label' => $key->label,
+                // Set when an app got the key through the connect link.
+                'connected_app_host' => $key->connected_app_host,
                 'prefix' => $key->prefix,
                 'last_four' => $key->last_four,
                 'last_used_at_diff' => $key->last_used_at?->diffForHumans(),
@@ -257,10 +277,22 @@ new class extends Component {
     }
 
     /**
-     * Re-scope an existing key in place. The token is untouched — callers keep
-     * working with the same secret, only the granted abilities change.
+     * Why the key being edited can only be narrowed by this person, or null.
      */
-    public function update(SecurityLogRecorder $recorder): void
+    public function getNarrowOnlyReasonProperty(): ?string
+    {
+        $company = $this->company();
+        $key = $this->editingKeyId === null ? null : $this->findKey($this->editingKeyId);
+
+        return $company === null || $key === null ? null : UpdateApiKey::narrowOnlyReason($key, $company, auth()->user());
+    }
+
+    /**
+     * Re-scope an existing key in place. The token is untouched — callers keep
+     * working with the same secret, only the granted abilities change. Who may
+     * add scopes, rather than take them away, is the action's to decide.
+     */
+    public function update(UpdateApiKey $update): void
     {
         $this->refreshPermissions();
         $company = $this->company();
@@ -269,30 +301,13 @@ new class extends Component {
             return;
         }
 
-        $key = $this->findKey($this->editingKeyId);
-
-        if (! $key || ! $key->isActive()) {
-            return;
-        }
-
         $validated = $this->validate($this->formRules());
 
-        $previousAbilities = $key->abilities;
+        $key = $update->handle($company, $this->editingKeyId, auth()->user(), $validated['label'], $validated['abilities'] ?? []);
 
-        $key->forceFill([
-            'label' => $validated['label'],
-            'abilities' => ($validated['abilities'] ?? []) === []
-                ? null
-                : array_values(array_unique($validated['abilities'])),
-        ])->save();
-
-        $recorder->record(SecurityEvent::ApiKeyUpdated, auth()->user(), metadata: [
-            'company_id' => $company->id,
-            'api_key_id' => $key->id,
-            'label' => $key->label,
-            'previous_abilities' => $previousAbilities,
-            'abilities' => $key->abilities,
-        ], company: $company);
+        if ($key === null) {
+            return;
+        }
 
         $this->loadKeys();
         $this->closeKeyModal();
@@ -300,6 +315,11 @@ new class extends Component {
         Flux::toast(variant: 'success', text: __('API key updated.'));
     }
 
+    /**
+     * Replace a key with a new one that has the same scopes. The new key is
+     * created by whoever rotates it, so it acts with their permissions and not
+     * with those of the person the old one acted for.
+     */
     public function rotate(int $keyId, SecurityLogRecorder $recorder, SensitiveFeatureGate $gate): void
     {
         $this->refreshPermissions();
@@ -381,7 +401,7 @@ new class extends Component {
             {{ __('Manage API keys for :company. Keys authenticate the /api/v1 REST API; scope each key to the domains it needs.', ['company' => $this->company()->name]) }}
             <a href="{{ route('docs.api') }}" class="underline" wire:navigate>{{ __('Read the API docs') }}</a>.
         @else
-            {{ __('Pick a company to manage API keys.') }}
+            {{ __('Pick an organization to manage API keys.') }}
         @endif
     </flux:subheading>
 
@@ -409,13 +429,13 @@ new class extends Component {
 
             <div class="border rounded-lg border-border overflow-hidden">
                 @forelse ($keys as $key)
-                    <div class="flex items-center justify-between p-4 {{ ! $loop->last ? 'border-b border-border' : '' }}">
-                        <div class="flex items-center gap-4">
+                    <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 {{ ! $loop->last ? 'border-b border-border' : '' }}">
+                        <div class="flex min-w-0 items-center gap-4">
                             <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
                                 <flux:icon.key class="size-5 text-muted-foreground" />
                             </div>
-                            <div class="space-y-1">
-                                <div class="flex items-center gap-2.5">
+                            <div class="min-w-0 space-y-1">
+                                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                                     <p class="font-medium tracking-tight">{{ $key['label'] }}</p>
                                     @if ($key['revoked'])
                                         <flux:badge size="sm" color="zinc">{{ __('Revoked') }}</flux:badge>
@@ -426,6 +446,9 @@ new class extends Component {
                                         @if ($key['expires_soon'])
                                             <flux:badge size="sm" color="amber">{{ __('Expires soon') }}</flux:badge>
                                         @endif
+                                    @endif
+                                    @if ($key['connected_app_host'])
+                                        <flux:badge size="sm" color="sky" class="whitespace-normal! wrap-anywhere" data-test="api-key-connected-app">{{ __('Connected app: :host', ['host' => $key['connected_app_host']]) }}</flux:badge>
                                     @endif
                                 </div>
                                 <p class="text-muted-foreground text-xs font-mono">
@@ -460,7 +483,7 @@ new class extends Component {
                         </div>
 
                         @if ($canManage && ! $key['revoked'])
-                            <div class="flex items-center gap-2">
+                            <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
                                 <flux:button
                                     variant="ghost"
                                     size="sm"
@@ -484,6 +507,8 @@ new class extends Component {
                                     icon:variant="outline"
                                     wire:click="revoke({{ $key['id'] }})"
                                     wire:confirm="{{ __('Revoke this API key? Calls using it will start failing immediately.') }}"
+                                    :aria-label="__('Revoke')"
+                                    data-test="api-key-revoke"
                                     class="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50"
                                 />
                             </div>
@@ -495,10 +520,22 @@ new class extends Component {
                             <flux:icon.key class="size-7 text-muted-foreground" />
                         </div>
                         <p class="font-medium">{{ __('No API keys yet') }}</p>
-                        <flux:text class="mt-1">{{ __('Create a key to grant external systems create access.') }}</flux:text>
+                        <flux:text class="mt-1">{{ __('Create a key to let another system use this organization’s data through the API.') }}</flux:text>
                     </div>
                 @endforelse
             </div>
+
+            @if (config('webhooks.enabled') && auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
+                <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" data-test="api-keys-webhooks">
+                    <div class="space-y-1">
+                        <p class="font-medium tracking-tight">{{ __('Webhooks') }}</p>
+                        <flux:text size="sm">{{ __('Have :company call another system when a record changes, so it doesn\'t have to keep asking the API.', ['company' => $this->company()->name]) }}</flux:text>
+                    </div>
+                    <flux:button size="sm" :href="route('settings.webhooks', ['company' => $this->company()])" wire:navigate data-test="api-keys-webhooks-link">
+                        {{ __('Manage webhooks') }}
+                    </flux:button>
+                </div>
+            @endif
         </div>
     @endif
 
@@ -571,6 +608,13 @@ new class extends Component {
                     <flux:text size="sm" variant="subtle">
                         {{ __('Leave all unchecked for full access. A write scope also grants read. A domain scope grants every resource under it; refine per resource for narrower keys.') }}
                     </flux:text>
+                    @error('abilities')
+                        <flux:error name="abilities" data-test="api-key-scopes-refused" />
+                    @else
+                        @if ($this->narrowOnlyReason !== null)
+                            <flux:text size="sm" data-test="api-key-narrow-only">{{ $this->narrowOnlyReason }}</flux:text>
+                        @endif
+                    @enderror
                     <div class="mt-2 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                         @foreach ($this->abilityGroups as $domain => $abilities)
                             <div class="space-y-1">
@@ -597,16 +641,32 @@ new class extends Component {
                                                         value="{{ $resource->value }}:read"
                                                         :label="__('read')"
                                                     />
-                                                    <flux:checkbox
-                                                        wire:model="abilities"
-                                                        value="{{ $resource->value }}:write"
-                                                        :label="__('write')"
-                                                    />
+                                                    @unless ($resource->isReadOnly())
+                                                        <flux:checkbox
+                                                            wire:model="abilities"
+                                                            value="{{ $resource->value }}:write"
+                                                            :label="__('write')"
+                                                        />
+                                                    @endunless
                                                 </div>
                                             @endforeach
                                         </div>
                                     </details>
                                 @endif
+                            </div>
+                        @endforeach
+                        @foreach ($this->namedResources as $resource)
+                            <div class="space-y-1" data-test="api-key-scope-{{ $resource->value }}">
+                                <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ $resource->value }}</p>
+                                <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:read" :label="__('read')" />
+                                @unless ($resource->isReadOnly())
+                                    <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:write" :label="__('write')" />
+                                @endunless
+                                <p class="text-xs text-muted-foreground">
+                                    {{ $resource === \App\Enums\ApiResource::Reports
+                                        ? __('Every report. The sales, purchases, accounting and tax scopes each open only their own reports.')
+                                        : __('Not part of any other scope, settings included.') }}
+                                </p>
                             </div>
                         @endforeach
                     </div>

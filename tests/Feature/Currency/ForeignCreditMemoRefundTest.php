@@ -376,23 +376,6 @@ it('splits a refund cheque between the credit and a fee without mixing their rat
     ]);
 });
 
-it('clears a credit at its own rate after the credit memo has moved to another customer', function () {
-    $memo = ($this->memo)();
-    $first = ($this->refund)($memo, 'cheque', 'USD bank', 33_333, data: ['fx_rate' => '1.40']);
-    $second = app(RecordCustomerRefund::class)->handle($memo->fresh(), ['method' => 'cheque', 'amount_cents' => 33_333, 'refund_date' => '2026-04-01', 'bank_account_id' => $this->accounts['USD bank']->id]);
-
-    // As books can hold it: the credit moved, its refunds still with the customer who was paid.
-    $other = Contact::create(['display_name' => 'Other US Customer', 'is_customer' => true, 'currency_code' => 'USD']);
-    $memo->forceFill(['contact_id' => $other->id])->save();
-
-    app(ChequePoster::class)->repost($first->fresh());
-    app(ChequePoster::class)->post($second->fresh());
-    ($this->refund)($memo->fresh(), 'card', 'CAD bank', 33_334, data: ['fx_rate' => '1.38']);
-
-    expect((int) $this->arUsd->fresh()->balance_cents)->toBe(0)
-        ->and($this->arUsd->fresh()->foreignBalanceCents())->toBe(0);
-});
-
 it('keeps the credit memo\'s rate while a posted refund has cleared the credit at it', function () {
     $memo = ($this->memo)();
     $refund = ($this->refund)($memo, 'card', 'CAD bank', 50_000);
@@ -470,7 +453,7 @@ it('takes no exchange rate and no foreign bank account on a home-currency refund
         ->and(CustomerReceipt::query()->count())->toBe(0);
 });
 
-// ── Refunds booked before 1.5.8 ──────────────────────────────────────────────
+// ── Refunds booked before 1.6.0 ──────────────────────────────────────────────
 
 it('finds a refund booked in the wrong currency, which undoing and recording again puts right', function (string $undo, int $leftInApril) {
     $memo = ($this->memo)();

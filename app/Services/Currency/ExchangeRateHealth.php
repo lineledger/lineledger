@@ -16,8 +16,9 @@ use Carbon\CarbonImmutable;
  * threshold needs no weekend exemption: a stale timestamp always means the cron
  * stopped firing or the provider stopped responding, even over a long weekend.
  *
- * Companies with no active foreign currency have nothing to fetch, so the check
- * reports healthy rather than alarming on an empty system.
+ * Companies with no active foreign currency have nothing to fetch, and an
+ * installation that turned fetching off expects no fresh rates, so the check
+ * reports healthy rather than alarming on either.
  */
 class ExchangeRateHealth
 {
@@ -27,12 +28,15 @@ class ExchangeRateHealth
     {
         $now ??= CarbonImmutable::now();
         $maxAgeHours = max(1, (int) config('services.exchange_rates.health.max_age_hours', 26));
-        $expected = $this->pairs->pairs();
+        $fetches = ExchangeRateDriver::fetches();
+        $expected = $fetches ? $this->pairs->pairs() : [];
 
         if ($expected === []) {
             return new ExchangeRateHealthReport(
                 healthy: true,
-                reason: 'No active foreign currencies configured; nothing to fetch.',
+                reason: $fetches
+                    ? 'No active foreign currencies configured; nothing to fetch.'
+                    : 'Automatic exchange rates are turned off (EXCHANGE_RATE_DRIVER); nothing to fetch.',
                 checkedAt: $now,
                 maxAgeHours: $maxAgeHours,
                 expectedPairs: 0,

@@ -341,7 +341,8 @@ new #[Title('Time entries')] class extends Component {
     #[Computed]
     public function items(): Collection
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get();
+        // Time is billed as a sold line; Subtotal, Discount and Payment items can't be.
+        return Item::query()->purchasable()->where('is_active', true)->orderBy('name')->get();
     }
 
     /**
@@ -455,7 +456,7 @@ new #[Title('Time entries')] class extends Component {
                         </td>
                         <td class="px-4 py-2 whitespace-nowrap">
                             {{ $entry->date_worked->toDateString() }}
-                            <span class="text-muted-foreground">· {{ $entry->date_worked->format('D') }}</span>
+                            <span class="text-muted-foreground">· {{ $entry->date_worked->isoFormat('ddd') }}</span>
                             @if ($entry->description)
                                 <flux:tooltip :content="$entry->description" position="top">
                                     <flux:icon.chat-bubble-bottom-center-text class="ml-1 inline size-4 text-muted-foreground" data-test="entry-note-icon" />

@@ -9,6 +9,7 @@ use App\Models\BillPayment;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
@@ -21,8 +22,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Every application is checked before anything is written
  * (BillPaymentPoster::ensureApplicationsPayable()): it must be to a posted bill
- * of this organization, this payee and this payment's kind, for no more than
- * the bill still owes. What the payment doesn't apply stays on account.
+ * of this organization, this payee and this payment's kind and currency, for no
+ * more than the bill still owes. What the payment doesn't apply stays on account.
  *
  * A payment in a foreign currency may carry fx_rate, the rate the bank used
  * (home units per 1 foreign unit, above zero, at most 8 decimals). It is saved
@@ -85,24 +86,27 @@ final class SaveBillPayment
             $previousBillIds = [];
             $previousContactId = null;
             $existing = $payment && $payment->exists ? $payment : null;
-
-            // Before anything is written: each application must be to a posted
-            // bill of this organization, this payee and this payment's kind,
-            // within what it still owes — whatever the form, the batch page, the
-            // bank feed or the API sent. An edit keeps the payment's own type.
-            $this->poster->ensureApplicationsPayable(
-                (int) $company->id,
-                (int) $data['contact_id'],
-                $existing?->getAttribute('payment_type') ?? $paymentType,
-                $data['applications'] ?? [],
-                $existing,
-            );
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
 
             // A payment keeps the currency it was created in. A rate sent with it
             // is this payment's own; one already saved stays unless replaced.
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
+
+            // Before anything is written: each application must be to a posted
+            // bill of this organization, this payee and this payment's kind and
+            // currency, within what it still owes — whatever the form, the batch
+            // page, the bank feed or the API sent. An edit keeps the payment's
+            // own type.
+            $this->poster->ensureApplicationsPayable(
+                (int) $company->id,
+                (int) $data['contact_id'],
+                $currencyCode,
+                $existing?->getAttribute('payment_type') ?? $paymentType,
+                $data['applications'] ?? [],
+                $existing,
+            );
 
             $header += PaymentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
@@ -126,6 +130,10 @@ final class SaveBillPayment
             }
 
             $payment->applications()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $payment->wasRecentlyCreated) {
+                $payment->bumpRowVersion();
+            }
 
             foreach ($data['applications'] ?? [] as $application) {
                 $payment->applications()->create([

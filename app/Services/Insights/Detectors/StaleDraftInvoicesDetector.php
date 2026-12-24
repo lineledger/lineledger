@@ -9,7 +9,7 @@ use App\Models\Invoice;
 use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
-use App\Support\Currency;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 
 /**
@@ -58,19 +58,9 @@ final class StaleDraftInvoicesDetector implements InsightDetector
         $oldestDate = null;
 
         foreach ($drafts as $invoice) {
-            $total = (int) $invoice->total_cents;
-
-            // Foreign drafts convert at their captured rate, the same guard
-            // the aging report applies (a draft without a rate stays as-is).
-            // (getAttribute: currency_code/fx_rate carry no cast for Larastan.)
-            $currency = $invoice->getAttribute('currency_code');
-            $rate = $invoice->getAttribute('fx_rate');
-
-            if ($currency !== null && ! $company->isHomeCurrency($currency) && $rate !== null) {
-                $total = Currency::toHomeCents($total, (string) $rate);
-            }
-
-            $totalCents += $total;
+            // Foreign drafts convert at their captured rate (a draft without a
+            // rate stays as-is).
+            $totalCents += HomeCurrency::of($company, $invoice, (int) $invoice->total_cents);
 
             $date = CarbonImmutable::parse($invoice->invoice_date)->startOfDay();
 

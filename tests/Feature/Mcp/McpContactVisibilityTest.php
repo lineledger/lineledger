@@ -88,5 +88,5 @@ it('does not name a contact of another kind looked up by its id', function () {
 
     $text = (string) (new CustomerPaymentsTool)->handle(new Request(['customer' => (string) $this->employee->id]))->content();
 
-    expect($text)->toContain('No customer matched')->not->toContain('Maple Worker');
+    expect($text)->toContain('is not a customer')->not->toContain('Maple Worker');
 });

@@ -1,7 +1,11 @@
 <?php
 
+use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Services\Sales\CustomerAmountDue;
+use App\Support\Sales\DocumentDiscount;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -16,10 +20,25 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
     {
         $customer = auth('customer')->user();
 
-        abort_unless($invoice->company_id === $company->id && $invoice->contact_id === $customer->id, 404);
+        abort_unless($invoice->company_id === $company->id && $invoice->contact_id === $customer->id && $invoice->isIssued(), 404);
 
         $this->company = $company;
         $this->invoice = $invoice->load('lines.taxCode');
+    }
+
+    /**
+     * Whether Pay now has something to charge: this invoice is open in the home
+     * currency, the only one taken by card, and the customer owes something once
+     * their credit on account is taken off.
+     */
+    #[Computed]
+    public function canPayByCard(): bool
+    {
+        return $this->invoice->isOpen()
+            && $this->invoice->balanceCents() > 0
+            && $this->company->canAcceptCardPayments()
+            && $this->company->isHomeCurrency($this->invoice->currency_code)
+            && (app(CustomerAmountDue::class)->totals($this->company, $this->invoice->contact)[$this->company->currencyCodeFor(null)]['due'] ?? 0) > 0;
     }
 }; ?>
 
@@ -42,13 +61,19 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
             <flux:button size="sm" variant="filled" icon="arrow-down-tray" :href="route('portal.invoices.pdf', ['company' => $company->slug, 'invoice' => $invoice->id])">
                 {{ __('PDF') }}
             </flux:button>
-            @if ($invoice->status->isOpen() && $invoice->balanceCents() > 0 && $company->canAcceptCardPayments())
+            @if ($this->canPayByCard)
                 <flux:button size="sm" variant="primary" icon="credit-card" :href="route('portal.pay', ['company' => $company->slug])" wire:navigate data-test="portal-invoice-pay">
                     {{ __('Pay now') }}
                 </flux:button>
             @endif
         </div>
     </div>
+
+    @if ($invoice->status === InvoiceStatus::Void)
+        <flux:callout icon="x-circle" data-test="portal-invoice-void">
+            <flux:callout.heading>{{ __('This invoice was cancelled. Nothing is owed on it.') }}</flux:callout.heading>
+        </flux:callout>
+    @endif
 
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
@@ -61,12 +86,14 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
+                @php($lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines))
+                @php($lineTotals = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines, withTax: true))
                 @foreach ($invoice->lines as $line)
-                    <tr>
+                    <tr @class(['font-semibold' => \App\Support\Sales\LineDisplay::isSubtotal($line)])>
                         <td class="px-4 py-2">{!! \App\Support\Text\LineDescription::toHtml($line->description) !!}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim(number_format((float) $line->quantity, 2), '0'), '.') }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->line_total_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim(number_format((float) $q, 2), '0'), '.')) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => number_format($c / 100, 2)) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($lineTotals[$loop->index] / 100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
@@ -75,21 +102,30 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
                     <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Subtotal') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->subtotal_cents / 100, 2) }}</td>
                 </tr>
+                @if ((int) $invoice->document_discount_cents !== 0)
+                    <tr data-test="portal-invoice-discount">
+                        <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Discount') }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ DocumentDiscount::shown((int) $invoice->document_discount_cents) }}</td>
+                    </tr>
+                @endif
                 <tr>
                     <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Tax') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->tax_cents / 100, 2) }}</td>
                 </tr>
                 <tr>
                     <td colspan="3" class="px-4 py-2 text-right font-semibold">{{ __('Total') }}</td>
-                    <td class="px-4 py-2 text-right font-mono font-semibold">{{ number_format($invoice->total_cents / 100, 2) }} {{ $company->currency_code }}</td>
+                    <td class="px-4 py-2 text-right font-mono font-semibold">{{ number_format($invoice->total_cents / 100, 2) }} {{ $company->currencyCodeFor($invoice->currency_code) }}</td>
                 </tr>
                 <tr>
                     <td colspan="3" class="px-4 py-2 text-right font-semibold">{{ __('Balance due') }}</td>
-                    <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-invoice-balance">{{ number_format($invoice->balanceCents() / 100, 2) }} {{ $company->currency_code }}</td>
+                    <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-invoice-balance">{{ number_format(($invoice->isOpen() ? $invoice->balanceCents() : 0) / 100, 2) }} {{ $company->currencyCodeFor($invoice->currency_code) }}</td>
                 </tr>
             </tfoot>
         </table>
     </div>
+    @if ($invoice->prices_include_tax)
+        <flux:text class="text-sm text-muted-foreground" data-test="portal-prices-include-tax">{{ __('Prices include tax.') }}</flux:text>
+    @endif
 
     @php($schedule = $invoice->paymentRequests->isNotEmpty() ? app(\App\Services\Sales\PaymentRequestScheduleStatus::class)->for($invoice) : collect())
     @if ($company->invoiceSettingsOrNew()->show_payment_schedule && $schedule->isNotEmpty())
@@ -111,7 +147,7 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
     @endif
 
     @php($paymentInstructions = $company->invoiceSettingsOrNew()->payment_instructions)
-    @if ($invoice->balanceCents() > 0 && filled($paymentInstructions))
+    @if ($invoice->isOpen() && $invoice->balanceCents() > 0 && filled($paymentInstructions))
         <div class="rounded-lg border border-border p-4">
             <flux:heading size="sm">{{ __('How to pay') }}</flux:heading>
             <div class="mt-2 whitespace-pre-line text-sm text-muted-foreground" data-test="portal-invoice-payment-instructions">{{ $paymentInstructions }}</div>

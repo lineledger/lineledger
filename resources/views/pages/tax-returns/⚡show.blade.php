@@ -102,6 +102,20 @@ new #[Title('Tax return')] class extends Component {
     }
 
     /**
+     * Overrides DeletesTransaction, which tells a draft by its journal entry:
+     * a voided return often has none.
+     */
+    #[Computed]
+    public function canOfferDelete(): bool
+    {
+        return match ($this->taxReturn->status) {
+            TaxReturnStatus::Draft => true,
+            TaxReturnStatus::Void => $this->company->allowsTransactionDeletion(),
+            default => false,
+        };
+    }
+
+    /**
      * The lines on the return: a draft's live ones, or a filed return's
      * snapshot, in one shape. `scheme` is how the Flat Rate Scheme treats the
      * line: a draft's comes from the live calculation, a filed return's is
@@ -214,7 +228,7 @@ new #[Title('Tax return')] class extends Component {
                 @switch($taxReturn->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('filed') <flux:badge color="blue">{{ __('Filed') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($taxReturn->filing_reference)
@@ -222,7 +236,7 @@ new #[Title('Tax return')] class extends Component {
                 @endif
 
                 @if ($taxReturn->filed_at)
-                    <span class="text-xs text-muted-foreground">{{ __('Filed') }} {{ $taxReturn->filed_at->toDateTimeString() }} {{ optional($taxReturn->filedBy)->name ? __('by').' '.$taxReturn->filedBy->name : '' }}</span>
+                    <span class="text-xs text-muted-foreground">{{ __('Filed') }} {{ $company->localTime($taxReturn->filed_at) }} {{ optional($taxReturn->filedBy)->name ? __('by').' '.$taxReturn->filedBy->name : '' }}</span>
                 @endif
             </div>
         </div>
@@ -251,13 +265,6 @@ new #[Title('Tax return')] class extends Component {
                         @reaches('tax-returns.edit')
                         <flux:menu.item icon="pencil" :href="route('tax-returns.edit', ['company' => $company->slug, 'tax_return' => $taxReturn->id])" wire:navigate data-test="edit-tax-return-button">{{ __('Edit') }}</flux:menu.item>
                         @endreaches
-                        {{-- Only a draft is deleted: a filed return is voided, and a voided one is kept. --}}
-                        @callable($this, 'prepareDelete')
-                        <flux:menu.separator />
-                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
-                            {{ __('Delete') }}
-                        </flux:menu.item>
-                        @endcallable
                     @endif
                     @if ($taxReturn->status === TaxReturnStatus::Filed)
                         @unless ($hasOpenPayment)
@@ -271,6 +278,17 @@ new #[Title('Tax return')] class extends Component {
                         <flux:modal.trigger name="void-tax-return">
                             <flux:menu.item icon="x-circle" variant="danger" data-test="void-tax-return-button">{{ __('Void') }}</flux:menu.item>
                         </flux:modal.trigger>
+                    @endif
+                    {{-- A filed return is voided first; a voided one follows the organization's rule on deleting. --}}
+                    @if ($this->canOfferDelete)
+                        @callable($this, 'prepareDelete')
+                        @if ($taxReturn->status === TaxReturnStatus::Draft)
+                            <flux:menu.separator />
+                        @endif
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
+                        </flux:menu.item>
+                        @endcallable
                     @endif
                 </flux:menu>
             </flux:dropdown>
@@ -321,7 +339,7 @@ new #[Title('Tax return')] class extends Component {
         <div class="mb-6 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm dark:border-rose-900 dark:bg-rose-950">
             <div class="font-medium">{{ __('This return has been voided.') }}</div>
             <div class="mt-1 text-muted-foreground">
-                {{ $taxReturn->voided_at?->toDateTimeString() }}
+                {{ $company->localTime($taxReturn->voided_at) }}
                 {{ optional($taxReturn->voidedBy)->name ? __('by').' '.$taxReturn->voidedBy->name : '' }}
                 — {{ $taxReturn->void_reason }}
             </div>
@@ -351,7 +369,7 @@ new #[Title('Tax return')] class extends Component {
                                 {{ $line['entry_no'] }}
                             @endif
                         </td>
-                        <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
+                        <td class="px-4 py-2">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</td>
                         <td class="px-4 py-2">
                             <x-tax-return.bucket-badge :bucket="$line['bucket']" />
                             @if (FlatRateTreatment::tryFrom((string) ($line['scheme'] ?? ''))?->isOutside())
@@ -462,7 +480,7 @@ new #[Title('Tax return')] class extends Component {
                                     @switch($payment->status->value)
                                         @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                         @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                                        @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                        @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnPaymentStatus::Void->label() }}</flux:badge> @break
                                     @endswitch
                                 </td>
                             </tr>

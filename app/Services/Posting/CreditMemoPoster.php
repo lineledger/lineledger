@@ -14,6 +14,8 @@ use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\CreditMemo;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
+use App\Models\SalesReceipt;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
@@ -23,7 +25,6 @@ use App\Support\Currency;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -47,13 +48,14 @@ class CreditMemoPoster
         protected TaxPeriodLockGuard $taxLockGuard,
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
-        protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(CreditMemo $memo): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($memo) {
+        return $this->locks->transaction($memo, fn () => AuditMute::silence(function () use ($memo) {
             $memo->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company');
 
             if ($memo->journal_entry_id) {
@@ -76,7 +78,7 @@ class CreditMemoPoster
             $memo->recalculateTotals();
 
             if ($memo->lines->isEmpty() || $memo->total_cents <= 0) {
-                throw new RuntimeException('Credit memo has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Credit memo has no lines or zero total; cannot post.'));
             }
 
             $entry = JournalEntry::create([
@@ -98,8 +100,6 @@ class CreditMemoPoster
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
             ])->save();
-
-            $memo->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -125,19 +125,20 @@ class CreditMemoPoster
     }
 
     /**
-     * Re-post a posted credit memo in place after the user edits it.
+     * Re-post a posted credit memo in place after the user edits it. Works from
+     * its locked row, so a void that got there first is seen.
      */
     public function repost(CreditMemo $memo): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($memo) {
+        return $this->locks->transaction($memo, fn () => AuditMute::silence(function () use ($memo) {
             $memo->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company', 'journalEntry.lines', 'contact');
 
             if (! $memo->journal_entry_id) {
-                throw new RuntimeException('Credit memo has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Credit memo has not been posted yet — call post() instead.'));
             }
 
             if ($memo->status === CreditMemoStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided credit memo.');
+                throw new RuntimeException(__('Cannot repost a voided credit memo.'));
             }
 
             $entry = $memo->journalEntry;
@@ -155,9 +156,10 @@ class CreditMemoPoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = TaxPeriodLockGuard::codesOn($memo->lines)->merge(
-                $entry->lines->pluck('tax_code_id')
-            )->all();
+            // The tax as it was before the edit, then as it is now.
+            $this->journalPoster->ensureTaxNotFiled($entry, $memo->replacedTaxCodeIds());
+
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($memo->lines)->all();
 
             $this->taxLockGuard->ensureNotFiled((int) $memo->company_id, $taxCodeIds, $originalEntryDate);
             $this->taxLockGuard->ensureNotFiled((int) $memo->company_id, $taxCodeIds, $newEntryDate);
@@ -165,10 +167,11 @@ class CreditMemoPoster
             $memo->recalculateTotals();
 
             if ($memo->lines->isEmpty() || $memo->total_cents <= 0) {
-                throw new RuntimeException('Credit memo has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal(__('Credit memo has no lines or zero total; cannot repost.'));
             }
 
             $this->ensureTotalCoversRefunds($memo);
+            $this->salesReceiptRefunds->ensureWithinReceipt($memo);
 
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.
@@ -181,7 +184,7 @@ class CreditMemoPoster
                 'memo' => 'Credit memo '.$memo->credit_memo_no.' — '.$memo->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeRevenueAndArLines($memo, $entry, 0);
 
@@ -200,8 +203,6 @@ class CreditMemoPoster
             foreach (array_unique(array_merge($oldAccountIds, $newAccountIds)) as $id) {
                 Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
             }
-
-            $memo->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -242,19 +243,21 @@ class CreditMemoPoster
     }
 
     /**
-     * Void: write reversing JE, mark credit memo voided.
+     * Void: write reversing JE, mark credit memo voided. Begins by locking the
+     * sales receipt it refunds, if any, then its own row, which a new refund of
+     * it locks too; the sale's void takes them in the same order.
      */
     public function void(CreditMemo $memo, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($memo, $voidDate) {
+        $this->locks->transaction($memo, fn () => AuditMute::silence(function () use ($memo, $voidDate) {
             $memo->loadMissing('journalEntry');
 
             if (! $memo->journal_entry_id) {
-                throw new RuntimeException('Credit memo is not posted.');
+                throw new RuntimeException(__('Credit memo is not posted.'));
             }
 
             if ($memo->status === CreditMemoStatus::Void) {
-                throw new RuntimeException('Credit memo is already voided.');
+                throw new RuntimeException(__('Credit memo is already voided.'));
             }
 
             // A refund pays out the credit this memo created. Voiding the memo
@@ -275,15 +278,6 @@ class CreditMemoPoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
-
-            // Voiding restores the customer's GL AR. If this credit had been applied to
-            // an invoice via "Close settled balance", release that reconciliation so the
-            // invoice re-opens instead of showing a stale, lower balance.
-            if ($memo->contact_id !== null) {
-                $this->invoiceReconciler->releaseExcessReconciliation($memo->company, (int) $memo->contact_id);
-            }
-
-            $memo->contact->recomputeArBalance();
 
             $this->auditRecorder->record(
                 (int) $memo->company_id,
@@ -318,11 +312,11 @@ class CreditMemoPoster
         $totalForeign = (int) $memo->total_cents;
         $arHome = Currency::toHomeCents($totalForeign, $rate);
 
-        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
+        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
         $legs = [];
 
         foreach ($this->incomeByAccount($memo) as $income) {
-            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
+            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'fund_id' => $income['fund_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
         }
 
         foreach ($this->taxByAgencyPayableAccount($memo) as $payableAccountId => $foreignCents) {
@@ -331,7 +325,7 @@ class CreditMemoPoster
             }
 
             // Tax payable is a system/aggregate leg — never dimension-tagged.
-            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax reversal'];
+            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'fund_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax reversal'];
         }
 
         $this->applyRoundingPlug($legs, $arHome);
@@ -350,6 +344,7 @@ class CreditMemoPoster
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
+                'fund_id' => $leg['fund_id'],
                 ...($isCredit
                     ? Currency::lineMemo($currency, $rate, 0, -$leg['foreign'])
                     : Currency::lineMemo($currency, $rate, $leg['foreign'], 0)),
@@ -394,27 +389,62 @@ class CreditMemoPoster
     }
 
     /**
-     * Revenue grouped by the composite (account, class, location); collapses to the
+     * Revenue grouped by the composite (account, class, location, fund); collapses to the
      * account when no dimensions are set, preserving pre-dimension grouping.
      *
-     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, cents: int}>
+     * The refund of a sales receipt only takes out of a fund what the sale put in:
+     * a receipt posted before 1.6.0 has the fund on its lines and not in its entry.
+     *
+     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, cents: int}>
      */
     protected function incomeByAccount(CreditMemo $memo): array
     {
         $grouped = [];
+        $fundsOfSale = $this->fundsInEntryOfSale($memo);
 
         foreach ($memo->lines as $line) {
-            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            // Subtotal and Payment lines carry no income of their own.
+            if (! $line->line_type->postsIncome()) {
+                continue;
+            }
+
+            $fundId = $fundsOfSale === null || in_array((int) $line->fund_id, $fundsOfSale, true) ? $line->fund_id : null;
+            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($fundId ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
                 'class_id' => $line->class_id,
                 'location_id' => $line->location_id,
+                'fund_id' => $fundId,
                 'cents' => 0,
             ];
             $grouped[$key]['cents'] += (int) $line->line_subtotal_cents;
         }
 
         return array_values($grouped);
+    }
+
+    /**
+     * The funds the entry of the sales receipt this credit memo refunds posts to;
+     * null when the credit memo isn't such a refund.
+     *
+     * @return list<int>|null
+     */
+    private function fundsInEntryOfSale(CreditMemo $memo): ?array
+    {
+        if ($memo->sales_receipt_id === null) {
+            return null;
+        }
+
+        return JournalLine::query()
+            ->whereNotNull('fund_id')
+            ->where('journal_entry_id', SalesReceipt::query()->withoutGlobalScopes()
+                ->where('company_id', $memo->company_id)
+                ->whereKey($memo->sales_receipt_id)
+                ->value('journal_entry_id'))
+            ->distinct()
+            ->pluck('fund_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
     }
 
     /**

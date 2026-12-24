@@ -174,6 +174,7 @@ it('catches a restore that leaves :dataset at the id it had in the original', fu
     'a journal entry\'s source document' => ['journal_entries', 'source_id'],
     'a voided entry\'s reversal' => ['journal_entries', 'reversed_by_entry_id'],
     'the FIFO layers an issue consumed' => ['stock_movements', 'consumed_layers'],
+    'the document line stock moved for' => ['stock_movements', 'source_line_id'],
     'an inbox document\'s item' => ['attachments', 'attachable_id'],
 ]);
 
@@ -276,4 +277,21 @@ it('writes nothing to the database when checking the bundle alone', function () 
     expect($report->passed())->toBeTrue(BackupRoundTrip::failures($report))
         ->and($writes)->toBe([])
         ->and(BackupRoundTrip::checkStatuses($report, 'Trial restore'))->toBe([]);
+});
+
+it('passes a backup whose customer balances an older release left behind, and restores the right ones', function () {
+    $customer = DB::table('contacts')->where('company_id', $this->company->id)->where('ar_balance_cents', '>', 0)->first();
+    DB::table('contacts')->where('id', $customer->id)->update(['ar_balance_cents' => 1, 'ap_balance_cents' => 2]);
+    $zip = BackupRoundTrip::bundle($this->company);
+
+    $report = app(BackupVerifier::class)->verify($zip);
+    expect($report->passed())->toBeTrue(BackupRoundTrip::failures($report));
+
+    $restored = null;
+    app(TrialRestore::class)->run($zip, function (RestoreTrace $trace) use ($customer, &$restored): void {
+        $restored = DB::table('contacts')->where('id', $trace->ids->get('contacts', (int) $customer->id))->first();
+    });
+
+    expect((int) $restored->ar_balance_cents)->toBe((int) $customer->ar_balance_cents)
+        ->and((int) $restored->ap_balance_cents)->toBe((int) $customer->ap_balance_cents);
 });

@@ -21,7 +21,9 @@ use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\ControlAccountRoles;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Auth;
@@ -233,8 +235,8 @@ class QuickBooksDocumentReconstructor
             'company_id' => $entry->company_id,
             'contact_id' => $contactId,
             'invoice_no' => $this->docNo($block, $entry, 'INV'),
-            'invoice_date' => $entry->entry_date,
-            'due_date' => $entry->entry_date,
+            'invoice_date' => $this->dateOf($entry),
+            'due_date' => $this->dateOf($entry),
             'status' => InvoiceStatus::Posted,
             'subtotal_cents' => $subtotal,
             'tax_cents' => $tax,
@@ -264,7 +266,7 @@ class QuickBooksDocumentReconstructor
             'company_id' => $entry->company_id,
             'contact_id' => $contactId,
             'credit_memo_no' => $this->docNo($block, $entry, 'CM'),
-            'credit_memo_date' => $entry->entry_date,
+            'credit_memo_date' => $this->dateOf($entry),
             'status' => CreditMemoStatus::Posted,
             'subtotal_cents' => $this->sumDebit($lines['other']),
             'tax_cents' => $this->sumDebit($lines['tax']),
@@ -296,7 +298,7 @@ class QuickBooksDocumentReconstructor
             'company_id' => $entry->company_id,
             'contact_id' => $contactId,
             'receipt_no' => $this->docNo($block, $entry, 'RCPT'),
-            'receipt_date' => $entry->entry_date,
+            'receipt_date' => $this->dateOf($entry),
             'deposit_to_account_id' => $depositTo['account']->id,
             'reference' => $block['num'] ?? null,
             'amount_cents' => $amount,
@@ -322,8 +324,8 @@ class QuickBooksDocumentReconstructor
             'bill_type' => BillType::Vendor,
             'bill_no' => $this->docNo($block, $entry, 'BILL'),
             'vendor_reference' => $block['num'] ?? null,
-            'bill_date' => $entry->entry_date,
-            'due_date' => $entry->entry_date,
+            'bill_date' => $this->dateOf($entry),
+            'due_date' => $this->dateOf($entry),
             'status' => BillStatus::Posted,
             'subtotal_cents' => $this->sumDebit($lines['other']),
             'tax_cents' => $this->sumDebit($lines['tax']),
@@ -354,7 +356,7 @@ class QuickBooksDocumentReconstructor
             'contact_id' => $contactId,
             'payment_type' => BillType::Vendor,
             'payment_no' => $this->docNo($block, $entry, 'BP'),
-            'payment_date' => $entry->entry_date,
+            'payment_date' => $this->dateOf($entry),
             'paid_from_account_id' => $lines['bank'][0]['account']->id,
             'reference' => $block['num'] ?? null,
             'amount_cents' => $amount,
@@ -380,7 +382,7 @@ class QuickBooksDocumentReconstructor
             'company_id' => $entry->company_id,
             'bank_account_id' => $lines['bank'][0]['account']->id,
             'deposit_no' => $this->docNo($block, $entry, 'DEP'),
-            'deposit_date' => $entry->entry_date,
+            'deposit_date' => $this->dateOf($entry),
             'amount_cents' => $amount,
             'memo' => $block['memo'] ?? null,
             'status' => DepositStatus::Posted,
@@ -421,7 +423,7 @@ class QuickBooksDocumentReconstructor
             'company_id' => $entry->company_id,
             'bank_account_id' => $lines['bank'][0]['account']->id,
             'cheque_no' => $this->docNo($block, $entry, 'CHQ'),
-            'cheque_date' => $entry->entry_date,
+            'cheque_date' => $this->dateOf($entry),
             'payee_contact_id' => $payeeContactId,
             'payee_name' => $block['name'] ?? 'Imported',
             'amount_cents' => $amount,
@@ -514,14 +516,25 @@ class QuickBooksDocumentReconstructor
         }
 
         // QuickBooks reuses document numbers (e.g. "32/96" across many invoices), but
-        // LineLedger requires them unique per company — suffix repeats within the import.
-        $base = $num;
+        // LineLedger requires them unique per company — suffix repeats within the import,
+        // in the length the number columns hold.
+        $base = $num = mb_substr($num, 0, DocumentNumberGenerator::MAX_LENGTH);
         $n = 1;
         while (isset($this->usedNumbers[$prefix][mb_strtolower($num)])) {
-            $num = $base.'-'.(++$n);
+            $end = '-'.(++$n);
+            $num = mb_substr($base, 0, DocumentNumberGenerator::MAX_LENGTH - strlen($end)).$end;
         }
         $this->usedNumbers[$prefix][mb_strtolower($num)] = true;
 
         return $num;
+    }
+
+    /**
+     * The entry's date for its document, as a plain date: SQLite would keep a
+     * date object's time of day.
+     */
+    private function dateOf(JournalEntry $entry): string
+    {
+        return CarbonImmutable::parse($entry->entry_date)->toDateString();
     }
 }

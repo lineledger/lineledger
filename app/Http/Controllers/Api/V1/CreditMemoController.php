@@ -6,6 +6,7 @@ use App\Actions\Sales\RecordCustomerRefund;
 use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\CreditMemoStatus;
 use App\Enums\RefundMethod;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\RefundCreditMemoRequest;
 use App\Http\Requests\Api\V1\StoreCreditMemoRequest;
@@ -29,11 +30,7 @@ class CreditMemoController extends ApiController
     {
         $query = CreditMemo::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'credit_memo_date',
-            'search' => ['credit_memo_no', 'memo'],
-            'sortable' => ['credit_memo_date', 'credit_memo_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('credit-memos'));
 
         return CreditMemoResource::collection($this->paginateApi($query, $request));
     }
@@ -66,17 +63,17 @@ class CreditMemoController extends ApiController
             $this->conflict('A voided credit memo cannot be edited.');
         }
 
-        $wasPosted = $creditMemo->journal_entry_id !== null;
-
-        $creditMemo = $this->posting(function () use ($request, $creditMemo, $wasPosted): CreditMemo {
+        $creditMemo = $this->posting(function () use ($request, $creditMemo): CreditMemo {
             $creditMemo = app(SaveCreditMemo::class)->handle($request->validated(), $creditMemo);
 
-            if ($wasPosted) {
+            // Asked of the credit memo as its locked row has it, not as it was
+            // when the request began.
+            if ($creditMemo->journal_entry_id !== null) {
                 $this->poster->repost($creditMemo);
             }
 
             return $creditMemo->fresh(['lines']);
-        });
+        }, $creditMemo);
 
         return new CreditMemoResource($creditMemo);
     }
@@ -96,7 +93,7 @@ class CreditMemoController extends ApiController
                 : $this->poster->post($creditMemo);
 
             return $creditMemo->fresh(['lines']);
-        });
+        }, $creditMemo);
 
         return new CreditMemoResource($creditMemo);
     }
@@ -151,7 +148,7 @@ class CreditMemoController extends ApiController
             'reference' => $data['reference'] ?? null,
             'receipt_no' => $data['receipt_no'] ?? null,
             'memo' => $data['memo'] ?? null,
-        ]));
+        ]), $creditMemo);
 
         return (new ReceiptResource($receipt->load(ReceiptResource::RELATIONS)))->response()->setStatusCode(201);
     }

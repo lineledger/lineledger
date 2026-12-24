@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Tax\SaveTaxReturn;
 use App\Enums\TaxReturnStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTaxReturnRequest;
 use App\Http\Requests\Api\V1\UpdateTaxReturnRequest;
@@ -24,11 +25,7 @@ class TaxReturnController extends ApiController
     {
         $query = TaxReturn::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'period_end',
-            'search' => ['tax_return_no', 'filing_reference'],
-            'sortable' => ['period_end', 'period_start', 'tax_return_no', 'net_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('tax-returns'));
 
         return TaxReturnResource::collection($this->paginateApi($query, $request));
     }
@@ -43,7 +40,7 @@ class TaxReturnController extends ApiController
      */
     public function store(StoreTaxReturnRequest $request): JsonResponse
     {
-        $taxReturn = app(SaveTaxReturn::class)->handle($request->validated());
+        $taxReturn = $this->writing(fn (): TaxReturn => app(SaveTaxReturn::class)->handle($request->validated()));
 
         return (new TaxReturnResource($taxReturn->fresh(['lines', 'adjustments'])))->response()->setStatusCode(201);
     }
@@ -57,7 +54,7 @@ class TaxReturnController extends ApiController
             $this->conflict('Only draft tax returns can be edited.');
         }
 
-        $taxReturn = app(SaveTaxReturn::class)->handle($request->validated(), $taxReturn);
+        $taxReturn = $this->writing(fn (): TaxReturn => app(SaveTaxReturn::class)->handle($request->validated(), $taxReturn));
 
         return new TaxReturnResource($taxReturn->fresh(['lines', 'adjustments']));
     }
@@ -102,12 +99,19 @@ class TaxReturnController extends ApiController
     /**
      * Delete a draft for good, as Delete on its page does (TransactionDeleter):
      * the return and its adjustments go, and the audit log keeps the record.
-     * A filed return is voided instead, and a voided one is kept.
+     * A voided return goes only with `permanent`, so that a client repeating
+     * a DELETE doesn't remove a filing. A filed one is voided first.
      */
     public function destroy(Request $request, TaxReturn $taxReturn): JsonResponse
     {
-        if ($taxReturn->status !== TaxReturnStatus::Draft) {
-            $this->conflict('Only draft tax returns can be deleted; file then void instead.');
+        $status = $taxReturn->getAttribute('status');
+
+        if ($status === TaxReturnStatus::Filed) {
+            $this->conflict('A filed tax return can\'t be deleted; void it first.');
+        }
+
+        if ($status === TaxReturnStatus::Void && ! $request->boolean('permanent')) {
+            $this->conflict('This tax return is voided. Send permanent=true to delete it for good.');
         }
 
         return $this->deletePermanently($request, $taxReturn);

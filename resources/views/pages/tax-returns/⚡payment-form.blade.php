@@ -4,6 +4,8 @@ use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
+use App\Livewire\DocumentSave;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\PaymentMethod;
@@ -17,9 +19,8 @@ use Flux\Flux;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Record tax payment')] class extends Component {
+new #[Title('Record tax payment')] class extends NumberedDocumentForm {
     public Company $company;
 
     public TaxReturn $taxReturn;
@@ -52,11 +53,16 @@ new #[Title('Record tax payment')] class extends Component {
 
     public string $notes = '';
 
+    protected function numberedDocument(): array
+    {
+        return ['payment_no', TaxReturnPayment::class, null];
+    }
+
     public function mount(Company $company, TaxReturn $tax_return): void
     {
         $this->company = $company;
 
-        abort_if($tax_return->status !== TaxReturnStatus::Filed, 403, 'Payments can only be recorded against filed tax returns.');
+        abort_if($tax_return->status !== TaxReturnStatus::Filed, 403, __('Payments can only be recorded against filed tax returns.'));
 
         $this->taxReturn = $tax_return->load('taxAgency.payableAccount');
 
@@ -65,8 +71,8 @@ new #[Title('Record tax payment')] class extends Component {
             : TaxReturnPaymentDirection::Incoming)->value;
 
         $this->payment_date = $this->company->currentDateTime()->toDateString();
-        $this->payment_no = app(DocumentNumberGenerator::class)
-            ->next($company, TaxReturnPayment::class, 'payment_no', 'TRP');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)
+            ->next($company, TaxReturnPayment::class, 'payment_no', 'TRP'));
 
         $this->net_amount = Money::fromCents(abs((int) $this->taxReturn->net_cents))->toDecimalString();
 
@@ -151,10 +157,7 @@ new #[Title('Record tax payment')] class extends Component {
     public function save(TaxReturnPaymentPoster $poster): void
     {
         $rules = [
-            'payment_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('tax_return_payments', 'payment_no')->where('company_id', $this->company->id),
-            ],
+            'payment_no' => $this->numberRules(),
             'payment_date' => ['required', 'date'],
             'bank_account_id' => [
                 'required',
@@ -197,9 +200,9 @@ new #[Title('Record tax payment')] class extends Component {
             return;
         }
 
-        $payment = app(\App\Actions\Tax\SaveTaxReturnPayment::class)->handle([
+        $data = [
             'tax_return_id' => $this->taxReturn->id,
-            'payment_no' => $this->payment_no,
+            'payment_no' => $this->numberToSave(),
             'payment_date' => $this->payment_date,
             'direction' => $this->direction,
             'bank_account_id' => $this->bank_account_id,
@@ -213,13 +216,16 @@ new #[Title('Record tax payment')] class extends Component {
             'commission_cents' => $commissionCents,
             'commission_account_id' => $this->commission_account_id,
             'notes' => $this->notes ?: null,
-        ]);
+        ];
 
         try {
-            $poster->post($payment);
+            // Saved and posted together, or not at all: a payment that can't be
+            // posted leaves nothing behind, and its number stays free.
+            $payment = DocumentSave::whole($this, fn (): TaxReturnPayment => tap(
+                app(\App\Actions\Tax\SaveTaxReturnPayment::class)->handle($data),
+                fn (TaxReturnPayment $payment) => $poster->post($payment),
+            ));
         } catch (\RuntimeException $e) {
-            // Roll back the draft so the unique payment_no isn't burned.
-            $payment->forceDelete();
             Flux::toast(variant: 'danger', text: $e->getMessage());
 
             return;

@@ -57,7 +57,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
             <li>{{ __('The Return # is filled in for you — TR-000001, then counting up. You can type your own, but it must be unique within the organization — a duplicate is refused when you save.') }}</li>
             <li>{{ __('Choose the Tax agency you are filing with. Only active agencies are listed.') }}</li>
             <li>{{ __('Set the Period start and Period end. The form defaults to the previous calendar quarter; change the dates to match your filing period. A click anywhere in a date field opens the calendar.') }}</li>
-            <li>{{ __('Review the Preview. The Collected, Paid (ITCs), Adjustments, and Net owing tiles total the return, and the table lists each line on it with its Date, Entry #, Document, Bucket, and Amount. Tax on an invoice or sales receipt is Collected, and a credit memo lowers it; tax on a bill, cheque, or expense is Paid — an input tax credit — and a vendor credit lowers it. A manual journal entry is classified by which side of the payable account it hit. An empty period reads “No transactions in this period for this agency.”') }}</li>
+            <li>{{ __('Review the Preview. The Collected, Paid (ITCs), Adjustments, and Net owing tiles total the return, and the table lists each line on it with its Date, Entry #, Document, Bucket, and Amount. Tax on an invoice or sales receipt is Collected, and a credit memo lowers it; tax on a bill, cheque, or expense is Paid — an input tax credit — and a vendor credit lowers it. A manual journal entry is classified by which side of the payable account it hit, unless it is a payment to the agency or a refund from it. An empty period reads “No transactions in this period for this agency.”') }}</li>
             <li>{{ __('Uncheck Include on any line you want to leave out. Excluded lines fade out and the tiles update as you toggle them.') }}</li>
             <li>{{ __('Add any adjustments — a correction to the tax collected or the ITCs, a collector’s commission, a fee — with Add adjustment. See Adjustments and the reconciliation below.') }}</li>
             <li>{{ __('Check the Reconciliation panel beneath: the return’s net owing beside what the agency’s payable account will hold once you file. The Difference should be 0.00. If it isn’t and you are sure of the return, tick File with a difference to accept it.') }}</li>
@@ -72,7 +72,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What filing does') }}">
-            {{ __('A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, or back-dating a transaction that uses that agency’s tax codes inside the filed period is refused, so the snapshot stays a faithful record of what you reported.') }}
+            {{ __('A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, voiding, deleting, or back-dating a transaction that uses its tax codes, or a journal entry with a line on its payable account, is refused inside the filed period, so the snapshot stays a faithful record of what you reported. Paying the agency is not affected: a cheque or deposit that only pays it, or takes in its refund, can still be dated in the period.') }}
             {{ __('A UK return under HMRC’s Flat Rate Scheme also posts the scheme’s effect in that entry — see') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}#flat-rate-scheme" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </x-docs.callout>
@@ -89,7 +89,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
             {{ __('The Reconciliation panel sets the return beside the agency’s payable account in the general ledger. On the ledger side it starts from the Opening balance on the first day of the period, then adds the Payments and refunds made in the period, the tax Collected and the ITCs, and any lines you left off the return, to reach the Balance at the end of the period. It then adds the adjustments filing will post, giving the Balance after filing. The Difference is that balance less the return’s Net owing. When last period’s payment didn’t clear the account exactly, the leftover shows up here as the difference; add it as an Other adjustment on the payable account and the difference comes to 0.00.') }}
         </flux:text>
         <x-docs.callout type="note" heading="{{ __('Payments are not ITCs') }}">
-            {{ __('A payment to the agency is not tax, so it never counts on the return. That covers a payment recorded against a return, and a cheque, expense, deposit, or journal entry that moves money straight between the payable account and a bank or credit card. It appears only in the reconciliation, listed under the panel. One case looks like a payment but isn’t: a cheque that pays nothing but customs GST. Add its amount as an ITC adjustment on the payable account to claim it.') }}
+            {{ __('A payment to the agency is not tax, so it never counts on the return. Pay an agency, or take in its refund, with Record payment on the return: that is always read as a payment. A cheque, expense, deposit, bank line, or journal entry that only moves money between the payable account and a bank or credit card is read as one too. With anything else on it, the line on the payable account is read as tax unless it clearly can’t be: it is more than a quarter of what is beside it, and the rest is described as interest or a penalty, or the cheque or expense is made out to the agency (HMRC aside, because it also collects VAT on imports). Payments appear only in the reconciliation, listed under the panel, so check them there. If one is really tax, such as customs GST paid on its own, add its amount as an adjustment on the payable account; a tax code on a journal line doesn’t change how it is read when nothing but money is beside it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="warning">
@@ -105,7 +105,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         {{-- ─────────────────────────── The return’s page ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The return’s page') }}</flux:heading>
         <flux:text>
-            {{ __('Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit and Delete; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void.') }}
+            {{ __('Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit and Delete; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void; a voided return has an Actions menu holding Delete.') }}
         </flux:text>
         <flux:text>
             {{ __('Below the header, four tiles show Collected, Paid (ITCs), Adjustments, and Net owing, and the table lists the lines on the return with their Date, Entry #, Document, Bucket, and Amount. For a draft these are worked out live from the ledger and recalculate until you file; for a filed return they are the frozen snapshot. Any adjustments follow in their own table — a filed return links to the journal entry they posted — and then the Reconciliation panel. Beneath them the agency’s registration number appears when one is on file, followed by your Notes. Only a draft can be edited; a filed return is frozen, so to change one, void it and file a new return.') }}
@@ -116,7 +116,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         </x-docs.callout>
 
         <flux:text>
-            {{ __('Once you record a payment, a Payments table appears at the foot of the page: Date, Payment # (a link to the payment’s own page), Direction (Payment to agency or Refund from agency), Net, Add-ons (penalty, interest, and commission together), Total, and Status — Draft, Posted, or Void. A voided return keeps its page and its snapshot lines; a red banner below the Collected, Paid (ITCs), and Net owing tiles, just above the snapshot table, says “This return has been voided”, with the date, who voided it, and the reason.') }}
+            {{ __('Once you record a payment, a Payments table appears at the foot of the page: Date, Payment # (a link to the payment’s own page), Direction (Payment to agency or Refund from agency), Net, Add-ons (penalty, interest, and commission together), Total, and Status — Draft, Posted, or Void. A voided return keeps its page and its snapshot lines; a red banner below the Collected, Paid (ITCs), Adjustments, and Net owing tiles, just above the snapshot table, says “This return has been voided”, with the date, who voided it, and the reason.') }}
         </flux:text>
 
         <x-docs.figure
@@ -189,8 +189,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
             <li>{{ __('Select Delete tax return. The draft and its adjustments are removed, and you land on the Tax returns list.') }}</li>
         </ol>
         <flux:text>
-            {{ __('The audit log and the Voided/Deleted Transactions report keep a record of the deleted draft, and its Return # is not handed out again. Delete is offered on a draft only: a filed return is a legal filing, so it is voided instead, and a voided return stays on file as the record of that filing. See') }}
-            <a class="underline" href="{{ route('docs.accounting') }}#deleting-a-transaction" wire:navigate>{{ __('Deleting a transaction') }}</a>{{ __('.') }}
+            {{ __('The audit log and the Voided/Deleted Transactions report keep a record of the deleted draft, and its Return # is not handed out again. A filed return is a legal filing, so it can’t be deleted: void it first.') }}
         </flux:text>
 
         <p><strong>{{ __('To void a filed return:') }}</strong></p>
@@ -204,6 +203,17 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
             {{ __('A voided return cannot be reopened. To correct a filing, void it and file a new return for the period — the voided one no longer counts for the overlap check. Voiding a return leaves any payment posted against it in place; void the payment separately if it should not stand.') }}
         </x-docs.callout>
 
+        <p><strong>{{ __('To delete a voided return, such as one you filed as a test:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Delete any payment recorded against the return, even a voided one.') }}</li>
+            <li>{{ __('Open the voided return and choose Delete from the Actions menu. Type a Reason if you want one kept with the record of the deletion.') }}</li>
+            <li>{{ __('Select Delete tax return. The return, its lines, its adjustments and any journal entry they posted are removed, along with the void’s reversing entry.') }}</li>
+        </ol>
+        <flux:text>
+            {{ __('Keep a voided return that you really sent to the agency: it shows what you filed. The audit log and the Voided/Deleted Transactions report keep a record of a deleted one, with its lines and who filed and voided it, and its Return # is not handed out again. Delete is not offered when an owner has limited deleting to drafts. See') }}
+            <a class="underline" href="{{ route('docs.accounting') }}#deleting-a-transaction" wire:navigate>{{ __('Deleting a transaction') }}</a>{{ __('.') }}
+        </flux:text>
+
         <flux:text>
             {{ __('Tax returns lean on the figures you can see any time on the') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Sales tax report') }}</a>{{ __(', which shows the tax collected and the input tax credits paid, ready for filing. See') }}
@@ -215,6 +225,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('Reports tied to this area') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Sales Tax — per-agency tax collected on sales versus input tax credits claimed on purchases, ready for filing. Its Download menu offers CSV, Excel, and PDF, and the per-agency drill-down has its own Download — tax returns themselves have no export or print, so this is where to get a file.') }}</li>
+            <li>{{ __('GST/HST and QST Return (FPZ-500) — for an organization in Québec, Revenu Québec’s combined return with its line numbers, filled in from the returns you save here for the same period.') }}</li>
             <li>{{ __('Audit Logs — the Accounting tab records each return filed or voided and each payment posted (with a snapshot of its journal entry) or voided, with who did it and when.') }}</li>
             <li>{{ __('GIFI Statement, T2125 Business Activities, T5013 Partnership, and T3010 Summary — CRA income-tax figures for Canadian organizations, where applicable; Settings → Tax & filing tells you which.') }}</li>
         </ul>

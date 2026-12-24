@@ -12,13 +12,16 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\PaymentMethod;
 use App\Models\TaxCode;
 use App\Rules\MoneyString;
+use App\Rules\PaymentDepositAccount;
 use App\Services\Migration\Importers\CompanyCsvImporter;
 use App\Services\Migration\Importers\ItemsImporter;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -107,6 +110,16 @@ new #[Title('Items')] class extends Component {
 
     public string $f_price = '';
 
+    /** Discount items: 'amount' (a fixed amount off) or 'percent' (a rate of the line above). */
+    public string $f_discount_mode = 'amount';
+
+    public string $f_rate_pct = '';
+
+    /** Payment items: Undeposited Funds or a bank account. */
+    public ?int $f_deposit_account_id = null;
+
+    public ?int $f_payment_method_id = null;
+
     public bool $f_is_active = true;
 
     public ?int $f_inventory_asset_account_id = null;
@@ -153,6 +166,10 @@ new #[Title('Items')] class extends Component {
         $this->f_expense_account_id = $i->expense_account_id;
         $this->f_default_tax_code_ids = array_values(array_filter([$i->default_tax_code_id, $i->default_secondary_tax_code_id]));
         $this->f_price = Money::fromCents((int) $i->default_price_cents)->toDecimalString();
+        $this->f_discount_mode = $i->default_rate_pct !== null ? 'percent' : 'amount';
+        $this->f_rate_pct = $i->default_rate_pct !== null ? rtrim(rtrim((string) $i->default_rate_pct, '0'), '.') : '';
+        $this->f_deposit_account_id = $i->deposit_account_id;
+        $this->f_payment_method_id = $i->payment_method_id;
         $this->f_is_active = $i->is_active;
         $this->f_inventory_asset_account_id = $i->inventory_asset_account_id ?? $this->company->default_inventory_asset_account_id;
         $this->f_cogs_account_id = $i->cogs_account_id ?? $this->company->default_cogs_account_id;
@@ -193,7 +210,7 @@ new #[Title('Items')] class extends Component {
             'f_description' => ['nullable', 'string'],
             'f_type' => ['required', Rule::enum(ItemType::class)],
             'f_item_category_id' => ['nullable', 'integer', Rule::exists('item_categories', 'id')->where('company_id', $companyId)],
-            'f_income_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'f_income_account_id' => [ItemType::from($this->f_type)->requiresIncomeAccount() ? 'required' : 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'f_expense_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'f_default_tax_code_ids' => ['array', 'max:2'],
             'f_default_tax_code_ids.*' => ['integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -209,15 +226,30 @@ new #[Title('Items')] class extends Component {
             $rules['f_opening_cost'] = ['nullable', 'string', new MoneyString];
         }
 
+        if ($this->f_type === ItemType::Discount->value) {
+            $rules['f_discount_mode'] = ['required', Rule::in(['amount', 'percent'])];
+            $rules['f_rate_pct'] = $this->f_discount_mode === 'percent'
+                ? ['required', 'numeric', 'gt:0', 'max:100']
+                : ['nullable'];
+        }
+
+        if ($this->f_type === ItemType::Payment->value) {
+            $savedDeposit = $this->editingId ? Item::find($this->editingId)?->deposit_account_id : null;
+            $rules['f_deposit_account_id'] = ['required', 'integer', new PaymentDepositAccount($savedDeposit)];
+            $rules['f_payment_method_id'] = ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)];
+        }
+
         if ($this->f_type === ItemType::Bundle->value) {
             $rules['f_components'] = ['array', 'min:1'];
-            $rules['f_components.*.component_item_id'] = ['required', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)];
+            $rules['f_components.*.component_item_id'] = ['required', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)->whereIn('type', array_map(fn (ItemType $t) => $t->value, array_filter(ItemType::cases(), fn (ItemType $t) => $t->bundleable())))];
             $rules['f_components.*.quantity'] = ['required', 'numeric', 'min:0'];
         }
 
         $validated = $this->validate($rules);
 
         $tracksInventory = $this->f_type === ItemType::Inventory->value;
+        $type = ItemType::from($this->f_type);
+        $isPercentDiscount = $type === ItemType::Discount && $this->f_discount_mode === 'percent';
 
         // The tax picker is a multi-select; the first pick is the primary default
         // tax, the second the secondary (e.g. GST then PST). Both prefill a line.
@@ -226,17 +258,21 @@ new #[Title('Items')] class extends Component {
         $existingItem = $this->editingId ? Item::findOrFail($this->editingId) : null;
         abort_if($existingItem !== null && $existingItem->company_id !== $this->company->id, 403);
 
-        app(SaveItem::class)->handle([
+        try {
+            app(SaveItem::class)->handle([
             'name' => $validated['f_name'],
             'sku' => $validated['f_sku'] ?: null,
             'description' => $validated['f_description'] ?: null,
             'type' => $validated['f_type'],
             'item_category_id' => $validated['f_item_category_id'] ?: null,
-            'income_account_id' => $validated['f_income_account_id'],
+            'income_account_id' => $validated['f_income_account_id'] ?? null,
             'expense_account_id' => $validated['f_expense_account_id'] ?: null,
             'default_tax_code_id' => $taxCodeIds[0] ?? null,
             'default_secondary_tax_code_id' => $taxCodeIds[1] ?? null,
-            'default_price_cents' => $validated['f_price'] !== '' ? Money::fromString($validated['f_price'])->cents : 0,
+            'default_price_cents' => ! $isPercentDiscount && $validated['f_price'] !== '' ? Money::fromString($validated['f_price'])->cents : 0,
+            'default_rate_pct' => $isPercentDiscount ? (string) $this->f_rate_pct : null,
+            'deposit_account_id' => $type === ItemType::Payment ? $this->f_deposit_account_id : null,
+            'payment_method_id' => $type === ItemType::Payment ? ($this->f_payment_method_id ?: null) : null,
             'is_active' => $validated['f_is_active'],
             'inventory_asset_account_id' => $tracksInventory ? $validated['f_inventory_asset_account_id'] : null,
             'cogs_account_id' => $tracksInventory ? $validated['f_cogs_account_id'] : null,
@@ -244,7 +280,13 @@ new #[Title('Items')] class extends Component {
             'opening_qty' => $tracksInventory && $this->f_opening_qty !== '' ? (float) $this->f_opening_qty : 0.0,
             'opening_cost_cents' => $this->f_opening_cost !== '' ? Money::fromString($this->f_opening_cost)->cents : 0,
             'components' => $this->f_type === ItemType::Bundle->value ? $this->f_components : [],
-        ], $existingItem);
+            ], $existingItem);
+        } catch (ValidationException $e) {
+            // SaveItem names its fields as the API does; the form's carry an f_ prefix.
+            throw ValidationException::withMessages(
+                collect($e->errors())->mapWithKeys(fn ($messages, $key) => ['f_'.$key => $messages])->all(),
+            );
+        }
 
         $this->completeEditLockSave();
         Flux::modal('item-form')->close();
@@ -289,7 +331,7 @@ new #[Title('Items')] class extends Component {
     {
         return Item::query()
             ->where('is_active', true)
-            ->where('type', '!=', ItemType::Bundle->value)
+            ->whereIn('type', array_map(fn (ItemType $t) => $t->value, array_filter(ItemType::cases(), fn (ItemType $t) => $t->bundleable())))
             ->when($this->editingId, fn ($q) => $q->whereKeyNot($this->editingId))
             ->orderBy('name')
             ->get(['id', 'name', 'sku']);
@@ -347,6 +389,27 @@ new #[Title('Items')] class extends Component {
     }
 
     #[Computed]
+    public function depositAccountOptions()
+    {
+        return Account::query()
+            ->where(function ($q) {
+                $q->where(fn ($inner) => $inner->paymentDepositAccounts()->where('is_active', true));
+
+                if ($this->f_deposit_account_id) {
+                    $q->orWhere('id', $this->f_deposit_account_id);
+                }
+            })
+            ->orderBy('code')
+            ->get(['id', 'code', 'name']);
+    }
+
+    #[Computed]
+    public function paymentMethodOptions()
+    {
+        return PaymentMethod::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']);
+    }
+
+    #[Computed]
     public function taxCodes()
     {
         return TaxCode::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']);
@@ -357,6 +420,7 @@ new #[Title('Items')] class extends Component {
         $this->reset([
             'editingId', 'f_name', 'f_sku', 'f_description', 'f_type', 'f_item_category_id',
             'f_income_account_id', 'f_expense_account_id', 'f_default_tax_code_ids', 'f_price',
+            'f_discount_mode', 'f_rate_pct', 'f_deposit_account_id', 'f_payment_method_id',
             'f_inventory_asset_account_id', 'f_cogs_account_id',
             'f_reorder_point', 'f_opening_qty', 'f_opening_cost', 'f_components',
         ]);
@@ -405,7 +469,15 @@ new #[Title('Items')] class extends Component {
                             </td>
                             <td class="px-4 py-2 text-muted-foreground">{{ $item->type->label() }}</td>
                             <td class="px-4 py-2 text-muted-foreground">{{ optional($item->category)->name ?? '—' }}</td>
-                            <td class="px-4 py-2 text-right font-mono">{{ number_format($item->default_price_cents / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">
+                                @if ($item->type === ItemType::Discount && $item->default_rate_pct !== null)
+                                    {{ rtrim(rtrim((string) $item->default_rate_pct, '0'), '.') }}%
+                                @elseif (in_array($item->type, [ItemType::Subtotal, ItemType::Payment], true))
+                                    <span class="text-muted-foreground">—</span>
+                                @else
+                                    {{ number_format($item->default_price_cents / 100, 2) }}
+                                @endif
+                            </td>
                             <td class="px-4 py-2 text-right font-mono">
                                 @if ($item->track_inventory)
                                     @php($qty = (float) $item->qty_on_hand_cached)
@@ -470,25 +542,69 @@ new #[Title('Items')] class extends Component {
                 </flux:select>
             </div>
 
+            @php($formType = ItemType::tryFrom($f_type) ?? ItemType::Service)
+            <flux:text class="text-sm text-muted-foreground" data-test="item-type-description">{{ $formType->description() }}</flux:text>
+
             <flux:textarea wire:model="f_description" :label="__('Description')" rows="2" />
 
-            <flux:select wire:model="f_income_account_id" :label="__('Income / sales account')" required>
+            @if ($formType->requiresIncomeAccount())
+            <flux:select wire:model="f_income_account_id" :label="$formType === ItemType::Discount ? __('Discount account') : __('Income / sales account')" required data-test="item-income-account">
                 <flux:select.option value="">{{ __('— Select —') }}</flux:select.option>
                 @foreach ($this->accountOptions as $a)
                     <flux:select.option :value="$a->id">{{ $a->code }} — {{ $a->displayName() }}</flux:select.option>
                 @endforeach
             </flux:select>
+            @endif
 
+            @if ($formType === ItemType::Payment)
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2" data-test="item-payment-section">
+                    <flux:select wire:model="f_deposit_account_id" :label="__('Deposit to')" :description="__('Choose Undeposited Funds to group it with other payments for a later deposit.')" required data-test="item-deposit-account">
+                        <flux:select.option value="">{{ __('— Select —') }}</flux:select.option>
+                        @foreach ($this->depositAccountOptions as $a)
+                            <flux:select.option :value="$a->id">{{ $a->code }} — {{ $a->displayName() }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                    <flux:select wire:model="f_payment_method_id" :label="__('Payment method')" data-test="item-payment-method">
+                        <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
+                        @foreach ($this->paymentMethodOptions as $m)
+                            <flux:select.option :value="$m->id">{{ $m->displayName() }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                </div>
+            @endif
+
+            @if ($formType->requiresIncomeAccount())
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <flux:field>
                     <flux:label>{{ __('Default tax') }}</flux:label>
                     <x-tax-picker model="f_default_tax_code_ids" :options="$this->taxCodes" :selected="$f_default_tax_code_ids" :empty="__('— None —')" named test="item-default-tax" />
                     <flux:description>{{ __('Pick up to two taxes (e.g. GST and PST) — each is applied separately on the line.') }}</flux:description>
                 </flux:field>
-                <flux:input wire:model="f_price" :label="__('Default price')" placeholder="0.00" />
+                @if ($formType === ItemType::Discount)
+                    <flux:field data-test="item-discount-amount">
+                        <flux:label>{{ __('Amount or %') }}</flux:label>
+                        <div class="flex gap-2">
+                            <flux:select wire:model.live="f_discount_mode" class="w-32" data-test="item-discount-mode">
+                                <flux:select.option value="amount">{{ __('Amount') }}</flux:select.option>
+                                <flux:select.option value="percent">{{ __('Percent') }}</flux:select.option>
+                            </flux:select>
+                            @if ($f_discount_mode === 'percent')
+                                <flux:input wire:model="f_rate_pct" placeholder="10" class="flex-1" data-test="item-rate-pct" />
+                            @else
+                                <flux:input wire:model="f_price" placeholder="0.00" class="flex-1" />
+                            @endif
+                        </div>
+                        <flux:error name="f_rate_pct" />
+                        <flux:description>{{ __('A percentage applies to the line just above the discount, often a subtotal.') }}</flux:description>
+                    </flux:field>
+                @else
+                    <flux:input wire:model="f_price" :label="__('Default price')" placeholder="0.00" />
+                @endif
             </div>
+            @endif
 
             {{-- Purchase information --}}
+            @if ($formType->purchasable())
             <div class="space-y-3 rounded-lg border border-border p-4" data-test="item-purchase-info">
                 <flux:heading size="sm">{{ __('Purchase information') }}</flux:heading>
                 <flux:select wire:model="f_expense_account_id" :label="__('Purchase / expense account')" :description="__('Used for this item on bills, purchase orders & vendor credits. Falls back to the income account.')" data-test="item-expense-account">
@@ -498,6 +614,7 @@ new #[Title('Items')] class extends Component {
                     @endforeach
                 </flux:select>
             </div>
+            @endif
 
             {{-- Inventory (Inventory type only) --}}
             @if ($f_type === 'inventory')
@@ -577,7 +694,7 @@ new #[Title('Items')] class extends Component {
     >
         <x-slot:help>
             <p>{{ __('Columns: sku, name, description, type, item_category, is_inventory, income_account_code, expense_account_code, inventory_asset_account_code, cogs_account_code, default_price, default_tax_code, reorder_point.') }}</p>
-            <p class="mt-2">{{ __('Account columns reference your Chart of Accounts by code; default_tax_code references a tax code by its code. "type" is one of service, non_inventory, other_charge, inventory, bundle (left blank, it follows is_inventory). A new item_category is created automatically if it doesn\'t exist yet.') }}</p>
+            <p class="mt-2">{{ __('Account columns reference your Chart of Accounts by code; default_tax_code references a tax code by its code. "type" is one of service, non_inventory, other_charge, inventory, bundle, subtotal, discount or payment, or its QuickBooks name such as Inventory Part (left blank, it follows is_inventory). A new item_category is created automatically if it doesn\'t exist yet.') }}</p>
         </x-slot:help>
     </x-csv-import-modal>
 

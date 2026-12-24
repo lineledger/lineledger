@@ -14,6 +14,7 @@ use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Keeps a refund within the customer credit it pays back.
@@ -78,6 +79,7 @@ class CustomerRefundGuard
         }
 
         $this->assertSameCurrency($source, $refund);
+        $this->assertSameCustomer($source, $refund);
 
         $refundCents = $refund instanceof Cheque
             ? (int) $refund->amount_cents
@@ -142,6 +144,30 @@ class CustomerRefundGuard
                     'currency' => $credit,
                 ]));
             }
+        }
+    }
+
+    /**
+     * Refuse a refund cheque whose receivable line is for anybody but the
+     * customer whose credit it pays back, or the credit stays with one customer
+     * while another owes the money. It can be made out to somebody else. A line
+     * that names no customer is the payee's ({@see ChequePoster::lineContactId()}).
+     */
+    private function assertSameCustomer(CreditMemo|CustomerReceipt $source, Cheque|CustomerReceipt $refund): void
+    {
+        if (! $refund instanceof Cheque) {
+            return;
+        }
+
+        $customers = $refund->lines()
+            ->whereHas('account', fn (Builder $account) => $account->where('subtype', AccountSubtype::AccountsReceivable->value))
+            ->pluck('contact_id')
+            ->map(fn (mixed $id): int => (int) ($id ?: $refund->payee_contact_id));
+
+        if ($customers->contains(fn (int $id): bool => $id !== (int) $source->contact_id)) {
+            throw new PostingValidationException(__('The credit this refund pays back is :customer\'s, so its receivable line has to be for :customer too. Choose :customer on that line.', [
+                'customer' => (string) $source->contact?->display_name,
+            ]));
         }
     }
 

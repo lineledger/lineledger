@@ -127,7 +127,7 @@ final class FinancialMetrics
 
             $series[] = [
                 'month' => $monthStart->toDateString(),
-                'label' => $monthStart->format('M Y'),
+                'label' => $monthStart->isoFormat('MMM YYYY'),
                 ...$this->money('income', $income),
                 ...$this->money('expense', $expense),
                 ...$this->money('net', $income - $expense),

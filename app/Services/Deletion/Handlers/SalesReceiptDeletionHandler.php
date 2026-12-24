@@ -15,7 +15,9 @@ use InvalidArgumentException;
 
 /**
  * Deleting a sales receipt. A deposit holding it (live or voided) blocks: the
- * deposit's own record of the money must change first. Its lines go with it.
+ * deposit's own record of the money must change first. So does the credit memo
+ * of a refund of it (live or voided), which names the receipt it gave back:
+ * the refund and then its credit memo are deleted first. Its lines go with it.
  */
 final class SalesReceiptDeletionHandler implements DeletionHandler
 {
@@ -37,7 +39,7 @@ final class SalesReceiptDeletionHandler implements DeletionHandler
 
         $company = $receipt->company;
 
-        return DB::table('deposit_lines as l')
+        $blockers = DB::table('deposit_lines as l')
             ->join('deposits as d', 'd.id', '=', 'l.deposit_id')
             ->where('l.sales_receipt_id', $receipt->id)
             ->orderBy('d.id')
@@ -49,6 +51,15 @@ final class SalesReceiptDeletionHandler implements DeletionHandler
             ))
             ->values()
             ->all();
+
+        foreach (DB::table('credit_memos')->where('company_id', $receipt->company_id)->where('sales_receipt_id', $receipt->id)->orderBy('id')->get(['id', 'credit_memo_no', 'deleted_at']) as $creditMemo) {
+            $blockers[] = new DeletionBlocker(
+                __('Credit memo :no refunds this sales receipt. Delete its refund and then the credit memo first.', ['no' => (string) $creditMemo->credit_memo_no]),
+                $creditMemo->deleted_at === null ? route('credit-memos.show', ['company' => $company->slug, 'credit_memo' => $creditMemo->id]) : null,
+            );
+        }
+
+        return $blockers;
     }
 
     public function warnings(Model $document): array

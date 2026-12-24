@@ -53,7 +53,7 @@ final class Currency
 
     public static function name(string $code): string
     {
-        return self::CURRENCIES[mb_strtoupper($code)]['name'] ?? mb_strtoupper($code);
+        return Locales::name(self::CURRENCIES[mb_strtoupper($code)]['name'] ?? mb_strtoupper($code));
     }
 
     public static function symbol(string $code): string
@@ -120,7 +120,7 @@ final class Currency
      */
     public static function toHomeCents(int $foreignCents, string $rate): int
     {
-        return self::roundHalfUp(bcmul((string) $foreignCents, $rate, 8));
+        return self::roundHalfUp(bcmul((string) $foreignCents, self::plainDecimal($rate), 8));
     }
 
     /**
@@ -131,7 +131,7 @@ final class Currency
      */
     public static function toForeignCents(int $homeCents, string $rate): int
     {
-        return self::roundHalfUp(bcdiv((string) $homeCents, $rate, 8));
+        return self::roundHalfUp(bcdiv((string) $homeCents, self::plainDecimal($rate), 8));
     }
 
     /**
@@ -155,12 +155,19 @@ final class Currency
      * decimal with at most eight decimal places and no trailing zeros ("1.35",
      * not "1.35000000"). Null for anything else — empty, zero, negative, an
      * exponent, more than eight decimals or more than ten whole digits (the
-     * `decimal(18, 8)` columns rates live in).
+     * `decimal(18, 8)` columns rates live in). A float is read to those eight
+     * decimals, so a small saved rate isn't lost to the exponent PHP prints.
      */
     public static function normalizeRate(mixed $rate): ?string
     {
         if (! is_string($rate) && ! is_int($rate) && ! is_float($rate)) {
             return null;
+        }
+
+        // A rate under 0.0001 read back from SQLite is a float, and PHP prints
+        // that with an exponent ("5.0E-5"): write it out as stored instead.
+        if (is_float($rate)) {
+            $rate = number_format($rate, 8, '.', '');
         }
 
         $rate = ltrim(trim((string) $rate), '+');
@@ -174,6 +181,16 @@ final class Currency
         $normalized = ($whole === '' ? '0' : $whole).($fraction === '' ? '' : '.'.$fraction);
 
         return bccomp($normalized, '0', 8) === 1 ? $normalized : null;
+    }
+
+    /**
+     * A rate as bcmath reads it. A saved rate under 0.0001 comes back from
+     * SQLite as a float, and PHP prints that with an exponent ("1.0E-8"),
+     * which bcmath refuses; write it out to the eight decimals rates are kept at.
+     */
+    private static function plainDecimal(string $rate): string
+    {
+        return stripos($rate, 'e') === false ? $rate : number_format((float) $rate, 8, '.', '');
     }
 
     /**

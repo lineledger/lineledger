@@ -793,6 +793,7 @@ new #[Title('For Review')] class extends Component {
 
     public function removeSplit(int $index): void
     {
+        $this->forgetSplitErrors(); // the rows below move up a place
         unset($this->splits[$index]);
         $this->splits = array_values($this->splits);
     }
@@ -805,6 +806,18 @@ new #[Title('For Review')] class extends Component {
         if ($line === null) {
             $this->cancelSplit();
 
+            return;
+        }
+
+        $this->forgetSplitErrors();
+
+        foreach ($this->splits as $i => $s) {
+            if (trim((string) $s['amount']) !== '' && Money::tryFromString((string) $s['amount']) === null) {
+                $this->addError("splits.{$i}.amount", __('Enter a valid amount, e.g. 100.00.'));
+            }
+        }
+
+        if ($this->getErrorBag()->has('splits.*')) {
             return;
         }
 
@@ -835,10 +848,16 @@ new #[Title('For Review')] class extends Component {
 
     public function cancelSplit(): void
     {
+        $this->forgetSplitErrors();
         $this->splittingLineId = null;
         $this->splits = [];
         $this->splitTargetCents = 0;
         Flux::modal('split-line')->close();
+    }
+
+    private function forgetSplitErrors(): void
+    {
+        $this->resetErrorBag(array_map(fn (int|string $i): string => "splits.{$i}.amount", array_keys($this->splits)));
     }
 
     private function lineForReview(int $lineId): ?BankStatementLine
@@ -1116,7 +1135,8 @@ new #[Title('For Review')] class extends Component {
 
     {{-- Split modal --}}
     <flux:modal name="split-line" class="md:w-[760px]" wire:close="cancelSplit">
-        @php($splitSum = collect($splits)->sum(fn ($s) => trim((string) $s['amount']) === '' ? 0 : Money::fromString((string) $s['amount'])->cents))
+        {{-- An amount still being typed, such as "12.", counts as nothing until it reads as one. --}}
+        @php($splitSum = collect($splits)->sum(fn ($s) => Money::tryFromString((string) $s['amount'])?->cents ?? 0))
         @php($splitLine = $splittingLineId ? $this->rows->firstWhere('id', $splittingLineId) : null)
         @php($splitIsOutflow = $splitLine !== null && $splitLine->isOutflow())
         <div class="space-y-4">
@@ -1145,6 +1165,7 @@ new #[Title('For Review')] class extends Component {
                     <flux:button size="sm" variant="ghost" icon="trash" wire:click="removeSplit({{ $i }})" class="col-span-1" />
                 </div>
             @endforeach
+            <flux:error name="splits" data-test="split-error" />
 
             <div class="flex items-center justify-between text-sm">
                 <flux:button size="sm" variant="ghost" icon="plus" wire:click="addSplit" data-test="split-add">{{ __('Add line') }}</flux:button>

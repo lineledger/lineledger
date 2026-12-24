@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Payroll\AdjustPayRunLine;
+use App\Actions\Payroll\EmailPayStatements;
 use App\Enums\AccountSubtype;
 use App\Enums\PayrollChequeStatus;
 use App\Enums\PayRunStatus;
@@ -41,6 +43,23 @@ new #[Title('Pay run')] class extends Component {
     #[Locked]
     public ?int $deletingChequeId = null;
 
+    /** The Adjust dialog's field for each deduction on a pay run line. */
+    private const ADJUSTMENTS = [
+        'cpp_employee' => 'adj_cpp',
+        'cpp2_employee' => 'adj_cpp2',
+        'qpp_employee' => 'adj_qpp',
+        'qpp2_employee' => 'adj_qpp2',
+        'ei_employee' => 'adj_ei',
+        'qpip_employee' => 'adj_qpip',
+        'federal_tax' => 'adj_federal',
+        'provincial_tax' => 'adj_provincial',
+        'quebec_tax' => 'adj_quebec',
+        'additional_tax' => 'adj_additional',
+    ];
+
+    /** @var array<int, int|string> The pay run lines ticked in the Email pay statements dialog. */
+    public array $emailLineIds = [];
+
     // Adjustment modal state.
     public ?int $adjustLineId = null;
 
@@ -48,11 +67,19 @@ new #[Title('Pay run')] class extends Component {
 
     public string $adj_cpp2 = '';
 
+    public string $adj_qpp = '';
+
+    public string $adj_qpp2 = '';
+
     public string $adj_ei = '';
+
+    public string $adj_qpip = '';
 
     public string $adj_federal = '';
 
     public string $adj_provincial = '';
+
+    public string $adj_quebec = '';
 
     public string $adj_additional = '';
 
@@ -200,83 +227,141 @@ new #[Title('Pay run')] class extends Component {
         Flux::toast(variant: 'success', text: __('Pay run recalculated.'));
     }
 
+    /**
+     * The Adjust dialog's fields for the line it is open on: property => label.
+     *
+     * @return array<string, string>
+     */
+    #[Computed]
+    public function adjustFields(): array
+    {
+        $line = $this->payRun->lines->firstWhere('id', $this->adjustLineId);
+
+        if ($line === null) {
+            return [];
+        }
+
+        $labels = [
+            'cpp_employee' => __('CPP'),
+            'cpp2_employee' => __('CPP2'),
+            'qpp_employee' => __('QPP'),
+            'qpp2_employee' => __('QPP2'),
+            'ei_employee' => __('EI'),
+            'qpip_employee' => __('QPIP'),
+            'federal_tax' => __('Federal tax'),
+            'provincial_tax' => __('Provincial tax'),
+            'quebec_tax' => __('Quebec tax'),
+            'additional_tax' => __('Additional tax'),
+        ];
+
+        $fields = [];
+
+        foreach ($line->adjustableComponents() as $component) {
+            $fields[self::ADJUSTMENTS[$component]] = $labels[$component];
+        }
+
+        return $fields;
+    }
+
+    /**
+     * Whether anyone on the run is paid under Quebec's deductions.
+     */
+    #[Computed]
+    public function hasQuebecLines(): bool
+    {
+        return $this->payRun->lines->contains(fn (PayRunLine $line): bool => $line->isQuebec()
+            || array_intersect(PayRunLine::QUEBEC_COMPONENTS, $line->adjustableComponents()) !== []);
+    }
+
+    /**
+     * The deduction columns of the employee table, each a label and the amount
+     * on every line. A run with nobody in Quebec has the four usual ones. One
+     * with Quebec employees adds theirs, leaves out CPP and provincial tax when
+     * they apply to nobody, and shows other deductions so each row adds up.
+     *
+     * @return list<array{label: string, amounts: array<int, int>}>
+     */
+    #[Computed]
+    public function deductionColumns(): array
+    {
+        $quebec = $this->hasQuebecLines;
+        $lines = $this->payRun->lines->loadMissing('deductions');
+        $restOfCanada = ! $quebec || $lines->contains(fn (PayRunLine $line): bool => ! $line->isQuebec()
+            || array_intersect(PayRunLine::REST_OF_CANADA_COMPONENTS, $line->adjustableComponents()) !== []);
+
+        $columns = [
+            [$restOfCanada, __('CPP'), fn (PayRunLine $line): int => $line->cppEmployeeCents() + $line->cpp2EmployeeCents()],
+            [$quebec, __('QPP'), fn (PayRunLine $line): int => $line->qppEmployeeCents() + $line->qpp2EmployeeCents()],
+            [true, __('EI'), fn (PayRunLine $line): int => $line->eiEmployeeCents()],
+            [$quebec, __('QPIP'), fn (PayRunLine $line): int => $line->qpipEmployeeCents()],
+            [true, __('Fed tax'), fn (PayRunLine $line): int => $line->federalTaxCents() + $line->additionalTaxCents()],
+            [$restOfCanada, __('Prov tax'), fn (PayRunLine $line): int => $line->provincialTaxCents()],
+            [$quebec, __('Quebec tax'), fn (PayRunLine $line): int => $line->quebecTaxCents()],
+            [
+                $quebec && $lines->contains(fn (PayRunLine $line): bool => $line->voluntaryDeductionsCents() !== 0),
+                __('Other ded.'),
+                fn (PayRunLine $line): int => $line->voluntaryDeductionsCents(),
+            ],
+        ];
+
+        $shown = [];
+
+        foreach ($columns as [$visible, $label, $amount]) {
+            if ($visible) {
+                $shown[] = ['label' => $label, 'amounts' => $lines->mapWithKeys(fn (PayRunLine $line): array => [$line->id => $amount($line)])->all()];
+            }
+        }
+
+        return $shown;
+    }
+
     public function openAdjust(int $lineId): void
     {
         $line = $this->payRun->lines->firstWhere('id', $lineId);
         abort_if($line === null, 404);
 
         $this->adjustLineId = $lineId;
-        $this->adj_cpp = Money::fromCents($line->cppEmployeeCents())->toDecimalString();
-        $this->adj_cpp2 = Money::fromCents($line->cpp2EmployeeCents())->toDecimalString();
-        $this->adj_ei = Money::fromCents($line->eiEmployeeCents())->toDecimalString();
-        $this->adj_federal = Money::fromCents($line->federalTaxCents())->toDecimalString();
-        $this->adj_provincial = Money::fromCents($line->provincialTaxCents())->toDecimalString();
-        $this->adj_additional = Money::fromCents($line->additionalTaxCents())->toDecimalString();
+
+        foreach (self::ADJUSTMENTS as $component => $property) {
+            $this->{$property} = Money::fromCents($line->effective($component))->toDecimalString();
+        }
 
         Flux::modal('adjust-line')->show();
     }
 
     #[Requires(null, PermissionAction::Modify)]
     #[GuardsEditLock]
-    public function saveAdjust(): void
+    public function saveAdjust(AdjustPayRunLine $adjust): void
     {
         abort_unless($this->payRun->status->isEditable(), 403);
-
-        $this->validate([
-            'adj_cpp' => ['required', 'string', new MoneyString],
-            'adj_cpp2' => ['required', 'string', new MoneyString],
-            'adj_ei' => ['required', 'string', new MoneyString],
-            'adj_federal' => ['required', 'string', new MoneyString],
-            'adj_provincial' => ['required', 'string', new MoneyString],
-            'adj_additional' => ['required', 'string', new MoneyString],
-        ]);
 
         $line = PayRunLine::findOrFail($this->adjustLineId);
         abort_unless($line->pay_run_id === $this->payRun->id, 403);
 
-        // Store an override only when it differs from the computed value; equal
-        // values fall back to null so the line tracks future recalculations.
-        $this->setOverride($line, 'cpp_employee', $this->adj_cpp);
-        $this->setOverride($line, 'cpp2_employee', $this->adj_cpp2);
-        $this->setOverride($line, 'ei_employee', $this->adj_ei);
-        $this->setOverride($line, 'federal_tax', $this->adj_federal);
-        $this->setOverride($line, 'provincial_tax', $this->adj_provincial);
-        $this->setOverride($line, 'additional_tax', $this->adj_additional);
-        $line->save();
-        $line->refresh();
-        $line->recalculateTotals();
+        $fields = array_intersect_key(self::ADJUSTMENTS, array_flip($line->adjustableComponents()));
+
+        $this->validate(array_fill_keys(array_values($fields), ['required', 'string', new MoneyString]));
+
+        $adjust->handle($line, array_map(fn (string $property): int => Money::fromString($this->{$property})->cents, $fields));
 
         $this->payRun->refresh()->load('lines.contact');
-        $this->payRun->recalculateTotals();
 
         Flux::modal('adjust-line')->close();
         Flux::toast(variant: 'success', text: __('Adjustment saved.'));
     }
 
-    private function setOverride(PayRunLine $line, string $component, string $value): void
-    {
-        $cents = Money::fromString($value)->cents;
-        $line->{$component.'_override_cents'} = $cents === (int) $line->{$component.'_computed_cents'} ? null : $cents;
-    }
-
     #[Requires(null, PermissionAction::Modify)]
     #[GuardsEditLock]
-    public function resetAdjust(): void
+    public function resetAdjust(AdjustPayRunLine $adjust): void
     {
         abort_unless($this->payRun->status->isEditable(), 403);
 
         $line = PayRunLine::findOrFail($this->adjustLineId);
         abort_unless($line->pay_run_id === $this->payRun->id, 403);
 
-        foreach (PayRunLine::COMPONENTS as $component) {
-            $line->{$component.'_override_cents'} = null;
-        }
-        $line->save();
-        $line->refresh();
-        $line->recalculateTotals();
+        $adjust->reset($line);
 
         $this->payRun->refresh()->load('lines.contact');
-        $this->payRun->recalculateTotals();
 
         Flux::modal('adjust-line')->close();
         Flux::toast(variant: 'success', text: __('Reset to calculated amounts.'));
@@ -300,6 +385,66 @@ new #[Title('Pay run')] class extends Component {
         $this->payRun->refresh()->load(['lines.contact', 'cheques.payee']);
         unset($this->cheques);
         Flux::toast(variant: 'success', text: __('Cheque voided.'));
+    }
+
+    /**
+     * Each employee on the run for the Email pay statements dialog: the address
+     * their statement would go to, or why it can't.
+     *
+     * @return list<array{line: PayRunLine, problem: ?string}>
+     */
+    #[Computed]
+    public function statementRecipients(): array
+    {
+        if (! $this->payRun->isPosted()) {
+            return [];
+        }
+
+        $emailer = app(EmailPayStatements::class);
+        $lines = $this->payRun->lines()->with('contact.payrollProfile')->get();
+
+        return $lines->map(fn (PayRunLine $line): array => [
+            'line' => $line,
+            'problem' => $emailer->problemWith($this->company, $line),
+        ])->values()->all();
+    }
+
+    /**
+     * Open the dialog with one employee ticked, or everyone who can be emailed
+     * and hasn't been yet.
+     */
+    #[Requires(null, PermissionAction::Print)]
+    public function openEmailStatements(?int $lineId = null): void
+    {
+        abort_unless($this->payRun->isPosted(), 403);
+        $this->resetErrorBag('emailLineIds');
+
+        $this->emailLineIds = collect($this->statementRecipients)
+            ->filter(fn (array $row): bool => $row['problem'] === null
+                && ($lineId === null ? $row['line']->statement_emailed_at === null : $row['line']->id === $lineId))
+            ->map(fn (array $row): string => (string) $row['line']->id)
+            ->values()
+            ->all();
+
+        Flux::modal('email-statements')->show();
+    }
+
+    #[Requires(null, PermissionAction::Print)]
+    public function emailStatements(EmailPayStatements $emailer): void
+    {
+        $this->validate([
+            'emailLineIds' => ['required', 'array'],
+            'emailLineIds.*' => ['integer'],
+        ], ['emailLineIds.required' => __('Choose at least one employee.')]);
+
+        $count = $emailer->handle($this->company, $this->payRun, array_map(intval(...), $this->emailLineIds));
+
+        $this->payRun->refresh()->load(['lines.contact', 'cheques.payee']);
+        unset($this->statementRecipients);
+        $this->emailLineIds = [];
+
+        Flux::modal('email-statements')->close();
+        Flux::toast(variant: 'success', text: trans_choice(':count pay statement queued for delivery.|:count pay statements queued for delivery.', $count, ['count' => $count]));
     }
 
     /**
@@ -362,6 +507,13 @@ new #[Title('Pay run')] class extends Component {
             <flux:subheading>
                 {{ __('Pay date :date · period :start – :end', ['date' => $payRun->pay_date->toDateString(), 'start' => $payRun->period_start_date->toDateString(), 'end' => $payRun->period_end_date->toDateString()]) }}
             </flux:subheading>
+            @if ($payRun->pay_periods_per_year && $payRun->pay_periods_per_year !== $payRun->schedule?->periods_per_year)
+                <flux:text class="mt-1 text-sm text-muted-foreground" data-test="pay-periods-note">
+                    {{ $this->hasQuebecLines
+                        ? __('Tax and CPP/QPP are based on :count pay periods in :year.', ['count' => $payRun->pay_periods_per_year, 'year' => $payRun->pay_date->year])
+                        : __('Tax and CPP are based on :count pay periods in :year.', ['count' => $payRun->pay_periods_per_year, 'year' => $payRun->pay_date->year]) }}
+                </flux:text>
+            @endif
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -380,6 +532,11 @@ new #[Title('Pay run')] class extends Component {
             @endif
             @if ($payRun->status === \App\Enums\PayRunStatus::Posted)
                 <flux:button variant="primary" icon="banknotes" wire:click="$set('startingChequeNumber', ''); $flux.modal('write-cheques').show()">{{ __('Write cheques') }}</flux:button>
+            @endif
+            @if ($payRun->isPosted())
+                @callable($this, 'openEmailStatements')
+                <flux:button variant="ghost" icon="envelope" wire:click="openEmailStatements" data-test="email-statements-button">{{ __('Email pay statements') }}</flux:button>
+                @endcallable
             @endif
             @if (in_array($payRun->status, [\App\Enums\PayRunStatus::Posted, \App\Enums\PayRunStatus::Paid], true))
                 @callable($this, 'voidRun')
@@ -427,10 +584,9 @@ new #[Title('Pay run')] class extends Component {
                 <tr>
                     <th class="px-3 py-2 text-left">{{ __('Employee') }}</th>
                     <th class="px-3 py-2 text-right">{{ __('Gross') }}</th>
-                    <th class="px-3 py-2 text-right">{{ __('CPP') }}</th>
-                    <th class="px-3 py-2 text-right">{{ __('EI') }}</th>
-                    <th class="px-3 py-2 text-right">{{ __('Fed tax') }}</th>
-                    <th class="px-3 py-2 text-right">{{ __('Prov tax') }}</th>
+                    @foreach ($this->deductionColumns as $column)
+                        <th class="px-3 py-2 text-right">{{ $column['label'] }}</th>
+                    @endforeach
                     <th class="px-3 py-2 text-right">{{ __('Net') }}</th>
                     <th class="px-3 py-2"></th>
                 </tr>
@@ -438,12 +594,16 @@ new #[Title('Pay run')] class extends Component {
             <tbody class="divide-y divide-border">
                 @forelse ($payRun->lines as $line)
                     <tr>
-                        <td class="px-3 py-2 font-medium">{{ $line->contact->display_name }}</td>
+                        <td class="px-3 py-2 font-medium">
+                            {{ $line->contact->display_name }}
+                            @if ($line->statement_emailed_at)
+                                <div class="text-xs font-normal text-muted-foreground" data-test="statement-emailed-{{ $line->id }}">{{ __('Email queued :date to :email', ['date' => $line->statement_emailed_at->timezone($company->timezone)->toDateString(), 'email' => $line->statement_emailed_to]) }}</div>
+                            @endif
+                        </td>
                         <td class="px-3 py-2 text-right font-mono">{{ $this->money($line->gross_cents) }}</td>
-                        <td class="px-3 py-2 text-right font-mono">{{ $this->money($line->cppEmployeeCents() + $line->cpp2EmployeeCents()) }}</td>
-                        <td class="px-3 py-2 text-right font-mono">{{ $this->money($line->eiEmployeeCents()) }}</td>
-                        <td class="px-3 py-2 text-right font-mono">{{ $this->money($line->federalTaxCents() + $line->additionalTaxCents()) }}</td>
-                        <td class="px-3 py-2 text-right font-mono">{{ $this->money($line->provincialTaxCents()) }}</td>
+                        @foreach ($this->deductionColumns as $column)
+                            <td class="px-3 py-2 text-right font-mono">{{ $this->money($column['amounts'][$line->id]) }}</td>
+                        @endforeach
                         <td class="px-3 py-2 text-right font-mono font-semibold">{{ $this->money($line->net_cents) }}</td>
                         <td class="px-3 py-2 text-right">
                             <div class="flex items-center justify-end gap-1">
@@ -453,6 +613,11 @@ new #[Title('Pay run')] class extends Component {
                                 @if ($payRun->status !== PayRunStatus::Draft)
                                     <flux:button size="xs" variant="ghost" icon="document-text" :href="route('payroll.pay-stub.preview', $line)" target="_blank">{{ __('Stub') }}</flux:button>
                                 @endif
+                                @if ($payRun->isPosted())
+                                    @callable($this, 'openEmailStatements')
+                                    <flux:button size="xs" variant="ghost" icon="envelope" wire:click="openEmailStatements({{ $line->id }})" :aria-label="__('Email the pay statement')" :title="__('Email the pay statement')" data-test="email-statement-{{ $line->id }}" />
+                                    @endcallable
+                                @endif
                             </div>
                         </td>
                     </tr>
@@ -460,6 +625,19 @@ new #[Title('Pay run')] class extends Component {
                     <tr><td colspan="8" class="px-3 py-8 text-center text-muted-foreground">{{ __('This pay run has no employees.') }}</td></tr>
                 @endforelse
             </tbody>
+            @if ($this->hasQuebecLines)
+                <tfoot class="bg-muted/50 font-semibold" data-test="pay-run-totals">
+                    <tr>
+                        <td class="px-3 py-2">{{ __('Total') }}</td>
+                        <td class="px-3 py-2 text-right font-mono">{{ $this->money($payRun->gross_cents) }}</td>
+                        @foreach ($this->deductionColumns as $column)
+                            <td class="px-3 py-2 text-right font-mono">{{ $this->money(array_sum($column['amounts'])) }}</td>
+                        @endforeach
+                        <td class="px-3 py-2 text-right font-mono">{{ $this->money($payRun->net_cents) }}</td>
+                        <td class="px-3 py-2"></td>
+                    </tr>
+                </tfoot>
+            @endif
         </table>
     </div>
 
@@ -532,6 +710,52 @@ new #[Title('Pay run')] class extends Component {
         </form>
     </flux:modal>
 
+    {{-- Email pay statements modal --}}
+    @if ($payRun->isPosted())
+        @callable($this, 'emailStatements')
+        <flux:modal name="email-statements" class="max-w-lg">
+            <form wire:submit="emailStatements" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Email pay statements') }}</flux:heading>
+                    @php($emailContents = $company->payStatementEmailContents())
+                    <flux:text class="mt-1 text-sm text-muted-foreground">
+                        {{ match (true) {
+                            $emailContents['pdf'] && $emailContents['link'] => __('Each employee gets their own statement as a PDF, with a link to the employee portal.'),
+                            $emailContents['pdf'] => __('Each employee gets their own statement as a PDF.'),
+                            default => __('Each employee gets a link to the employee portal, where they sign in to see their statement.'),
+                        } }}
+                        @reaches('settings.payroll')
+                            {{ __('Change this under') }} <flux:link :href="route('settings.payroll', ['company' => $company])" wire:navigate>{{ __('Payroll settings') }}</flux:link>.
+                        @endreaches
+                    </flux:text>
+                </div>
+
+                <x-two-factor-required :feature="\App\Enums\SensitiveFeature::CustomerEmail" :company="$company" />
+
+                <flux:checkbox.group wire:model="emailLineIds" class="max-h-80 overflow-y-auto">
+                    @foreach ($this->statementRecipients as $row)
+                        <flux:checkbox
+                            wire:key="email-line-{{ $row['line']->id }}"
+                            value="{{ $row['line']->id }}"
+                            :label="$row['line']->contact->display_name"
+                            :description="$row['problem'] ?? ($row['line']->statement_emailed_at
+                                ? __(':email, last queued :date', ['email' => $row['line']->contact->email, 'date' => $row['line']->statement_emailed_at->timezone($company->timezone)->toDateString()])
+                                : $row['line']->contact->email)"
+                            :disabled="$row['problem'] !== null"
+                        />
+                    @endforeach
+                </flux:checkbox.group>
+                <flux:error name="emailLineIds" />
+
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close><flux:button variant="filled">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                    <flux:button variant="primary" type="submit" icon="paper-airplane" data-test="email-statements-submit">{{ __('Send') }}</flux:button>
+                </div>
+            </form>
+        </flux:modal>
+        @endcallable
+    @endif
+
     {{-- Adjust modal --}}
     <flux:modal name="adjust-line" class="max-w-md">
         <div class="space-y-6">
@@ -539,12 +763,9 @@ new #[Title('Pay run')] class extends Component {
             <flux:text class="text-sm text-muted-foreground">{{ __('Override any calculated amount. Leave equal to the calculated value to keep it automatic.') }}</flux:text>
 
             <div class="grid grid-cols-2 gap-4">
-                <flux:input wire:model="adj_cpp" :label="__('CPP')" inputmode="decimal" />
-                <flux:input wire:model="adj_cpp2" :label="__('CPP2')" inputmode="decimal" />
-                <flux:input wire:model="adj_ei" :label="__('EI')" inputmode="decimal" />
-                <flux:input wire:model="adj_federal" :label="__('Federal tax')" inputmode="decimal" />
-                <flux:input wire:model="adj_provincial" :label="__('Provincial tax')" inputmode="decimal" />
-                <flux:input wire:model="adj_additional" :label="__('Additional tax')" inputmode="decimal" />
+                @foreach ($this->adjustFields as $property => $label)
+                    <flux:input wire:model="{{ $property }}" wire:key="{{ $property }}" :label="$label" inputmode="decimal" />
+                @endforeach
             </div>
 
             <div class="flex justify-between gap-2">

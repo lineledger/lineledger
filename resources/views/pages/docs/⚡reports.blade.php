@@ -17,7 +17,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ───────────────────────── Finding a report ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Finding a report') }}</flux:heading>
         <flux:text>
-            {{ __('The Reports hub is where you browse and open your reports. Open it from Reports → All Reports in the sidebar. Reports are grouped the way you think about your business — Company & Financial, Customers & Receivables, Vendors & Payables, Sales, Purchases, Sales Tax, Accountant & Taxes, Lists, and Combined / Multi-company — so you can scan to the area you need. Five more groups appear only when they apply to you: Non-profit for non-profits, clubs, and charities; Inventory once you turn inventory on; Employees & Payroll once payroll is turned on and your role includes the Payroll section; and Membership and Fundraising once you turn those features on. A few reports have no card on the hub because they always open for something specific: the Transactions report opens from an account link on a financial statement or a customer or vendor name on Sales by Customer and Purchases by Vendor, a contact statement opens for one customer or vendor, and a sales rep’s own report opens from Sales by Rep.') }}
+            {{ __('The Reports hub is where you browse and open your reports. Open it from Reports → All Reports in the sidebar. Reports are grouped the way you think about your business — Organization & Financial, Customers & Receivables, Vendors & Payables, Sales, Purchases, Sales Tax, Accountant & Taxes, Lists, and Combined / Multi-organization — so you can scan to the area you need. Five more groups appear only when they apply to you: Non-profit for non-profits, clubs, and charities; Inventory once you turn inventory on; Employees & Payroll once payroll is turned on and your role includes the Payroll section; and Membership and Fundraising once you turn those features on. A few reports have no card on the hub because they always open for something specific: the Transactions report opens from an account link on a financial statement or a customer or vendor name on Sales by Customer and Purchases by Vendor, a contact statement opens for one customer or vendor, and a sales rep’s own report opens from Sales by Rep.') }}
         </flux:text>
 
         <p><strong>{{ __('To open a report:') }}</strong></p>
@@ -55,7 +55,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             <li>{{ __('Basis — Accrual or Cash, on the Income Statement only. See Accrual or cash basis below.') }}</li>
             <li>{{ __('Negatives and Numbers — how figures print on the four core statements. Negatives offers -1,234.56, (1,234.56), or -1,234.56 in red. Numbers shows cents (1,234.56), whole dollars (1,235), or thousands; choosing thousands stamps “$ in thousands” into the subtitle. These only change the display — totals are still computed to the cent, and Excel exports keep full precision.') }}</li>
             <li>{{ __('Class and Location — appear once you track classes or locations, so you can narrow a report to one part of the business. Leave them on All classes and All locations to include everything.') }}</li>
-            <li>{{ __('Title — type your own heading here and it prints on the report and its exports; leave it blank to use the default.') }}</li>
+            <li>{{ __('Title — type your own heading here and it prints on the report and its exports; leave it blank to use the default. The Balance Sheet and Income Statement also have Report notes under the figures: text that shows on screen and on the PDF, and is saved when you memorize the report.') }}</li>
             <li>{{ __('Columns — on list-style reports (Transactions, aging, Open Invoices, Sales by …, Purchases by …), a dropdown of optional columns you can tick on and off.') }}</li>
             <li>{{ __('Memorize — save the report with its current settings so you can reopen it later in one click. Every control also writes itself into the page address, so a bookmarked or shared link reopens the report with the same dates, filters, and columns.') }}</li>
             <li>{{ __('Email — send the report as a PDF attachment, exactly as currently filtered.') }}</li>
@@ -101,7 +101,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ─────────────────── The core financial statements ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The core financial statements') }}</flux:heading>
         <flux:text>
-            {{ __('Five reports answer the questions every business owner and accountant asks — the Balance Sheet, Income Statement, and Cash Flow Statement in the Company & Financial group, and the Trial Balance and General Ledger in Accountant & Taxes.') }}
+            {{ __('Five reports answer the questions every business owner and accountant asks — the Balance Sheet, Income Statement, and Cash Flow Statement in the Organization & Financial group, and the Trial Balance and General Ledger in Accountant & Taxes.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Balance Sheet') }}</flux:heading>
@@ -138,6 +138,8 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('Accrual or cash basis') }}">
             {{ __('The Basis control switches the Income Statement between Accrual — the default, read straight from the ledger, where an invoice counts as revenue on the day you post it — and Cash, where revenue and expenses count only when the money actually moves, as a payment is applied to the invoice or bill. Cash basis stamps “Cash basis” into the subtitle and the export file name so the two views are never confused, and the setting is saved with a memorized report. Use Cash when your accountant files on a cash basis or you want to see what the period really collected and paid.') }}
+            {{ __('On the cash basis, a discount on a whole invoice comes off as the invoice is paid, and a credit memo or vendor credit counts on its own date. Once every invoice and bill is settled, both bases report the same net income.') }}
+            {{ __('When you void a payment, it comes off on the date of the void, so an earlier year stays as you reported it.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Cash Flow Statement') }}</flux:heading>
@@ -189,16 +191,16 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ─────────────────── Cash flow forecast ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Cash flow forecast') }}</flux:heading>
         <flux:text>
-            {{ __('The reports above look backward at what already happened. The Cash Flow Forecast looks forward: it projects where your bank balance is headed over the coming weeks or months, so you can spot a cash crunch before it arrives. Open it from Reports → Company & Financial → Cash Flow Forecast. Like every report it reads live from your books — your open invoices, open bills, and recent operating run-rate — so the same data always produces the same projection. The forecast works on two tracks, so you can tell a near-certainty from an estimate:') }}
+            {{ __('The reports above look backward at what already happened. The Cash Flow Forecast looks forward: it projects where your bank balance is headed over the coming weeks or months, so you can spot a cash crunch before it arrives. Open it from Reports → Organization & Financial → Cash Flow Forecast. Like every report it reads live from your books — your open invoices, open bills, and recent operating run-rate — so the same data always produces the same projection. The forecast works on two tracks, so you can tell a near-certainty from an estimate:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li><strong>{{ __('Committed') }}</strong> — {{ __('your book cash today (cheques you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated cheque or a future-dated bank charge — on the date it is booked. Overdue invoices and bills are assumed to settle in the first period; invoices not yet due are pushed out by how late your customers typically pay, learned from the past year of receipts. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.') }}</li>
+            <li><strong>{{ __('Committed') }}</strong> — {{ __('your book cash today (cheques you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated cheque or a future-dated bank charge — on the date it is booked. An invoice is expected on its due date plus how late your customers typically pay, learned from the past year of receipts, whether or not it is already overdue; it counts in the first period only once that date has passed. An overdue bill counts in the first period. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.') }}</li>
             <li><strong>{{ __('With run-rate') }}</strong> — {{ __('the committed line plus an estimate of ordinary day-to-day operations, taken from your net operating cash over the last 90 days. Because it already reflects recurring activity, it reads higher when the business has been generating cash and lower when it has been burning it.') }}</li>
         </ul>
 
         <p><strong>{{ __('To run the cash flow forecast:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Reports and select Cash Flow Forecast from the Company & Financial group.') }}</li>
+            <li>{{ __('Open Reports and select Cash Flow Forecast from the Organization & Financial group.') }}</li>
             <li>{{ __('Choose Weekly to project the next 13 weeks, or Monthly for the next 6 months.') }}</li>
             <li>{{ __('Optionally type a figure into Low-cash alert at — the balance you never want to drop below. If the committed balance is projected to fall under it, a banner names the date it happens.') }}</li>
             <li>{{ __('Optionally change Ignore receivables overdue past — how many days overdue an invoice can be before the forecast stops counting on it.') }}</li>
@@ -224,7 +226,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Profit Insights') }}</flux:heading>
         <flux:text>
-            {{ __('Profit Insights explains what moved your bottom line between two periods, instead of just stating the number. Pick a period and it sets Revenue, Expenses, and Profit beside the prior period, then lists the customers, vendors, and expense categories that changed the most — so you can see in plain language why this month’s profit differs from last. It lives in the Company & Financial group. The daily insight cards on the dashboard are a separate feature — see') }}
+            {{ __('Profit Insights explains what moved your bottom line between two periods, instead of just stating the number. Pick a period and it sets Revenue, Expenses, and Profit beside the prior period, then lists the customers, vendors, and expense categories that changed the most — so you can see in plain language why this month’s profit differs from last. It lives in the Organization & Financial group. The daily insight cards on the dashboard are a separate feature — see') }}
             <a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a>{{ __('.') }}
         </flux:text>
 
@@ -241,7 +243,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Management report packages') }}</flux:heading>
         <flux:text>
-            {{ __('Management Reports bundles several statements into one polished PDF — a cover page, a table of contents, and each report you choose — ready to hand to an owner, a board, or a lender. You build a package once and download it again every month: the period re-resolves each time, so a “Last Month” package always covers the most recent month. Find it under Company & Financial → Management Reports.') }}
+            {{ __('Management Reports bundles several statements into one polished PDF — a cover page, a table of contents, and each report you choose — ready to hand to an owner, a board, or a lender. You build a package once and download it again every month: the period re-resolves each time, so a “Last Month” package always covers the most recent month. Find it under Organization & Financial → Management Reports.') }}
         </flux:text>
 
         <p><strong>{{ __('To build a report package:') }}</strong></p>
@@ -285,6 +287,9 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         <flux:text>
             {{ __('Open customer (AR) and vendor (AP) balances bucketed by how overdue they are — Current, 1–30, 31–60, 61–90, and 90+. Use AR Aging to chase receivables and AP Aging to plan upcoming payments. Set an As of date and sort by any column. Contacts with a zero balance are always left out. Owing only is on by default and also hides contacts with a credit balance — a customer whose unapplied payments or credits are more than they owe, or a vendor whose credits are more than your open bills — so only the balances actually owed remain. Switch it off to include those credit balances; the grand total then ties to the Accounts Receivable or Accounts Payable balance on the Balance Sheet. The View toggle switches between Summary — one row per customer or vendor, with a Columns picker — and Detail, which re-titles the report AR Aging Detail or AP Aging Detail and lists every open invoice or bill individually inside its bucket, each linked to the document. Each customer or vendor name is a link to their full statement, and both views export to Excel or PDF.') }}
         </flux:text>
+        <flux:text>
+            {{ __('An As of date in the past shows what was owed that day. An invoice or bill paid since then is still listed and aged by its due date, and only the payments, credits, and voids dated on or before that day are counted. Open Invoices and Open Bills work the same way.') }}
+        </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/reports/ar-aging.png') }}"
@@ -308,12 +313,17 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             {{ __('The vendor-side mirror of Open Invoices: every unpaid vendor bill as of a chosen date, with document and due dates, days overdue, total, amount paid, and balance owing. Sort any way you like and export to Excel or PDF. Both Open Invoices and Open Bills include a Close ledger-settled action for the case where a balance was already cleared by a manual journal entry rather than a normal receipt or payment. It marks those documents settled to match the ledger, without posting anything new, so the open list stops showing balances the GL no longer carries.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('Amounts are in home currency, each invoice or bill at the exchange rate saved on it. Under the balance of one in another currency, you see what it still owes in that currency. What a customer has in credit memos and unapplied payments, or a vendor in credits and unapplied payments, is taken off in a Credit row of its own. Otherwise these lists hold invoices and bills only: an amount a journal entry charges to a customer, or owes to a vendor, is in AR Aging or AP Aging but not here, so the totals there can be higher.') }}
+        </flux:text>
+
         <flux:heading size="md" class="mt-6">{{ __('Vendor Activity') }}</flux:heading>
         <flux:text>
             {{ __('Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, cheques, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by cheque or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead).') }}
         </flux:text>
         <flux:text>
             {{ __('When a vendor is also an employee, their payroll entries are listed only for members who can open pay runs.') }}
+            {{ __('The report covers vendors only. Employees and other payees who are not also vendors are left out.') }}
         </flux:text>
         <flux:text>
             {{ __('It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a cheque, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range.') }}
@@ -350,8 +360,8 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note">
-            {{ __('The Sales Tax report feeds the Tax returns workflow — its collected, paid, and net-owing figures are exactly the numbers you file. When you file a period, a tax return captures it as a permanent record, and the lines and dates of bills and invoices touching that period become read-only to protect the filed numbers. See') }}
-            <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __(' for how to file a period, record remittances, and reopen a filing.') }}
+            {{ __('The Sales Tax report feeds the Tax returns workflow — its collected, paid, and net-owing figures are exactly the numbers you file. When you file a period, a tax return captures it as a permanent record, and the period is locked for that agency: a transaction that uses its tax codes, or a journal entry on its payable account, can no longer be posted, edited, voided, or deleted there. See') }}
+            <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __(' for how to file a period, record remittances, and void a filing to correct it.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('VAT Return (UK only)') }}</flux:heading>
@@ -367,6 +377,29 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             {{ __('How each box is worked out is set out on') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </flux:text>
+
+        <flux:heading size="md" class="mt-6">{{ __('GST/HST and QST Return (Québec only)') }}</flux:heading>
+        <flux:text>
+            {{ __('For an organization in Québec, the GST/HST and QST Return report works out Revenu Québec’s combined return, form FPZ-500, for a period you choose; it opens on your last complete quarter, and the Quarter menu offers Last quarter and This quarter. The header shows your business number (RT), from the Canada Revenue Agency’s registration number or else the GST/HST number in Settings → Invoices, and your QST number (TQ), from the Revenu Québec agency. If your QST is with another agency, choose it under QST agency; with more than one agency holding GST or HST rates, tick each of them. Below it are the Detailed calculation, every line of Part 1 with its number and name, and the Return boxes: 101, 105, 108, 111, 113, 205, 208, 211 and 213, the refund claimed and the balance to remit. It exports to CSV. The QST agency needs a payable account of its own, apart from the GST/HST one, or the report cannot tell the two taxes apart. The report does not appear for organizations outside Québec.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('Line 101 is the sales in your books: what your income accounts took in over the period, credits less debits, which leaves the GST/HST and QST out. Other Income accounts and the opening balance are left out. Lines 103 and 106 are the GST and HST collected on your sales and paid on your purchases, from the payable account of the GST/HST agency — the Canada Revenue Agency, which holds every GST and HST rate — and lines 203 and 206 are the same for the QST agency. A credit memo lowers the tax collectible and a vendor credit the ITCs or ITRs. Lines 105, 108, 109, 112 and 113, and 205 to 213, add up as they do on the form, and lines 113 and 213 together give the refund claimed or the balance to remit.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('When a tax return is saved in LineLedger for an agency with exactly the same period, that agency’s lines come from it: what you left off the return stays off, and each adjustment goes on line 104 (or 204) when it raises the tax owed and on line 107 (or 207) when it lowers it, so line 109 matches the return’s net owing. A filed return gives its figures as filed. Without a saved return, type any adjustments on those lines yourself. LineLedger records no instalments or rebates, so type them on lines 110, 111, 210 and 211. What you type completes the calculation and is not saved.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/reports/gst-qst-return.png') }}"
+            alt="{{ __('The GST/HST and QST Return (FPZ-500) for a Québec organization: the QST agency, Start and End fields, the Quarter menu and CSV button, the business and QST numbers, the Detailed calculation with lines 101 to 213 and boxes to type adjustments, instalments and rebates in, and the Return boxes ending in the balance to remit') }}"
+            caption="{{ __('The GST/HST and QST Return for a quarter. The lines with a box are yours to fill in; the rest come from your books.') }}"
+        />
+
+        <x-docs.callout type="note">
+            {{ __('Since 2024 Revenu Québec mails the paper FPZ-500 only to charities; everyone else files online, in My Account for businesses, where the return uses the same line numbers. LineLedger does not file the return for you. The report uses the regular method: it does not work out the net tax calculation method for charities or the Quick Method, nor Part 2 (taxable real property, emission allowances and imported taxable supplies).') }}
+        </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('1099 Summary (US only)') }}</flux:heading>
         <flux:text>
@@ -391,9 +424,13 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             <li>{{ __('Purchases by Vendor — total spend per vendor over a period, net of vendor credits.') }}</li>
             <li>{{ __('Purchases by Item — spend and quantity purchased per item over a period.') }}</li>
             <li>{{ __('Open Purchase Orders — purchase orders not yet fully received (shown when purchase orders are turned on).') }}</li>
-            <li>{{ __('Inventory Valuation — the current carrying value of every inventory item still on hand.') }}</li>
+            <li>{{ __('Inventory Valuation — quantity, average cost, and value of every inventory item still on hand, at what it cost. It shows today’s stock and takes no date.') }}</li>
             <li>{{ __('Stock Status — on-hand quantities and reorder points so you know what to restock.') }}</li>
         </ul>
+
+        <flux:text>
+            {{ __('The sales and purchases reports are before tax and in home currency: a sale or purchase in another currency counts at the exchange rate saved on it. Sales are net of a discount on a whole invoice, which comes off that invoice’s customer and sales rep. Sales by Item shows these discounts on a row of their own, Invoice discounts, because they belong to no single item. A report filtered by class or location leaves them out, as the Income Statement does.') }}
+        </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Sales by Rep drill-down') }}</flux:heading>
         <flux:text>
@@ -429,8 +466,9 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('GIFI Statement (corporations) — your balance sheet (S100) and income statement (S125) mapped to the CRA’s General Index of Financial Information codes for the T2 corporate return.') }}</li>
             <li>{{ __('T5013 Partnership — the partnership GIFI schedules plus the income allocation across partners.') }}</li>
-            <li>{{ __('T2125 Business Activities (sole proprietors) — the statement of business or professional activities, including the capital cost allowance (CCA) schedule.') }}</li>
+            <li>{{ __('T2125 Business Activities (sole proprietors) — the statement of business or professional activities, including the capital cost allowance (CCA) schedule.') }} {{ __('See') }} <a class="underline" href="{{ route('docs.fixed-assets') }}" wire:navigate>{{ __('Fixed assets') }}</a>{{ __('.') }}</li>
             <li>{{ __('T3010 Summary (registered charities) — the receipted donations, revenue, expenditures, and balance-sheet totals you need for the annual charity information return.') }}</li>
+            <li>{{ __('Statutory Accounts (UK organizations) — the year-end accounts a small company files, as a PDF or Word document.') }} {{ __('See') }} <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}</li>
         </ul>
         <flux:text>
             {{ __('The GIFI Statement’s Download menu also offers a GIFI file for tax software (.gfi): the standard file that DT Max, Taxprep, ProFile, TaxCycle, and Pro Tax import Schedule 100 and Schedule 125 from, so the figures arrive on the T2 without retyping. Set the period to the fiscal year, and give every account under Unassigned accounts a GIFI line first — the file is refused while one is missing, because the return would not balance. Amounts keep their cents, which the tax software rounds to dollars, and totals such as Total assets are left for it to compute. Notes to the financial statements are not included; add them in the tax software.') }}
@@ -442,12 +480,17 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Audit Logs') }}</flux:heading>
         <flux:text>
-            {{ __('A timeline of every change made inside the organization — who did what, when, and what changed. It is Owner-only by default; a custom role can be given the Audit log activity under Settings → Users and roles. The Accounting tab records every posting action (invoices, bills, credit memos, receipts, payments, cheques, deposits, journal entries, and tax returns: created, posted, reposted, or voided) with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership changes, and API-key lifecycle events (created, rotated, revoked). Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered.') }}
+            {{ __('A timeline of every change made inside the organization — who did what, when, and what changed. It is Owner-only by default; a custom role can be given the Audit log activity under Settings → Users and roles. The Accounting tab records what happens to your transactions (invoices, bills, credit memos, receipts, payments, cheques, deposits, journal entries, pay runs, and tax returns: posted, reposted, voided, or deleted), and changes to accounts, contacts, and deadlines, with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership and role changes, and changes to API keys and webhooks. Sign-ins, password changes, and two-factor changes of someone who also belongs to another organization are left out. Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Voided/Deleted Transactions') }}</flux:heading>
         <flux:text>
-            {{ __('Every transaction voided or deleted in a period, newest first, with who did it and when, like the QuickBooks Desktop report of the same name. A voided transaction is still in your books, its entry and the void’s reversing entry netting to zero, and its row opens the document. A deleted one is gone from your books; its row opens the record kept of it: the document and journal lines as they stood, struck through, the reason given, and its audit trail. Anyone who can see the financial reports can open it, except a payroll record, which only members who can open pay runs see. Drafts an earlier release only hid were removed for good by the upgrade to 1.5 and show here as Draft (earlier release), by Upgrade.') }}
+            {{ __('Every transaction voided or deleted in a period, newest first, with who did it and when, like the QuickBooks Desktop report of the same name. A voided transaction is still in your books, its entry and the void’s reversing entry netting to zero, and its row opens the document. A deleted one is gone from your books; its row opens the record kept of it: the document and journal lines as they stood, struck through, the reason given, and its audit trail. Anyone who can see the financial reports can open it, except a payroll record, which only members who can open pay runs see. Drafts an earlier release only hid were removed for good by the upgrade to 1.5 and show here as Deleted, by Upgrade; the record kept of one says Was Draft (earlier release).') }}
+        </flux:text>
+
+        <flux:heading size="md" class="mt-6">{{ __('Permission access by roles') }}</flux:heading>
+        <flux:text>
+            {{ __('What each role can do in every area: None, Full, or the actions it has. It appears only to people who can view the Roles tab, and it exports to CSV and prints.') }} {{ __('See') }} <a class="underline" href="{{ route('docs.users-and-roles') }}" wire:navigate>{{ __('Users and roles') }}</a>{{ __('.') }}
         </flux:text>
 
         {{-- ─────────────────── List reports ─────────────────── --}}
@@ -459,7 +502,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ─────────────────── Combined reports across organizations ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Combined reports across organizations') }}</flux:heading>
         <flux:text>
-            {{ __('If you keep the books for more than one organization, combined report groups let you consolidate their financial statements into a single view. A group combines two to ten organizations that share the same currency: you create the group, add the members, and the app maps their accounts onto shared combined lines by account code — accounts that share a code go onto one line, and an account whose code no other member uses gets a line of its own. From a group you can then view a combined Income Statement, Balance Sheet, Cash Flow Statement, and Trial Balance — each reading live from the posted books of every member. The Report Groups card in the hub’s Combined / Multi-company group takes you to the same place.') }}
+            {{ __('If you keep the books for more than one organization, combined report groups let you consolidate their financial statements into a single view. A group combines two to ten organizations that share the same currency: you create the group, add the members, and the app maps their accounts onto shared combined lines by account code — accounts that share a code go onto one line, and an account whose code no other member uses gets a line of its own. From a group you can then view a combined Income Statement, Balance Sheet, Cash Flow Statement, and Trial Balance — each reading live from the posted books of every member. The Report Groups card in the hub’s Combined / Multi-organization group takes you to the same place.') }}
         </flux:text>
 
         <p><strong>{{ __('To create a combined report group:') }}</strong></p>
@@ -467,7 +510,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             <li>{{ __('Go to Settings → Combined reports and select New group.') }}</li>
             <li>{{ __('Give the group a name and tick the two to ten organizations you want to combine. Each one shows its currency beside its name.') }}</li>
             <li>{{ __('Select Create. The app auto-maps the members’ accounts by account code: accounts that share a code go onto one combined line, and an account whose code no other member uses gets its own line.') }}</li>
-            <li>{{ __('On the group’s edit page (the pencil on its row), rename or retype the combined lines and move accounts between lines. An organization you add with Add company is mapped straight away. Auto-map new accounts picks up only accounts that are still unmapped — such as ones created since — and keeps your existing lines.') }}</li>
+            <li>{{ __('On the group’s edit page (the pencil on its row), rename or retype the combined lines and move accounts between lines. An organization you add with Add organization is mapped straight away. Auto-map new accounts picks up only accounts that are still unmapped — such as ones created since — and keeps your existing lines.') }}</li>
             <li>{{ __('Select View reports to open the combined Balance Sheet, then switch between the combined Income Statement, Cash Flow Statement, and Trial Balance from there. The chart icon on the group’s row in the list opens the same reports.') }}</li>
         </ol>
 
@@ -478,7 +521,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         />
 
         <flux:text>
-            {{ __('Inside a group you can rename or retype the combined lines and organize them into custom sections, and switch on By company to see each member’s figures beside the combined total — on the Cash Flow Statement that includes each member’s net cash per activity and its beginning and ending cash. Combined statements export to CSV, Excel, and PDF. A group is a straight roll-up, not a full consolidation — there are no intercompany eliminations, so balances owed between member organizations are not removed. Every organization in a group must use the same currency. A group is visible to anyone who can open Reports in all of its members, so a colleague with Reports access on every member organization sees the combined reports too (badged Shared); only the person who created it can edit it, and only while they can still open Reports in every member. A deleted organization drops out of every group it was in.') }}
+            {{ __('Inside a group you can rename or retype the combined lines and organize them into custom sections, and switch on By organization to see each member’s figures beside the combined total — on the Cash Flow Statement that includes each member’s net cash per activity and its beginning and ending cash. Combined statements export to CSV, Excel, and PDF for anyone with Print on Organization and financial reports in every member. A group is a straight roll-up, not a full consolidation — there are no intercompany eliminations, so balances owed between member organizations are not removed. Every organization in a group must use the same currency. A group is visible to anyone who can view Organization and financial reports in all of its members, so a colleague with that access in every member organization sees the combined reports too (badged Shared); only the person who created it can edit it, and only while they can still view those reports in every member. A deleted organization drops out of every group it was in.') }}
         </flux:text>
 
         {{-- ─────────────────── Saving, emailing and scheduling ─────────────────── --}}
@@ -510,7 +553,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Scheduled report emails') }}</flux:heading>
         <flux:text>
-            {{ __('A memorized report — or a whole group — can be emailed automatically on a schedule, so the month-end pack reaches the board without anyone remembering to send it. Date presets such as Last Month re-resolve at each send, so the same schedule always covers the most recent period. Each report or group holds one schedule; saving a new one replaces it.') }}
+            {{ __('A memorized report — or a whole group — can be emailed automatically on a schedule, so the month-end pack reaches the board without anyone remembering to send it. Date presets such as Last Month re-resolve at each send, so the same schedule always covers the most recent period. A group sends one email per report. Each report or group holds one schedule; saving a new one replaces it.') }}
         </flux:text>
 
         <p><strong>{{ __('To schedule a report email:') }}</strong></p>

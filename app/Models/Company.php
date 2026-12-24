@@ -17,14 +17,17 @@ use App\Enums\OrganizationType;
 use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
 use App\Enums\RemittanceFrequency;
+use App\Enums\ScheduledWork;
 use App\Enums\Section;
 use App\Services\Posting\PeriodLockOverride;
+use App\Services\Restore\CopiedSchedules;
 use App\Support\Currency;
 use App\Support\Jurisdiction\JurisdictionProfile;
 use App\Support\Locales;
 use App\Support\Payroll\PayrollAccountNumber;
 use App\Support\SiteSettings;
 use App\Support\Storage\StorageDisks;
+use App\Support\Tax\FilingProfile;
 use App\Support\Tax\ProvincialSalesTax;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -32,6 +35,7 @@ use Closure;
 use Database\Factories\CompanyFactory;
 use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -49,7 +53,9 @@ use Illuminate\Support\Facades\Storage;
  *
  * @property OrganizationType|null $organization_type
  * @property PeriodLockMode|null $lock_mode
+ * @property CostingMethod|null $costing_method
  * @property array<string, mixed>|null $settings
+ * @property list<string>|null $additional_emails
  * @property string|null $inbound_email_token
  * @property bool $inbound_email_enabled
  * @property DentalBenefitsCode|null $payroll_dental_benefits_code
@@ -90,6 +96,7 @@ use Illuminate\Support\Facades\Storage;
     'phone',
     'website',
     'email',
+    'additional_emails',
     'address_line1',
     'address_line2',
     'address_city',
@@ -154,7 +161,7 @@ class Company extends Model
      * falls back to the jurisdiction's full default chart). Never persisted — it
      * is not a column, fillable, or cast.
      *
-     * @var list<array{code: string, name: string, subtype: AccountSubtype, is_system?: bool, description?: string, gifi_code?: string, parent_code?: string}>|null
+     * @var list<array{code: string, name: string, subtype: AccountSubtype, is_system?: bool, system_role?: string, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>, source_region?: string}>|null
      */
     public ?array $pendingChartAccounts = null;
 
@@ -347,6 +354,15 @@ class Company extends Model
     }
 
     /**
+     * The code to print beside a document's amounts: its own currency, or the
+     * home currency for a document that carries none.
+     */
+    public function currencyCodeFor(?string $code): string
+    {
+        return mb_strtoupper((string) ($code ?: $this->currency_code));
+    }
+
+    /**
      * The home currency's symbol ("$" for CAD/USD, "£" for GBP), or the
      * symbol of another currency the company transacts in.
      */
@@ -397,33 +413,42 @@ class Company extends Model
 
     /**
      * Where "CC my business email" sends the copy of a customer email: the
-     * organization's own address, else the one customer replies go to, else the
+     * organization's own addresses, else the one customer replies go to, else the
      * sender's, so a ticked box always copies someone.
+     *
+     * @return list<string>
      */
-    public function businessEmailFor(?User $sender): ?string
+    public function businessEmailsFor(?User $sender): array
     {
-        foreach ([$this->email, $this->invoiceSettingsOrNew()->email_from_address, $sender?->email] as $email) {
-            if (filled($email)) {
-                return trim((string) $email);
+        $own = [$this->email, ...($this->additional_emails ?? [])];
+
+        foreach ([$own, [$this->invoiceSettingsOrNew()->email_from_address], [$sender?->email]] as $emails) {
+            $emails = array_values(array_filter(array_map(fn (?string $email): string => trim((string) $email), $emails)));
+
+            if ($emails !== []) {
+                return $emails;
             }
         }
 
-        return null;
+        return [];
     }
 
     /**
      * The message an invoice email to this customer starts from: the customer's
      * own, else the organization's, else the built-in text in the language the
      * rest of the email is written in. A typed message is never translated.
+     * The built-in text doesn't ask for payment of an invoice for 0.00.
      */
-    public function invoiceEmailMessageFor(?Contact $contact): string
+    public function invoiceEmailMessageFor(?Contact $contact, bool $nothingToPay = false): string
     {
         return $this->firstEmailMessage(
             $contact,
             [$contact?->invoice_email_message, $this->invoiceSettingsOrNew()->email_default_message],
-            fn (): string => $this->invoiceSettingsOrNew()->email_include_link
-                ? __('Please find your invoice attached. You can view and pay it online using the button below.')
-                : __('Please find your invoice attached.'),
+            fn (): string => match (true) {
+                ! $this->invoiceSettingsOrNew()->email_include_link => __('Please find your invoice attached.'),
+                $nothingToPay => __('Please find your invoice attached. You can view it online using the button below.'),
+                default => __('Please find your invoice attached. You can view and pay it online using the button below.'),
+            },
         );
     }
 
@@ -501,6 +526,17 @@ class Company extends Model
     public function currentDateTime(): CarbonImmutable
     {
         return CarbonImmutable::now($this->timezone ?: 'UTC');
+    }
+
+    /**
+     * A stored UTC time (when a return was filed, a reconciliation completed)
+     * on this company's clock, for showing on a page or a printout.
+     */
+    public function localTime(?CarbonInterface $at): ?string
+    {
+        return $at === null
+            ? null
+            : CarbonImmutable::instance($at)->setTimezone($this->timezone ?: 'UTC')->toDateTimeString();
     }
 
     /**
@@ -682,6 +718,19 @@ class Company extends Model
     public function payStatementSetting(string $key, bool $default = true): bool
     {
         return (bool) data_get($this->settings, 'pay_statement.'.$key, $default);
+    }
+
+    /**
+     * What a pay statement email carries (Settings → Payroll): the PDF, a link
+     * to the employee portal, or both. Never neither, or it would say nothing.
+     *
+     * @return array{pdf: bool, link: bool}
+     */
+    public function payStatementEmailContents(): array
+    {
+        $link = $this->payStatementSetting('email_link');
+
+        return ['pdf' => $this->payStatementSetting('email_pdf') || ! $link, 'link' => $link];
     }
 
     /**
@@ -960,6 +1009,33 @@ class Company extends Model
     }
 
     /**
+     * The scheduled work this organization has on hold because it is a
+     * restored copy ({@see CopiedSchedules}). Empty for every other one.
+     *
+     * @return list<ScheduledWork>
+     */
+    public function pausedScheduledWork(): array
+    {
+        return ScheduledWork::fromStored(data_get($this->settings, 'paused_scheduled_work'));
+    }
+
+    public function pausesScheduledWork(ScheduledWork $work): bool
+    {
+        return in_array($work, $this->pausedScheduledWork(), true);
+    }
+
+    /**
+     * Persist which scheduled work is on hold, without disturbing the other
+     * keys in the `settings` JSON.
+     *
+     * @param  list<ScheduledWork>  $paused
+     */
+    public function setPausedScheduledWork(array $paused): void
+    {
+        $this->forceFill(['settings' => ScheduledWork::pausedIn($this->settings, $paused)])->save();
+    }
+
+    /**
      * Whether this company records the business share of mixed-use expenses
      * (a home phone used 60% for work): Expense accounts carry a default
      * Business use %, and purchase lines book only that share of the receipt.
@@ -985,14 +1061,42 @@ class Company extends Model
 
     /**
      * Whether this company is a registered Canadian charity — and so can issue
-     * official donation receipts and file the T3010. Requires the charity org
-     * type, a Canadian jurisdiction, and a CRA registration number on file.
+     * official donation receipts and file the T3010. The one rule for both: the
+     * filing profile, the reports, the receipts and the sidebar all ask here.
+     *
+     * A receipt is a legal document only a registered charity may issue, so being
+     * set up as one isn't enough: the CRA registration number has to be on file.
+     * {@see FilingProfile::whyNotRegisteredCharity()} says what is missing.
      */
     public function isRegisteredCharity(): bool
     {
-        return $this->organization_type === OrganizationType::Charity
-            && $this->jurisdiction === Country::Canada
-            && filled($this->charity_registration_number);
+        return $this->isSetUpAsCharity() && filled($this->charity_registration_number);
+    }
+
+    /**
+     * Whether the settings say this is a Canadian charity, with or without its CRA
+     * registration number. Either field may say so. The Charity type does, whatever
+     * legal structure it recorded: most registered charities are incorporated, so
+     * "Non-profit corporation" is just as true of them. So does the Registered
+     * charity legal structure, which is how a non-profit or club that registers
+     * later says so, as the type is set once.
+     */
+    public function isSetUpAsCharity(): bool
+    {
+        return $this->jurisdiction === Country::Canada
+            && ($this->organization_type === OrganizationType::Charity
+                || ($this->organization_type?->isNonProfit() && $this->resolvedLegalStructure() === LegalStructure::RegisteredCharity));
+    }
+
+    /**
+     * Whether the donation receipt pages open: for a registered charity, and for
+     * an organization that has receipts on file though it isn't one now. It can
+     * still read, print and void those (the CRA has them kept), but not issue any.
+     */
+    public function canOpenDonationReceipts(): bool
+    {
+        return $this->isRegisteredCharity()
+            || DonationReceipt::query()->withoutGlobalScopes()->where('company_id', $this->id)->whereNull('deleted_at')->exists();
     }
 
     /**
@@ -1243,6 +1347,7 @@ class Company extends Model
             'payroll_admin_enabled_at' => 'datetime',
             'purge_at' => 'datetime',
             'inbound_email_enabled' => 'boolean',
+            'additional_emails' => 'array',
         ];
     }
 
@@ -1353,6 +1458,23 @@ class Company extends Model
         }
 
         return Storage::disk(StorageDisks::logos())->url($path);
+    }
+
+    /**
+     * Delete a logo file this organization is done with. Copies restored before
+     * 1.5.0 share their original's file, so one another organization still
+     * names, deleted or not, is left for it.
+     *
+     * @return bool false when the disk refused to delete it
+     */
+    public function deleteLogoFile(string $path): bool
+    {
+        $shared = self::withTrashed()
+            ->whereKeyNot($this->getKey())
+            ->where(fn (Builder $query) => $query->where('logo_path', $path)->orWhere('document_logo_path', $path))
+            ->exists();
+
+        return $shared || Storage::disk(StorageDisks::logos())->delete($path);
     }
 
     /**

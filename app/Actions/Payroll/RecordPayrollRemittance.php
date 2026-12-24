@@ -64,7 +64,7 @@ final class RecordPayrollRemittance
                 ->exists();
 
             if ($alreadyPaid) {
-                throw new RuntimeException('This period has already been remitted to '.$agency->label().'.');
+                throw new RuntimeException(__('This period has already been remitted to :agency.', ['agency' => $agency->label()]));
             }
 
             $summary = match ($agency) {
@@ -76,7 +76,7 @@ final class RecordPayrollRemittance
             $total = (int) $summary['remittance_due_cents'];
 
             if ($total <= 0) {
-                throw new RuntimeException('There is nothing to remit for this period.');
+                throw new RuntimeException(__('There is nothing to remit for this period.'));
             }
 
             $frequency = $company->payroll_remittance_frequency ?? RemittanceFrequency::Monthly;

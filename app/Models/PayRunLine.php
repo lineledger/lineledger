@@ -31,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'qpip_employee_computed_cents', 'qpip_employee_override_cents',
     'qpip_employer_computed_cents', 'qpip_employer_override_cents',
     'quebec_tax_computed_cents', 'quebec_tax_override_cents',
-    'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents',
+    'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents', 'wc_assessable_cents',
     'vacation_accrued_cents', 'vacation_paid_cents',
     'total_deductions_cents', 'net_cents',
     'ytd_pensionable_cents', 'ytd_insurable_cents', 'ytd_cpp_employee_cents',
@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'ytd_qpp_employee_cents', 'ytd_qpp2_employee_cents',
     'ytd_qpip_employee_cents', 'ytd_qpip_insurable_cents',
     'ytd_basis_hash', 'indian_act_exempt',
+    'statement_emailed_at', 'statement_emailed_to',
 ])]
 class PayRunLine extends Model
 {
@@ -53,6 +54,22 @@ class PayRunLine extends Model
         'qpp_employee', 'qpp_employer', 'qpp2_employee', 'qpp2_employer',
         'qpip_employee', 'qpip_employer', 'quebec_tax',
     ];
+
+    /** Withheld from a Quebec employee instead of {@see REST_OF_CANADA_COMPONENTS}. */
+    public const QUEBEC_COMPONENTS = ['qpp_employee', 'qpp2_employee', 'qpip_employee', 'quebec_tax'];
+
+    public const REST_OF_CANADA_COMPONENTS = ['cpp_employee', 'cpp2_employee', 'provincial_tax'];
+
+    /**
+     * The hours behind one of this line's earnings. The regular-pay row (always
+     * the first) stores none of its own: its hours are the line's hours worked.
+     */
+    public function hoursForEarning(PayRunLineEarning $earning): float
+    {
+        return $earning->code === 'regular' && (int) $earning->line_order === 0
+            ? (float) ($this->hours_worked ?? 0)
+            : (float) $earning->hours;
+    }
 
     /**
      * @return BelongsTo<PayRun, $this>
@@ -134,6 +151,31 @@ class PayRunLine extends Model
     public function effective(string $component): int
     {
         return $this->{$component.'_override_cents'} ?? (int) $this->{$component.'_computed_cents'};
+    }
+
+    public function isQuebec(): bool
+    {
+        return mb_strtoupper((string) $this->province_of_employment) === 'QC';
+    }
+
+    /**
+     * The employee deductions that can be overridden on this line, in display
+     * order: those of its province's system, plus any of the other system that
+     * already carries an amount, so an earlier override can still be seen and undone.
+     *
+     * @return list<string>
+     */
+    public function adjustableComponents(): array
+    {
+        $other = $this->isQuebec() ? self::REST_OF_CANADA_COMPONENTS : self::QUEBEC_COMPONENTS;
+
+        return array_values(array_filter(
+            ['cpp_employee', 'cpp2_employee', 'qpp_employee', 'qpp2_employee', 'ei_employee', 'qpip_employee',
+                'federal_tax', 'provincial_tax', 'quebec_tax', 'additional_tax'],
+            fn (string $component): bool => ! in_array($component, $other, true)
+                || $this->getAttribute($component.'_override_cents') !== null
+                || $this->effective($component) !== 0,
+        ));
     }
 
     public function cppEmployeeCents(): int
@@ -309,6 +351,7 @@ class PayRunLine extends Model
         $casts = [
             'pay_basis' => PayBasis::class,
             'hours_worked' => 'decimal:2',
+            'statement_emailed_at' => 'datetime',
             'insurable_hours' => 'decimal:2',
             'indian_act_exempt' => 'boolean',
         ];
@@ -316,7 +359,7 @@ class PayRunLine extends Model
         foreach ([
             'hourly_rate_cents', 'annual_salary_cents', 'regular_earnings_cents', 'gross_cents',
             'cpp_pensionable_cents', 'ei_insurable_cents', 'roe_insurable_earnings_cents', 'qpip_insurable_cents',
-            'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents',
+            'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents', 'wc_assessable_cents',
             'vacation_accrued_cents', 'vacation_paid_cents',
             'total_deductions_cents', 'net_cents', 'ytd_pensionable_cents', 'ytd_insurable_cents',
             'ytd_cpp_employee_cents', 'ytd_cpp2_employee_cents', 'ytd_ei_employee_cents',

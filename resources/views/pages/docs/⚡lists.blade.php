@@ -35,13 +35,13 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         {{-- ───────────────────────────── Items ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Items') }}</flux:heading>
         <flux:text>
-            {{ __('An item is a saved product or service you sell or buy. Each item has a Type — Service, Non-inventory, Other charge, Inventory, or Bundle — plus a name, description, optional category, a default price, a default income (sales) account, an optional purchase/expense account for when you buy it, and up to two default tax codes. Picking an item on a bill line fills in all of those. On an invoice line the item always sets the account, but it only fills the description when the line’s description is blank, and only fills the price and both default tax codes when the line has no price yet — so tagging a line you have already priced never rewrites what you typed.') }}
+            {{ __('An item is a saved product or service you sell or buy. Each item has a Type — Service, Non-inventory, Other charge, Inventory, Bundle, or one of the sales-form types Subtotal, Discount and Payment — plus a name, description, optional category, a default price, a default income (sales) account, an optional purchase/expense account for when you buy it, and up to two default tax codes. Picking an item on a bill line fills in all of those. On an invoice line the item always sets the account, but it only fills the description when the line’s description is blank, and only fills the price and both default tax codes when the line has no price yet — so tagging a line you have already priced never rewrites what you typed.') }}
         </flux:text>
 
         <p><strong>{{ __('To add an item:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Lists → Items, then select New item.') }}</li>
-            <li>{{ __('Choose a Type: Service, Non-inventory, or Other charge (a fee or surcharge such as shipping) for things you do not stock, Inventory to track quantity on hand, or Bundle to group several items that expand into separate lines on a sale.') }}</li>
+            <li>{{ __('Choose a Type: Service, Non-inventory, or Other charge (a fee or surcharge such as shipping) for things you do not stock, Inventory to track quantity on hand, Bundle to group several items that expand into separate lines on a sale, or Subtotal, Discount or Payment (below). The form describes the type you pick and shows only the fields it uses.') }}</li>
             <li>{{ __('Enter a Name and, if you use them, a SKU, Description, and Category.') }}</li>
             <li>{{ __('Set a Default price and the Income / sales account the sale should post to. If you also buy the item, set a Purchase / expense account under Purchase information — leave it as “Same as income account” and bills, purchase orders, and vendor credits fall back to the income account.') }}</li>
             <li>{{ __('Under Default tax, pick up to two tax codes (for example GST and PST) so the right taxes apply whenever you add the item to a line — each is applied separately. A document only fills in a code that applies to it, so a Sales only code stays off a bill.') }}</li>
@@ -50,12 +50,12 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/lists/items.png') }}"
-            alt="{{ __('The Items list with Import and New item buttons, a Search name or SKU box, and a Show inactive switch above two rows: Branded Mug, an Inventory item with 50 on hand, and Consulting (hourly), a Service item with a dash in the On hand column') }}"
-            caption="{{ __('The Items list. Search matches a name or SKU; inactive items stay hidden until you switch on “Show inactive”. The Type column shows whether a row is a service, non-inventory, other-charge, inventory, or bundle item, and “On hand” shows the live quantity for inventory items — in amber once it falls below the reorder point.') }}"
+            alt="{{ __('The Items list with Import and New item buttons, a Search name or SKU box, and a Show inactive switch above five rows: a 10% discount, Branded Mug (an Inventory item with 50 on hand), Consulting (hourly) (a Service item), a Deposit payment item and a Subtotal') }}"
+            caption="{{ __('The Items list. Search matches a name or SKU; inactive items stay hidden until you switch on “Show inactive”. The Type column shows whether a row is a service, non-inventory, other-charge, inventory, bundle, subtotal, discount, or payment item, and “On hand” shows the live quantity for inventory items — in amber once it falls below the reorder point.') }}"
         />
 
         <x-docs.callout type="tip" heading="{{ __('Import items from a spreadsheet') }}">
-            {{ __('Already have a product list? Select Import (top-right of the Items list) to bulk-add from a CSV. Download the template to see the columns — sku, name, description, type, item_category, is_inventory, income/expense/inventory/COGS accounts by code, default price, default tax code, and reorder point — then upload your file to preview it before committing. Rows whose SKU matches an existing item are skipped, and any item category named in the file is created automatically if it does not exist yet.') }}
+            {{ __('Already have a product list? Select Import (top-right of the Items list) to bulk-add from a CSV. Download the template to see the columns — sku, name, description, type, item_category, is_inventory, income/expense/inventory/COGS accounts by code, default price, default tax code, and reorder point — then upload your file to preview it before committing. Rows whose SKU matches an existing item are skipped, and any item category named in the file is created automatically if it does not exist yet. The type column takes the types above or their QuickBooks names. Sales tax items, sales tax groups and fixed assets are left out, and the preview names them.') }}
         </x-docs.callout>
 
         <flux:heading size="lg" class="mt-8">{{ __('Inventory tracking') }}</flux:heading>
@@ -82,6 +82,21 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Bundles group items together') }}">
             {{ __('A Bundle item is a saved group of other items — say a service plus the parts it uses. Under Bundle components, select Add component and pick each item and its Qty. Choosing the bundle on an invoice expands it into one line per component, so each part still books to its own account and adjusts its own stock.') }}
+        </x-docs.callout>
+
+        <flux:heading size="lg" class="mt-8">{{ __('Subtotal, Discount and Payment items') }}</flux:heading>
+        <flux:text>
+            {{ __('These three types work as they do in QuickBooks Desktop: they don’t describe something you sell, they shape the lines around them. They go on invoices, estimates, sales orders, sales receipts, credit memos, recurring invoices and invoice templates, never on a bill, purchase order, vendor credit or time entry.') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Subtotal adds up every line above it, back to the previous subtotal. It has no account and posts nothing; it is there so a discount can apply to several lines at once.') }}</li>
+            <li>{{ __('Discount takes an amount or a percentage off the line just above it, which is often a subtotal. Set Amount or % on the item; on a line, type 10% or an amount in the Unit price column to change it. The discount posts to its own account (for example Sales Discounts) with its own tax code, so a taxable discount also takes the tax down.') }}</li>
+            <li>{{ __('Payment records money the customer paid at the time of sale, such as a deposit. Pick where it goes (Undeposited Funds, to deposit later with other payments, or a bank account) and a payment method. Payment items go on invoices only: when the invoice is posted, each one becomes a customer payment applied to that invoice, so the balance due drops and the money appears on Make Deposits.') }}</li>
+        </ul>
+
+        <x-docs.callout type="note" heading="{{ __('A payment on an invoice belongs to the invoice') }}">
+            {{ __('Change or remove a payment line on the invoice itself; the payment it recorded can’t be edited, voided or deleted on its own. Voiding or deleting the invoice voids or deletes the payment with it. Once the payment is on a deposit, take it off the deposit before you change it. An item already used on a document can’t switch to or from Subtotal, Discount or Payment.') }}
+            {{ __('A payment line follows the permissions on Receive payments, on a draft invoice too: adding one needs Create, changing its item or amount needs Modify, and removing it needs Delete. Someone without them, such as a member with the Sales role, can still edit the rest of the invoice except its customer, date and exchange rate. Voiding or deleting the whole invoice needs only permission on invoices.') }}
         </x-docs.callout>
 
         {{-- ─────────────────────── Item categories ────────────────────────── --}}
@@ -111,7 +126,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         {{-- ───────────────────────── Tax codes ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Tax codes') }}</flux:heading>
         <flux:text>
-            {{ __('Tax codes describe how much tax to apply to a line and which agency the tax is owed to. Define one code per rate you have to collect or pay — for example GST 5%, HST Ontario 13%, or Exempt 0%. Posting tax to its own liability account is what makes the Sales Tax report and tax returns work. A code can be tied to a tax agency, which carries the registration number and the payable account the tax collects into; a Canadian organization starts with the Canada Revenue Agency and the standard GST, HST, zero-rated, and exempt codes already set up.') }}
+            {{ __('Tax codes describe how much tax to apply to a line and which agency the tax is owed to. Define one code per rate you have to collect or pay — for example GST 5%, HST Ontario 13%, or Exempt 0%. Posting tax to its own liability account is what makes the Sales Tax report and tax returns work. A code can be tied to a tax agency, which carries the registration number and the payable account the tax collects into; a Canadian organization starts with the Canada Revenue Agency and GST, an HST code for each HST province (Ontario, New Brunswick, Newfoundland and Labrador, Nova Scotia and Prince Edward Island), and zero-rated and exempt codes already set up.') }}
         </flux:text>
 
         <p><strong>{{ __('To add a tax code:') }}</strong></p>
@@ -146,6 +161,12 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
             {{ __('An older version could save a code that charges tax on sales, or tax you claim back on purchases, with no agency. The list marks such a code Needs an agency. Until you choose one, a document with tax on that code can’t be posted, nor saved again if it already is.') }}
             {{ __('Before version 1.5.8 those documents did post, and the tax on a sale went to the income account. Choose the agency, then open each invoice, sales receipt, and credit memo that used the code and save it again: its tax moves to the agency’s payable account. If that is refused because the period is closed, the agency’s return for it is filed, or the money is reconciled, leave the document and add the tax to your next return as a Collected adjustment coded to the income account. See') }}
             <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('Nova Scotia HST is 14%') }}">
+            {{ __('Nova Scotia’s HST went from 15% to 14% on April 1, 2025. An organization set up before version 1.6.0 started with a 15% code, and the Tax codes page says so for as long as that code is active and there is no 14% one. Select Add a 14% code to add it. The old code keeps its rate, and the documents that use it don’t change. Then choose the new code on the items, contacts, accounts, and recurring documents that fill in the old one for Nova Scotia.') }}
+            {{ __('HST is still 15% in New Brunswick, Newfoundland and Labrador, and Prince Edward Island. Keep the old code if you use it for those provinces. An organization in one of them doesn’t see the notice, nor does one whose code’s name says one of them.') }}
+            {{ __('To correct an invoice that was charged 15% by mistake, edit it and choose the new code, or give the difference back with a credit memo.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('The id the API wants') }}">

@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 /**
  * Lifecycle of a recorded payroll remittance: Paid once the balanced journal
  * entry is posted, Void if it is later reversed.
@@ -15,7 +17,7 @@ enum RemittanceStatus: string
     {
         return match ($this) {
             self::Paid => __('Paid'),
-            self::Void => __('Void'),
+            self::Void => StatusCopy::void(),
         };
     }
 }

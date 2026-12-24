@@ -104,7 +104,7 @@
                             <th>{{ __('Due Date') }}</th>
                         </tr>
                         <tr>
-                            <td>{{ optional($bill->terms)->name ?? '—' }}</td>
+                            <td>{{ $bill->terms ? \App\Support\Locales::name($bill->terms->name) : '—' }}</td>
                             <td>{{ \App\Support\Locales::formatDate($bill->due_date, $dateFormat) }}</td>
                         </tr>
                     </table>

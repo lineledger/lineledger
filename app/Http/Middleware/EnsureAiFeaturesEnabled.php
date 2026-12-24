@@ -31,7 +31,7 @@ class EnsureAiFeaturesEnabled
         abort_unless(
             $company instanceof Company && $company->aiFeaturesEnabled(),
             403,
-            'AI features are turned off for this organization, so AI assistants cannot connect to it. An owner can turn them back on in the organization settings.',
+            __('AI features are turned off for this organization, so AI assistants cannot connect to it. An owner can turn them back on in the organization settings.'),
         );
 
         return $next($request);

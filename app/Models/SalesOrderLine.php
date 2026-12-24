@@ -4,14 +4,26 @@ namespace App\Models;
 
 use App\Actions\Sales\FulfillSalesOrder;
 use App\Concerns\RefusesRouteBinding;
+use App\Enums\DocumentLineType;
 use App\Enums\InvoiceStatus;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property CarbonInterface|null $service_date
+ * @property int|null $line_discount_cents
+ * @property string|null $line_discount_pct
+ * @property int|null $class_id
+ * @property int|null $location_id
+ * @property DocumentLineType $line_type
+ * @property string|null $rate_pct
+ */
 #[Fillable([
-    'sales_order_id', 'item_id', 'account_id', 'description', 'service_date',
+    'line_type', 'rate_pct', 'sales_order_id', 'item_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents',
     'line_subtotal_cents', 'line_tax_cents', 'line_total_cents', 'line_order',
     'class_id', 'location_id', 'fund_id',
@@ -19,6 +31,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class SalesOrderLine extends Model
 {
     use RefusesRouteBinding;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['line_type' => 'standard'];
 
     /**
      * @return BelongsTo<SalesOrder, $this>
@@ -84,10 +99,7 @@ class SalesOrderLine extends Model
     public function qtyInvoiced(): float
     {
         if ($this->relationLoaded('invoiceLines')) {
-            return (float) $this->invoiceLines
-                ->filter(fn (InvoiceLine $line): bool => $line->invoice !== null
-                    && $line->invoice->status !== InvoiceStatus::Void)
-                ->sum(fn (InvoiceLine $line): float => (float) $line->quantity);
+            return (float) $this->countedInvoiceLines()->sum(fn (InvoiceLine $line): float => (float) $line->quantity);
         }
 
         return (float) $this->invoiceLines()
@@ -96,10 +108,27 @@ class SalesOrderLine extends Model
     }
 
     /**
+     * The invoice lines that count toward this line: those of invoices not voided.
+     *
+     * @return Collection<int, InvoiceLine>
+     */
+    public function countedInvoiceLines(): Collection
+    {
+        return $this->invoiceLines->filter(fn (InvoiceLine $line): bool => $line->invoice !== null
+            && $line->invoice->status !== InvoiceStatus::Void)->values();
+    }
+
+    /**
      * Quantity still outstanding (ordered minus invoiced), floored at zero.
      */
     public function qtyBackordered(): float
     {
+        // Subtotal and Discount lines are never backordered: they follow the
+        // lines around them onto each fulfilment invoice (see FulfillSalesOrder).
+        if ($this->line_type->isSpecial()) {
+            return 0.0;
+        }
+
         return max(0.0, $this->qtyOrdered() - $this->qtyInvoiced());
     }
 
@@ -127,6 +156,8 @@ class SalesOrderLine extends Model
         return [
             'service_date' => 'date:Y-m-d',
             'quantity' => 'decimal:4',
+            'line_type' => DocumentLineType::class,
+            'rate_pct' => 'decimal:4',
             'unit_price_cents' => 'integer',
             'line_discount_cents' => 'integer',
             'line_discount_pct' => 'decimal:4',

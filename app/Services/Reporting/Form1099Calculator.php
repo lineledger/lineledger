@@ -8,6 +8,7 @@ use App\Enums\ChequeStatus;
 use App\Enums\ExpenseStatus;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Support\Reporting\DateBounds;
 use App\Support\Tax\Form1099Threshold;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -47,7 +48,7 @@ class Form1099Calculator
     public function rows(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
     {
         if ($start->year !== $end->year) {
-            throw new InvalidArgumentException('A 1099 Summary covers one calendar year; the period must start and end in the same year.');
+            throw new InvalidArgumentException(__('A 1099 Summary covers one calendar year; the period must start and end in the same year.'));
         }
 
         $threshold = Form1099Threshold::centsFor($start->year);
@@ -68,7 +69,7 @@ class Form1099Calculator
         $byBillPayment = DB::table('bill_payments')
             ->whereIn('contact_id', $ids)
             ->where('status', BillPaymentStatus::Posted->value)
-            ->whereBetween('payment_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('payment_date', DateBounds::between($start, $end))
             ->tap(fn (Builder $query) => $this->excludeCardPayments($query, $company, 'paid_from_account_id', 'payment_method_id'))
             ->groupBy('contact_id')
             ->selectRaw('contact_id, SUM(COALESCE(home_amount_cents, amount_cents)) AS total')
@@ -79,9 +80,11 @@ class Form1099Calculator
             ->whereNull('credit_memo_id')
             ->whereNull('refunded_receipt_id')
             ->where('status', ChequeStatus::Posted->value)
-            ->whereBetween('cheque_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('cheque_date', DateBounds::between($start, $end))
             ->groupBy('payee_contact_id')
-            ->selectRaw('payee_contact_id, SUM(COALESCE(home_amount_cents, amount_cents)) AS total')
+            // No rate: a home-currency cheque, whatever home amount it kept from
+            // a foreign bank account it was moved from.
+            ->selectRaw('payee_contact_id, SUM(CASE WHEN fx_rate IS NULL THEN amount_cents ELSE COALESCE(home_amount_cents, amount_cents) END) AS total')
             ->pluck('total', 'payee_contact_id');
 
         // Pay-now expenses (EFT / debit / card, incl. lines recorded from a bank
@@ -92,7 +95,7 @@ class Form1099Calculator
             ->whereIn('payee_contact_id', $ids)
             ->where('status', ExpenseStatus::Posted->value)
             ->whereNull('deleted_at')
-            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('expense_date', DateBounds::between($start, $end))
             ->tap(fn (Builder $query) => $this->excludeCardPayments($query, $company, 'payment_account_id', 'payment_method_id'))
             ->groupBy('payee_contact_id')
             ->selectRaw('payee_contact_id, SUM(COALESCE(home_amount_cents, amount_cents)) AS total')

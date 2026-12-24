@@ -27,6 +27,7 @@ final class ApiRoutePermissionMap
         'sales-orders' => Activity::SalesOrders,
         'invoices' => Activity::Invoices,
         'receipts' => Activity::Receipts,
+        'sales-receipts' => Activity::SalesReceipts,
         'credit-memos' => Activity::CreditMemos,
         'vendors' => Activity::Vendors,
         'employees' => Activity::Employees,
@@ -43,6 +44,7 @@ final class ApiRoutePermissionMap
         'tax-agencies' => Activity::TaxCodes,
         'payment-terms' => Activity::OtherLists,
         'payment-methods' => Activity::OtherLists,
+        'webhook-endpoints' => Activity::ApiKeys,
         'tax-returns' => Activity::TaxReturns,
         'tax-return-payments' => Activity::TaxReturns,
         'assets' => Activity::Assets,
@@ -55,13 +57,80 @@ final class ApiRoutePermissionMap
      *
      * @return list<list<Requirement>>|null
      */
+    /**
+     * GET /reports/{name} → what the key's creator needs: the activity the web
+     * report and the MCP tool ask for. The general ledger shows running
+     * balances, so it also needs View balance on accounts.
+     *
+     * @return list<list<Requirement>>|null
+     */
+    private static function report(string $name): ?array
+    {
+        $view = fn (Activity $activity, PermissionAction $action = PermissionAction::View): array => [new Requirement($activity, $action)];
+
+        return match ($name) {
+            'trial-balance', 'profit-and-loss', 'balance-sheet', 'cash-flow' => [$view(Activity::ReportsFinancial)],
+            'general-ledger' => [$view(Activity::ReportsFinancial), $view(Activity::Accounts, PermissionAction::ViewBalance)],
+            'ar-aging' => [$view(Activity::ReportsSales)],
+            'ap-aging' => [$view(Activity::ReportsPurchases)],
+            'sales-tax' => [$view(Activity::TaxReturns)],
+            default => null,
+        };
+    }
+
     public static function for(?string $routeName): ?array
     {
         if ($routeName === null || ! str_starts_with($routeName, 'api.v1.')) {
             return null;
         }
 
+        // Checking a key needs nothing of its own: GET /me only reports what
+        // the key and its creator may do (ApiKeyAccess), so any valid key may ask.
+        if ($routeName === 'api.v1.me') {
+            return [];
+        }
+
+        // The deletions feed needs nothing of its own: DeletionController shows
+        // each row only if the key's creator may view that resource.
+        if ($routeName === 'api.v1.deletions.index') {
+            return [];
+        }
+
+        // Nor does a batch: each of its operations is dispatched to its own
+        // route and checked against that route's entry here.
+        if ($routeName === 'api.v1.batch') {
+            return [];
+        }
+
+        // Swapping a connect code needs no key, so there is no creator to cap
+        // yet: ExchangeConnectCode checks the approver may still create keys.
+        if ($routeName === 'api.v1.connect.token') {
+            return [];
+        }
+
         $parts = explode('.', substr($routeName, strlen('api.v1.')));
+
+        // Reports: the same activities the web reports and MCP tools ask for.
+        if (count($parts) === 2 && $parts[0] === 'reports') {
+            return self::report($parts[1]);
+        }
+
+        // Invoice lines are part of the invoices a member may view.
+        if ($routeName === 'api.v1.invoice-lines.index') {
+            return [[new Requirement(Activity::Invoices, PermissionAction::View)]];
+        }
+
+        // Refunding a sales receipt writes two more documents, and needs all
+        // three: the credit memo for what is given back, and the customer
+        // refund receipt that pays it back. (The 'refund' rule below is the
+        // invoice's and the credit memo's, whose refund is a cheque or a receipt.)
+        if ($routeName === 'api.v1.sales-receipts.refund') {
+            return [
+                [new Requirement(Activity::SalesReceipts, PermissionAction::Modify)],
+                [new Requirement(Activity::CreditMemos, PermissionAction::Create)],
+                [new Requirement(Activity::Receipts, PermissionAction::Create)],
+            ];
+        }
 
         if (count($parts) !== 2 || ! isset(self::RESOURCES[$parts[0]])) {
             return null;
@@ -72,9 +141,11 @@ final class ApiRoutePermissionMap
         $on = fn (PermissionAction $action, ?Activity $other = null): array => [new Requirement($other ?? $activity, $action)];
 
         return match ($verb) {
-            'index', 'show' => [$on(PermissionAction::View)],
+            // deliveries: a webhook endpoint's delivery log.
+            'index', 'show', 'deliveries' => [$on(PermissionAction::View)],
             'store' => [$on(PermissionAction::Create)],
-            'update', 'post', 'complete', 'file' => [$on(PermissionAction::Modify)],
+            // ping and rotate: a webhook endpoint's test event and new secret.
+            'update', 'post', 'complete', 'file', 'ping', 'rotate' => [$on(PermissionAction::Modify)],
             'destroy', 'void', 'cancel' => [$on(PermissionAction::Delete)],
             // A refund writes a refund cheque or a customer refund receipt.
             'refund' => [$on(PermissionAction::Modify), [

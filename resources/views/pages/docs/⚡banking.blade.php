@@ -28,6 +28,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('The register is read-only: a green tick means the row has been cleared, and rows are ticked off during reconciliation rather than here, so there is nothing to keep in step by hand. Toggle Show cleared to hide the rows you have already accounted for. A voided cheque and the reversing entry its void posted are greyed out with a void mark instead of a box: they cancel each other out and never reach the bank, so they are not waiting to clear, and hiding cleared rows hides them too. When you are ready to work through the statement, choose Reconcile from the Actions menu.') }}
+            {{ __('The two balances and the Balance column show only to members with View balance on Bank register, imports and rules.') }}
         </flux:text>
 
         {{-- ───────────────────────── Import a statement ───────────────────────── --}}
@@ -42,8 +43,12 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li>{{ __('Select the statement file and choose Upload & analyze. CSV, Excel, OFX/QFX/QBO, and PDF are all accepted.') }}</li>
             <li>{{ __('If the app needs help reading a CSV or Excel file, map the columns (see below) and select Apply mapping. Structured OFX/QFX/QBO files skip this step.') }}</li>
             <li>{{ __('Review the matched, to-add, suggested, and duplicate lines. For anything new, pick a category from the Add to… selector, optionally the vendor it was paid to, and the sales tax included in the amount — the app splits the tax out of the statement total for your return. Lines the app has seen before — a payee you categorized last month, a bank rule, or an AI guess — arrive pre-filled and marked Suggested; select Confirm to accept each one (or Confirm all suggestions in the summary bar), Change to adjust it, or Skip.') }}</li>
-            <li>{{ __('Select Import & reconcile. The app pre-ticks every matched and added line and drops you on the reconciliation screen to finish.') }}</li>
+            <li>{{ __('Select Import & reconcile. The app pre-ticks every matched and added line and drops you on the reconciliation screen to finish. If the account already has a reconciliation in progress, they are ticked on that one.') }}</li>
         </ol>
+
+        <flux:text>
+            {{ __('The app checks your books again when you import. A line another statement has brought in meanwhile is skipped, and the app says how many. If a transaction you matched has since been changed or voided, nothing is imported: check the lines now marked Unmatched or Possible match, then import again.') }}
+        </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/import-upload.png') }}"
@@ -63,17 +68,28 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <p><strong>{{ __('To map a statement’s columns:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Under Amount columns, choose One signed amount or Separate money in / out.') }}</li>
-            <li>{{ __('Pick the Date column and the Description column.') }}</li>
+            <li>{{ __('Pick the Date column and the Description column.') }} {{ __('If the file has no headings, each column shows its first value so you can tell them apart.') }}</li>
             <li>{{ __('Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.') }}</li>
-            <li>{{ __('Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
+            <li>{{ __('If every amount is written without a minus and another column says debit or credit, pick that one as the Debit or credit column.') }}</li>
+            <li>{{ __('Set the Date format and the Number format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
             <li>{{ __('Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping.') }}</li>
         </ol>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/import-mapping.png') }}"
-            alt="{{ __('The column-mapping step with the Amount columns switch, selectors for the date, description, and amount columns, a Date format picker, and the Remember this mapping checkbox') }}"
+            alt="{{ __('The column-mapping step with the Amount columns switch, selectors for the date, description, and amount columns, the question whether the dates are day first or month first, and the Remember this mapping checkbox') }}"
             caption="{{ __('Step 2 — map your columns (CSV and Excel only). Save it as a profile and the next file from the same bank skips this step.') }}"
         />
+
+        <x-docs.callout type="note" heading="{{ __('When the app asks although it found the columns') }}">
+            {{ __('Some things a file doesn’t say, so the app asks instead of guessing: whether a credit card file shows charges as positive or negative, whether dates such as 03/04/2026 are day first or month first when no date in the file settles it, and whether 1.250 is 1,250 or 1.25. The answer it starts with comes from your organization’s country and the file’s running balance. Leave Remember this mapping ticked and it asks once per bank format. A PDF has no mapping step: the review screen tells you when its dates could be read both ways, and how it read dates that have no year. If it is wrong, discard the import and upload a CSV export instead.') }}
+            {{ __('“Which amounts are money in?” appears when the file contradicts itself, for example when no amount has a minus but the running balance goes up for some and down for others. Choose the Debit or credit column if the file has one. If it doesn’t and money out has no minus, download another format from your bank, such as OFX. When a bank account’s file has no minus, no debit or credit column and no running balance, the app doesn’t ask: every amount is read as money in. Check the review, and discard the import if that is wrong.') }}
+            {{ __('When the dates have no year and nothing else in the file gives it, check the Last day of the statement: the app fills in its best guess. That is asked for every file, since it changes each time.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('Rows the app can’t read') }}">
+            {{ __('A row whose date or amount can’t be read, such as 31 February or an amount with letters in it, is never imported as a guess. The review screen lists each one with its row number, what the file says and what is wrong. Correct them in the file and import it again, or record them by hand. When none of the rows can be read, you are taken back to the mapping step.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Your statement stays on your server by default') }}">
             {{ __('Out of the box the importer is fully deterministic — it reads and matches your statement on your own server, and nothing leaves it. The person who runs your server can offer an optional AI assist for statement import; once your organization turns on Use AI to read bank statements on its edit page, parts of your statement go to the AI service. For a CSV or Excel file the app cannot map on its own, only the column headings and a small sample of rows (15 by default) are sent, to work out which column is which; the file itself is still read on your server, and if the AI service is briefly unreachable you simply map the columns by hand. For a PDF your server cannot read — secured, scanned, or in a layout it does not recognise — the whole PDF is sent, so the AI can pull out every transaction. The AI category guess on the review screen has its own switches: it runs only when the server’s receipt-reading AI is on and your organization has turned on Read receipts automatically under Settings → Inbox email (see') }}
@@ -88,13 +104,13 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li><strong>{{ __('Matched') }}</strong> — {{ __('the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.') }}</li>
             <li><strong>{{ __('Unmatched') }}</strong> — {{ __('a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.') }}</li>
             <li><strong>{{ __('Suggested') }}</strong> — {{ __('the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.') }}</li>
-            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip. One you leave undecided waits in For Review.') }}</li>
-            <li><strong>{{ __('Duplicate') }}</strong> — {{ __('a line that is already accounted for; it is skipped automatically so you never import it twice.') }}</li>
+            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it when it is the same one, choose Not a match to add the line like any other, or Skip. One you leave undecided waits in For Review.') }}</li>
+            <li><strong>{{ __('Duplicate') }}</strong> — {{ __('a line that is already accounted for; it is skipped automatically so you never import it twice.') }} {{ __('Two identical transactions on one statement, such as two coffees on the same day, are both kept.') }} {{ __('A statement you import again in another format, such as OFX after CSV, is recognized by its dates and amounts. When two files of the same kind have a transaction with the same date and amount but a different description, it may or may not be the same one, so it comes up as a Possible match for you to decide.') }}</li>
         </ul>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/import-review.png') }}"
-            alt="{{ __('The import review table showing statement lines with Matched, Add, Possible match, and Duplicate badges, a category picked in the Add to… selector, and the Import & reconcile button') }}"
+            alt="{{ __('The import review table showing statement lines with Matched, Add, Possible match, Suggested, and Duplicate badges, a category picked in the Add to… selector, and the Import & reconcile button') }}"
             caption="{{ __('Step 3 — review. The summary bar counts matched, to-add, suggested, and duplicate lines; Import & reconcile carries them all to the reconciliation screen pre-ticked.') }}"
         />
 
@@ -103,10 +119,14 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             {{ __('When money comes in for an invoice, you don’t need to record the payment first. On the import review screen or in For Review:') }}
         </flux:text>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Choose the customer on the line. If only one open invoice has that exact amount, the app fills in the customer and the invoice for you.') }}</li>
+            <li>{{ __('Choose the customer on the line. If only one open invoice has that exact amount, the app fills in the customer and the invoice for you. Once a customer is chosen, it also fills in their open invoices that add up to the amount.') }}</li>
             <li>{{ __('Check that the list reads Apply to invoice. To pay several invoices, or part of one, use Apply to invoices (the document icon in For Review) and enter an amount for each. Anything you don’t apply is kept as credit on the customer’s account.') }}</li>
             <li>{{ __('Select Confirm or Accept. The app records the customer’s payment into that bank account, dated as on the statement, and marks the invoice paid. No category is needed.') }}</li>
         </ol>
+
+        <flux:text>
+            {{ __('This is for money into a bank account, and for invoices in that account’s currency. Otherwise, record the payment with Receive payment.') }}
+        </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('If you already recorded the payment') }}">
             {{ __('Don’t record it again. A payment recorded before the import arrives as Matched, or as a Possible match when the dates are further apart. One recorded afterward, within a few days of the bank’s date, shows as a Possible match the next time you open For Review. Either way the payment must be in the bank account: if its Deposit to is Undeposited Funds, record the deposit under Banking → Deposits first. Don’t Accept the line to an income account: the sale would be counted twice and the invoice would stay unpaid.') }}
@@ -123,6 +143,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Reading a PDF statement') }}">
             {{ __('PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; otherwise it falls back to a pure-PHP reader. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker.') }}
+            {{ __('When the statement prints a running balance, each row is checked against it, also when the balance is printed once a day. A row that doesn’t add up, or that nothing shows to be money in or money out, is listed for you to check instead of imported.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Bank rules ───────────────────────── --}}
@@ -155,6 +176,9 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('The For Review feed') }}</flux:heading>
         <flux:text>
             {{ __('For Review is a standing queue of imported bank transactions, across every account, that are still waiting to be categorized. Any line you left Unmatched, Suggested or as a Possible match when you imported a statement waits here until you decide what it is — so you can import now and categorize later. Open the Import statement screen and select Go to For Review at the top.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Working the feed needs the Modify permission on Bank register, imports and rules. Without it you can read the feed, but the category, contact and tax on each line can’t be changed and nothing can be accepted.') }}
         </flux:text>
 
         <p><strong>{{ __('To work the For Review feed:') }}</strong></p>
@@ -190,7 +214,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <p><strong>{{ __('To reconcile an account:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('From the Bank register, choose Reconcile on the Actions menu — it opens on the account you were viewing.') }}</li>
-            <li>{{ __('Select Reconcile. In the Begin reconciliation dialog, enter the Statement date and Ending balance (the Beginning balance carries over from the last reconciliation), plus any Service charge or Interest earned with its date and account, and choose Continue. The service charge and interest dates follow the statement date until you change them, and the accounts you pick are remembered for that bank account next month.') }}</li>
+            <li>{{ __('Select Reconcile. In the Begin reconciliation dialog, enter the Statement date and Ending balance (the Beginning balance carries over from the last reconciliation), plus any Service charge or Interest earned with its date and account, and choose Continue. The service charge and interest dates follow the statement date until you change them, and the accounts you pick are remembered for that bank account next month.') }} {{ __('For a credit card, enter what you owe as a negative Ending balance.') }}</li>
             <li>{{ __('Tick each transaction that appears on your statement — payments in the Cheques and Payments pane, deposits in Deposits and Other Credits. Mark all and Unmark all work per pane, and you can sort each pane by Date, Entry, or Amount — the Cheques and Payments pane also sorts by Payment method. The Difference figure shows how far off you still are.') }}</li>
             <li>{{ __('Keep ticking until the Difference reads 0.00.') }}</li>
             <li>{{ __('Select Reconcile now to complete it and lock the period in. Leave keeps the reconciliation in progress for later; Cancel discards it.') }}</li>
@@ -225,7 +249,8 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Completing a reconciliation locks the transactions you ticked') }}">
-            {{ __('When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a cheque, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. Transactions you did not tick stay editable — they were never part of the reconciled balance.') }}
+            {{ __('When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a cheque, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. It undoes the reconciliation you completed last on the account, even if its statement is older than another one’s, so to reach an earlier one, undo them one at a time. Transactions you did not tick stay editable — they were never part of the reconciled balance.') }}
+            {{ __('A void posts its reversing entry on today’s date, so nothing can be voided while today is in a closed period.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Adjustments after you have reconciled') }}</flux:heading>
@@ -239,6 +264,8 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('Edit the starting figures mid-reconciliation') }}">
             {{ __('Caught a typo in the statement date or opening balance after you have already ticked off twenty transactions? Select Edit details on the reconciliation panel and change the statement date, beginning balance, ending balance, service charge, or interest in place — your cleared ticks are kept. Saving without touching the service charge or interest leaves those entries exactly as they are — no reversal, no re-post. Change an amount, date or account and the app voids the old adjustment entry and posts a new one so the books stay correct; the voided entry and its reversal never reach the bank, so they drop off the reconcile list. Only the date wrong? You can also open the adjustment’s journal entry from the bank register and edit its date, number, or memo there — the accounts and amounts stay locked to the reconciliation.') }}
+            {{ __('The old entry is reversed on its own date, so the statement’s month shows only the corrected amount. If that date is in a closed period, the app refuses the change, and cancelling or undoing the reconciliation, until you move the closing date back.') }}
+            {{ __('The same goes for an entry that a filed tax return includes, until you void the return.') }}
         </x-docs.callout>
 
         <x-docs.figure
@@ -365,7 +392,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         </ol>
 
         <x-docs.callout type="note" heading="{{ __('What a repost does to your books') }}">
-            {{ __('Reposting an edited cheque rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. If either the old or the new date falls inside a closed period, a filed sales-tax period, or a completed reconciliation, the app blocks the change until you undo that lock. To retire a cheque altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry.') }}
+            {{ __('Reposting an edited cheque rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. The app blocks the change if either the old or the new date falls inside a closed period, if the cheque’s tax is in a filed sales-tax period, or if the cheque was ticked on a completed reconciliation, until you undo that lock. To retire a cheque altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
@@ -429,6 +456,10 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             {{ __('Select Export beside the Undeposited receipts heading to download the list as PDF, CSV, or Excel. The file follows the sort on screen and records which rows are ticked, so it doubles as the deposit slip you take to the bank; the PDF and Excel versions also note the Deposit to account and how many of the receipts are selected.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('Receipts that are missing or locked') }}">
+            {{ __('The list only holds receipts in your home currency. Receive a payment or sale in another currency straight into the bank account instead. Once a receipt is on a posted deposit, it can’t be voided, and its amount and Deposit to account can’t change, until you take it off the deposit.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note" heading="{{ __('Why undeposited funds matter') }}">
             {{ __('When you receive a customer payment, you can send it to Undeposited Funds instead of straight to the bank. Those receipts wait here until you make a deposit, which then posts one combined line to your bank account — exactly the way the bank records it. That is what lets your books line up cleanly when you reconcile. Posting a deposit debits the bank account and credits Undeposited Funds for the receipts (and the account you chose on each other-deposit line). See') }}
             <a class="underline" href="{{ route('docs.customers') }}" wire:navigate>{{ __('Customers') }}</a>
@@ -456,7 +487,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What a repost does to your books') }}">
-            {{ __('Reposting an edited deposit rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace. The source link from each receipt stays intact, so the receipt still shows as deposited. If either the old or new date falls inside a completed reconciliation, the app blocks the change until you undo that reconciliation.') }}
+            {{ __('Reposting an edited deposit rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace. The source link from each receipt stays intact, so the receipt still shows as deposited. The app blocks the change if either the old or the new date falls inside a closed period, or if the deposit was ticked on a completed reconciliation, until you undo that lock.') }}
         </x-docs.callout>
 
         <p><strong>{{ __('To duplicate a deposit:') }}</strong></p>

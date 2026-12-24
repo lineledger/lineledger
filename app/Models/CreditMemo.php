@@ -4,8 +4,12 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Concerns\TracksCustomerRefunds;
 use App\Enums\CreditMemoStatus;
+use App\Services\Posting\SalesReceiptRefunds;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,17 +23,49 @@ use Illuminate\Support\Carbon;
  * @property string|null $currency_code
  * @property string|null $fx_rate
  * @property Carbon|null $credit_memo_date
+ * @property bool $prices_include_tax
+ * @property int|null $sales_receipt_id
  */
 #[Fillable([
-    'company_id', 'contact_id', 'sales_rep_id', 'credit_memo_no', 'credit_memo_date',
-    'status', 'subtotal_cents', 'tax_cents', 'total_cents',
+    'company_id', 'contact_id', 'sales_receipt_id', 'sales_rep_id', 'credit_memo_no', 'credit_memo_date',
+    'status', 'subtotal_cents', 'tax_cents', 'total_cents', 'prices_include_tax',
     'currency_code', 'fx_rate', 'home_total_cents',
     'memo', 'customer_message', 'is_opening_balance', 'posted_at', 'posted_by_user_id',
     'voided_at', 'voided_by_user_id', 'journal_entry_id',
 ])]
 class CreditMemo extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes, TracksCustomerRefunds;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes, TracksCustomerRefunds;
+
+    /**
+     * A sales receipt reports the refunds made of it (refunded_cents and the
+     * list of them), so its version and updated_at move whenever one of its
+     * credit memos is linked, posted, re-totalled, renumbered, voided or
+     * deleted, whichever path made the change.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (CreditMemo $memo): void {
+            app(SalesReceiptRefunds::class)->markChanged($memo->sales_receipt_id, (int) $memo->company_id);
+        });
+
+        static::updated(function (CreditMemo $memo): void {
+            if (! $memo->wasChanged(['sales_receipt_id', 'status', 'total_cents', 'credit_memo_no', 'deleted_at'])) {
+                return;
+            }
+
+            $refunds = app(SalesReceiptRefunds::class);
+            $refunds->markChanged($memo->sales_receipt_id, (int) $memo->company_id);
+
+            if ($memo->wasChanged('sales_receipt_id')) {
+                $refunds->markChanged($memo->getPrevious()['sales_receipt_id'] ?? null, (int) $memo->company_id);
+            }
+        });
+
+        static::deleted(function (CreditMemo $memo): void {
+            app(SalesReceiptRefunds::class)->markChanged($memo->sales_receipt_id, (int) $memo->company_id);
+        });
+    }
 
     /**
      * @return BelongsTo<Contact, $this>
@@ -37,6 +73,17 @@ class CreditMemo extends Model
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class);
+    }
+
+    /**
+     * The sales receipt this credit memo refunds, when it was made by
+     * refunding one (RefundSalesReceipt); null for any other credit memo.
+     *
+     * @return BelongsTo<SalesReceipt, $this>
+     */
+    public function salesReceipt(): BelongsTo
+    {
+        return $this->belongsTo(SalesReceipt::class);
     }
 
     /**
@@ -151,6 +198,7 @@ class CreditMemo extends Model
             'subtotal_cents' => 'integer',
             'tax_cents' => 'integer',
             'total_cents' => 'integer',
+            'prices_include_tax' => 'boolean',
             'home_total_cents' => 'integer',
             'posted_at' => 'datetime',
             'voided_at' => 'datetime',

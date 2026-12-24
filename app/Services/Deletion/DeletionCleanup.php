@@ -11,6 +11,7 @@ use App\Models\BankReconciliation;
 use App\Models\InboxItem;
 use App\Models\JournalEntry;
 use App\Models\TaxReturn;
+use App\Services\Webhooks\WebhookEventRecorder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -76,6 +77,7 @@ final class DeletionCleanup
             $blockers[] = new DeletionBlocker(
                 __('Filed tax return :no includes this transaction. Void the return first if it really should not be there.', ['no' => (string) $return->tax_return_no]),
                 route('tax-returns.show', ['company' => $companySlug, 'tax_return' => $return->id]),
+                __('A filed tax return includes this transaction. Void the return first if it really should not be there.'),
             );
         }
 
@@ -105,6 +107,7 @@ final class DeletionCleanup
         return $assets->map(fn (Asset $asset): DeletionBlocker => new DeletionBlocker(
             __('Fixed asset :asset was created from this transaction. Delete the asset record first.', ['asset' => trim($asset->asset_no.' '.$asset->name)]),
             route('assets.show', ['company' => $companySlug, 'asset' => $asset->id]),
+            __('A fixed asset was created from this transaction. Delete the asset record first.'),
         ))->values()->all();
     }
 
@@ -157,7 +160,15 @@ final class DeletionCleanup
             $kept = array_values(array_diff($marked, $lineIds));
 
             if (count($kept) !== count($marked)) {
-                DB::table('bank_reconciliations')->where('id', $reconciliation->id)->update(['marked_line_ids' => json_encode($kept)]);
+                // A builder update fires no events: move the API version by hand.
+                DB::table('bank_reconciliations')->where('id', $reconciliation->id)->update([
+                    'marked_line_ids' => json_encode($kept),
+                    'row_version' => DB::raw('row_version + 1'),
+                    'updated_at' => now(),
+                ]);
+
+                // …and tell webhooks, which hear of a version move from the model.
+                WebhookEventRecorder::captureUpdatedById(BankReconciliation::class, $companyId, (int) $reconciliation->id);
             }
         }
     }
@@ -192,7 +203,12 @@ final class DeletionCleanup
             }
 
             if ($changes !== []) {
-                DB::table('tax_returns')->where('id', $return->id)->update($changes);
+                DB::table('tax_returns')->where('id', $return->id)->update($changes + [
+                    'row_version' => DB::raw('row_version + 1'),
+                    'updated_at' => now(),
+                ]);
+
+                WebhookEventRecorder::captureUpdatedById(TaxReturn::class, $companyId, (int) $return->id);
             }
         }
     }

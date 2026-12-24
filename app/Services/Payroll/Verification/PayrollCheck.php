@@ -41,5 +41,8 @@ final readonly class PayrollCheck
         public ?int $expectedQppEmployeeCents = null,
         public ?int $expectedQpipEmployeeCents = null,
         public ?int $expectedQuebecTaxCents = null,
+        // T4127 / TP-1015.F factor F: deductions (RPP, union dues) that reduce
+        // taxable income each period.
+        public int $deductionsPerPeriodCents = 0,
     ) {}
 }

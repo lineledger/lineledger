@@ -5,11 +5,10 @@ namespace App\Mcp\Tools;
 use App\Enums\Activity;
 use App\Enums\InvoiceStatus;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
-use App\Models\Invoice;
 use App\Models\InvoiceLine;
+use App\Services\Reporting\Reports\InvoiceLineSearch;
 use App\Support\Mcp\DocumentLinePresenter;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Database\Eloquent\Builder;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -21,8 +20,6 @@ class InvoiceLinesTool extends Tool
     protected string $title = 'Search invoice lines';
 
     protected string $description = 'Search the lines of many invoices at once — e.g. "which invoices billed urns this quarter?" or "what did we bill Acme for travel?". Filter by item (name or SKU), customer, line description, account (code or name), and an issue-date window (period or start/end). Returns matching lines newest first (invoice number, date, customer, description, quantity × unit price, amount, tax codes) plus totals: line and invoice counts, quantity, and amount per currency. Only posted, partially paid, and paid invoices are searched unless "status" says otherwise. For one invoice in full, use get-invoice-tool instead. Read-only; never modifies data.';
-
-    private const DEFAULT_STATUSES = [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid];
 
     public function handle(Request $request): Response
     {
@@ -42,22 +39,16 @@ class InvoiceLinesTool extends Tool
         $limit = max(1, min(200, (int) ($request->get('limit') ?? 50)));
         $window = $this->dateWindow($request);
 
-        $base = $this->query($request, $statuses, $window);
+        $search = app(InvoiceLineSearch::class);
+        $base = $search->query([
+            'customer' => (string) $request->get('customer'),
+            'item' => (string) $request->get('item'),
+            'description' => (string) $request->get('description'),
+            'account' => (string) $request->get('account'),
+        ], $statuses, $window);
 
-        $totals = (clone $base)
-            ->join('invoices as totals_invoice', 'totals_invoice.id', '=', 'invoice_lines.invoice_id')
-            ->groupBy('totals_invoice.currency_code')
-            ->selectRaw('totals_invoice.currency_code as currency, COUNT(*) as line_count, COUNT(DISTINCT invoice_lines.invoice_id) as invoice_count, SUM(invoice_lines.line_subtotal_cents) as amount_cents, SUM(invoice_lines.quantity) as quantity')
-            ->toBase()
-            ->get();
-
-        $lines = (clone $base)
-            ->with([...DocumentLinePresenter::RELATIONS, 'invoice.contact'])
-            ->orderByDesc(Invoice::query()->select('invoice_date')->whereColumn('invoices.id', 'invoice_lines.invoice_id')->limit(1))
-            ->orderByDesc('invoice_lines.invoice_id')
-            ->orderBy('invoice_lines.line_order')
-            ->limit($limit)
-            ->get();
+        $totals = $search->totals($base);
+        $lines = $search->lines($base, $limit);
 
         if ($lines->isEmpty()) {
             return Response::text('No invoice lines matched '.$this->describeFilters($request, $statuses, $window).'.');
@@ -98,8 +89,10 @@ class InvoiceLinesTool extends Tool
                 $invoice->contact->display_name ?? 'Unknown customer',
                 $row['description'],
                 $row['quantity'],
-                $presenter->format((int) $line->unit_price_cents),
-                $presenter->format((int) $line->line_subtotal_cents),
+                // On an invoice whose prices include tax the price is the gross
+                // one, while the amount stays the pre-tax figure the totals use.
+                $presenter->format((int) $line->unit_price_cents).($invoice->prices_include_tax ? ' incl. tax' : ''),
+                $presenter->format((int) $line->line_subtotal_cents).($invoice->prices_include_tax ? ' before tax' : ''),
                 $row['tax_codes'] === [] ? 'no tax' : implode(', ', $row['tax_codes']),
                 $row['tax_flags'],
                 $row['item'] !== null && $row['item'] !== $row['description'] ? " | item: {$row['item']}" : '',
@@ -115,51 +108,16 @@ class InvoiceLinesTool extends Tool
     }
 
     /**
-     * @param  list<InvoiceStatus>  $statuses
-     * @param  array{start: string, end: string, label: string}|null  $window
-     * @return Builder<InvoiceLine>
-     */
-    private function query(Request $request, array $statuses, ?array $window): Builder
-    {
-        $customer = trim((string) $request->get('customer'));
-        $item = trim((string) $request->get('item'));
-        $description = trim((string) $request->get('description'));
-        $account = trim((string) $request->get('account'));
-
-        // The line table has no company_id: whereHas('invoice') is what puts
-        // CompanyScope on this query. Keep it unconditional.
-        return InvoiceLine::query()
-            ->whereHas('invoice', function (Builder $q) use ($statuses, $window, $customer): void {
-                $q->whereIn('status', array_map(fn (InvoiceStatus $s): string => $s->value, $statuses));
-
-                if ($window !== null) {
-                    $q->whereBetween('invoice_date', [$window['start'], $window['end']]);
-                }
-
-                if ($customer !== '') {
-                    $q->whereHas('contact', fn (Builder $c) => $this->whereContains($c, 'display_name', $customer));
-                }
-            })
-            ->when($item !== '', fn (Builder $q) => $q->whereHas('item', fn (Builder $i) => $i->where(
-                fn (Builder $w) => $this->whereContains($this->whereContains($w, 'name', $item), 'sku', $item, 'or'),
-            )))
-            ->when($description !== '', fn (Builder $q) => $this->whereContains($q, 'invoice_lines.description', $description))
-            ->when($account !== '', fn (Builder $q) => $q->whereHas('account', fn (Builder $a) => $a->where(
-                fn (Builder $w) => $this->whereContains($w->where('code', $account), 'name', $account, 'or'),
-            )));
-    }
-
-    /**
      * @return list<InvoiceStatus>|string
      */
     private function statuses(mixed $status): array|string
     {
         if ($status === null || $status === '') {
-            return self::DEFAULT_STATUSES;
+            return InvoiceLineSearch::DEFAULT_STATUSES;
         }
 
         if ($status === 'all') {
-            return [InvoiceStatus::Draft, InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid];
+            return InvoiceLineSearch::ALL_STATUSES;
         }
 
         $one = InvoiceStatus::tryFrom((string) $status);

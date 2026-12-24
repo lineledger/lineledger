@@ -231,7 +231,7 @@ new #[Layout('layouts.employee-portal')] #[Title('My time')] class extends Compo
     #[Computed]
     public function monthLabel(): string
     {
-        return $this->monthStart()->format('F Y');
+        return $this->monthStart()->isoFormat('MMMM YYYY');
     }
 
     /**
@@ -351,7 +351,8 @@ new #[Layout('layouts.employee-portal')] #[Title('My time')] class extends Compo
     #[Computed]
     public function items(): Collection
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get();
+        // Time is billed as a sold line; Subtotal, Discount and Payment items can't be.
+        return Item::query()->purchasable()->where('is_active', true)->orderBy('name')->get();
     }
 
     /**
@@ -517,7 +518,7 @@ new #[Layout('layouts.employee-portal')] #[Title('My time')] class extends Compo
     <flux:modal name="my-time-day" class="max-w-md">
         <div class="space-y-4">
             <flux:heading size="lg">
-                {{ $dayDate ? \Carbon\CarbonImmutable::parse($dayDate)->format('l, F j, Y') : '' }}
+                {{ $dayDate ? \Carbon\CarbonImmutable::parse($dayDate)->isoFormat('dddd, LL') : '' }}
             </flux:heading>
 
             <ul class="divide-y divide-border" data-test="day-panel-entries">

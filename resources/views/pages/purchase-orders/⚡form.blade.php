@@ -4,6 +4,8 @@ use App\Actions\Purchasing\SavePurchaseOrder;
 use App\Enums\AccountType;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\LineAmountCheck;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -13,9 +15,11 @@ use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\PurchaseOrder;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -24,9 +28,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Purchase Order')] class extends Component
+new #[Title('Purchase Order')] class extends NumberedDocumentForm
 {
     use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
@@ -72,12 +75,17 @@ new #[Title('Purchase Order')] class extends Component
         return $this->purchaseOrder;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['po_no', PurchaseOrder::class, $this->purchaseOrder];
+    }
+
     public function mount(Company $company, ?PurchaseOrder $purchaseOrder = null): void
     {
         $this->company = $company;
 
         if ($purchaseOrder && $purchaseOrder->exists) {
-            abort_unless($purchaseOrder->effectiveStatus()->isEditable(), 403, 'This purchase order can no longer be edited.');
+            abort_unless($purchaseOrder->effectiveStatus()->isEditable(), 403, __('This purchase order can no longer be edited.'));
 
             $this->purchaseOrder = $purchaseOrder->load('lines');
             $this->contact_id = $purchaseOrder->contact_id;
@@ -108,7 +116,7 @@ new #[Title('Purchase Order')] class extends Component
             ])->all();
         } else {
             $this->po_date = $this->company->currentDateTime()->toDateString();
-            $this->po_no = app(DocumentNumberGenerator::class)->next($company, PurchaseOrder::class, 'po_no', 'PO');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, PurchaseOrder::class, 'po_no', 'PO'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -260,6 +268,10 @@ new #[Title('Purchase Order')] class extends Component
             $unitCents = 0;
         }
 
+        if (! LineAmountCheck::fits($this, $i, (string) $qty, $unitCents)) {
+            $qty = '0';
+        }
+
         $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
         $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
 
@@ -269,7 +281,7 @@ new #[Title('Purchase Order')] class extends Component
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->purchaseOrder));
 
         $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
         $this->lines[$i]['tax'] = $totals['tax_cents'];
@@ -303,12 +315,7 @@ new #[Title('Purchase Order')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_vendor', true)],
-            'po_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('purchase_orders', 'po_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->purchaseOrder?->id),
-            ],
+            'po_no' => $this->numberRules(),
             'po_date' => ['required', 'date'],
             'expected_date' => ['nullable', 'date'],
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
@@ -319,7 +326,7 @@ new #[Title('Purchase Order')] class extends Component
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -330,7 +337,7 @@ new #[Title('Purchase Order')] class extends Component
 
         $this->purchaseOrder = app(SavePurchaseOrder::class)->handle([
             'contact_id' => $validated['contact_id'],
-            'po_no' => $validated['po_no'],
+            'po_no' => $this->numberToSave(),
             'po_date' => $validated['po_date'],
             'expected_date' => $validated['expected_date'] ?: null,
             'ship_to' => $validated['ship_to'] ?: null,
@@ -384,7 +391,7 @@ new #[Title('Purchase Order')] class extends Component
     #[Computed]
     public function itemOptions()
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
+        return Item::query()->purchasable()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
     }
 
     #[Computed]
@@ -517,7 +524,7 @@ new #[Title('Purchase Order')] class extends Component
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
 
@@ -594,6 +601,7 @@ new #[Title('Purchase Order')] class extends Component
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-line-amount-error :index="$i" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
@@ -640,25 +648,25 @@ new #[Title('Purchase Order')] class extends Component
                 </tbody>
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     <tr>
-                        <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
+                        <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                         <td class="px-2 py-2 text-right font-mono" data-test="purchase-order-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="purchase-order-tax-row">
-                            <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
+                            <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
                             <td class="px-2 py-2 text-right font-mono" data-test="purchase-order-tax">{{ number_format($this->totals['tax'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforelse
                     <tr class="text-base">
-                        <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
+                        <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="purchase-order-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>

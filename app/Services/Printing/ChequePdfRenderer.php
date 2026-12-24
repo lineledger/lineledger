@@ -11,6 +11,8 @@ use App\Models\PayrollCheque;
 use App\Support\Contacts\AddressLines;
 use App\Support\Locales;
 use App\Support\Money;
+use App\Support\Payroll\EarningTypeCatalogue;
+use App\Support\Payroll\PayStatementJurisdiction;
 
 /**
  * Renders QuickBooks-style voucher cheques (cheque on top, two stubs below).
@@ -92,19 +94,29 @@ class ChequePdfRenderer
         $line = $cheque->payRunLine;
         $stub = [];
 
+        $showHours = $cheque->company->payStatementSetting('hours')
+            || PayStatementJurisdiction::requires((string) $line->province_of_employment, 'hours', (bool) $cheque->company->payroll_federally_regulated);
+
         foreach ($line->earnings as $earning) {
+            $hours = $line->hoursForEarning($earning);
+
             $stub[] = [
-                'account' => (string) $earning->name,
-                'description' => __('Earning'),
+                'account' => EarningTypeCatalogue::displayName((string) $earning->code, (string) $earning->name),
+                'description' => $showHours && $hours > 0
+                    ? __('Earning').' · '.number_format($hours, 2, '.', ',').' '.__('hrs')
+                    : __('Earning'),
                 'amount' => number_format((int) $earning->amount_cents / 100, 2, '.', ','),
             ];
         }
 
         foreach ([
-            ['CPP', $line->cppEmployeeCents() + $line->cpp2EmployeeCents()],
-            ['EI', $line->eiEmployeeCents()],
-            ['Federal tax', $line->federalTaxCents() + $line->additionalTaxCents()],
-            ['Provincial tax', $line->provincialTaxCents()],
+            [__('CPP'), $line->cppEmployeeCents() + $line->cpp2EmployeeCents()],
+            [__('QPP'), $line->qppEmployeeCents() + $line->qpp2EmployeeCents()],
+            [__('EI'), $line->eiEmployeeCents()],
+            [__('QPIP'), $line->qpipEmployeeCents()],
+            [__('Federal tax'), $line->federalTaxCents() + $line->additionalTaxCents()],
+            [__('Provincial tax'), $line->provincialTaxCents()],
+            [__('Quebec tax'), $line->quebecTaxCents()],
         ] as [$label, $cents]) {
             if ($cents > 0) {
                 $stub[] = ['account' => $label, 'description' => __('Deduction'), 'amount' => '-'.number_format($cents / 100, 2, '.', ',')];

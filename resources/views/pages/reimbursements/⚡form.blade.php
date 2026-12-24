@@ -7,16 +7,21 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
+use App\Livewire\LineAmountCheck;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\TaxCode;
 use App\Actions\Purchasing\SaveBill;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -26,10 +31,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Reimbursement')] class extends Component {
+new #[Title('Reimbursement')] class extends NumberedDocumentForm {
     use AppliesBusinessUse;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -63,12 +67,17 @@ new #[Title('Reimbursement')] class extends Component {
         return $this->bill;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['bill_no', Bill::class, $this->bill];
+    }
+
     public function mount(Company $company, ?Bill $bill = null): void
     {
         $this->company = $company;
 
         if ($bill && $bill->exists) {
-            abort_if($bill->status === BillStatus::Void, 403, 'Voided reimbursements cannot be edited.');
+            abort_if($bill->status === BillStatus::Void, 403, __('Voided reimbursements cannot be edited.'));
             abort_if($bill->bill_type !== BillType::Reimbursement, 404);
 
             $this->bill = $bill->load('lines');
@@ -105,7 +114,7 @@ new #[Title('Reimbursement')] class extends Component {
         } else {
             $this->bill_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->toDateString();
-            $this->bill_no = app(DocumentNumberGenerator::class)->next($company, Bill::class, 'bill_no', 'REIM');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Bill::class, 'bill_no', 'REIM'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -197,6 +206,10 @@ new #[Title('Reimbursement')] class extends Component {
             $unitCents = 0;
         }
 
+        if (! LineAmountCheck::fits($this, $i, (string) $qty, $unitCents)) {
+            $qty = '0';
+        }
+
         $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
         $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
 
@@ -204,7 +217,7 @@ new #[Title('Reimbursement')] class extends Component {
         // is set indirectly.
         $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, null, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, null, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->bill));
 
         // A typed amount per selected tax code wins over that code's calculated
         // tax, mirroring the bill/expense flow. Blank falls back to the
@@ -249,10 +262,11 @@ new #[Title('Reimbursement')] class extends Component {
     {
         $wasPosted = $this->bill?->journal_entry_id !== null;
 
-        $this->persist();
-
         try {
-            $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill);
+            DocumentSave::andPost($this, $this->bill,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'post')) {
                 $this->addError('lines', $e->getMessage());
@@ -275,14 +289,14 @@ new #[Title('Reimbursement')] class extends Component {
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_employee', true)],
-            'bill_no' => ['required', 'string', 'max:40'],
+            'bill_no' => $this->numberRules(),
             'bill_date' => ['required', 'date'],
             'due_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'lines' => ['array', 'min:1'],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -294,7 +308,7 @@ new #[Title('Reimbursement')] class extends Component {
         $this->bill = app(SaveBill::class)->handle([
             'contact_id' => $validated['contact_id'],
             'bill_type' => BillType::Reimbursement->value,
-            'bill_no' => $validated['bill_no'],
+            'bill_no' => $this->numberToSave(),
             'bill_date' => $validated['bill_date'],
             'due_date' => $validated['due_date'],
             'memo' => $validated['memo'] ?: null,
@@ -464,6 +478,7 @@ new #[Title('Reimbursement')] class extends Component {
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Amount') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-line-amount-error :index="$i" />
                             </td>
                             @if ($this->showsBusinessUse())
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">

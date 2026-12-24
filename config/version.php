@@ -18,7 +18,38 @@ return [
 
     'app' => is_file($versionFile)
         ? trim((string) file_get_contents($versionFile))
-        : '1.5.10',
+        : '1.6.0',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Release date
+    |--------------------------------------------------------------------------
+    |
+    | The date on this version's CHANGELOG.md heading, shown under Settings →
+    | About. It is kept here because the Docker image leaves CHANGELOG.md out;
+    | AppVersionTest fails when the two differ.
+    |
+    */
+
+    'released' => '2026-12-24',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Release channel and update check
+    |--------------------------------------------------------------------------
+    |
+    | "channel" is stable or next, and decides which release About compares this
+    | install with. A Droplet sets it with `lineledger channel`. Unset, a release
+    | candidate counts as next and a final release as stable.
+    |
+    | "update_check" lets About ask GitHub for the newest releases. The request
+    | carries nothing about the install, its organizations or its users.
+    |
+    */
+
+    'channel' => env('LINELEDGER_CHANNEL'),
+
+    'update_check' => (bool) env('UPDATE_CHECK_ENABLED', true),
 
     /*
     |--------------------------------------------------------------------------

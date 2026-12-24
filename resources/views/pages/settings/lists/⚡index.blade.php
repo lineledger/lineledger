@@ -185,7 +185,7 @@ new #[Title('All lists')] class extends Component {
 <section class="w-full">
     @include('partials.settings-heading')
 
-    <x-pages::settings.layout :heading="__('All lists')" :subheading="__('Every list your company uses, with links and record counts.')" contentClass="max-w-3xl">
+    <x-pages::settings.layout :heading="__('All lists')" :subheading="__('Every list your organization uses, with links and record counts.')" contentClass="max-w-3xl">
         <div class="overflow-hidden rounded-lg border border-border">
             <ul class="divide-y divide-border">
                 @foreach ($this->rows as $row)

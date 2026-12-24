@@ -65,6 +65,10 @@ class YearEndTaxPrepChecklistPrompt extends Prompt
     {
         $forms = $profile->forms();
 
+        if ($profile->awaitsCharityNumber()) {
+            return '- T3010 registered charity information return. No charity registration number is on file for this company: add it in the organization settings to use the T3010 report.';
+        }
+
         if ($forms === []) {
             return '- No CRA corporate/business return is on file for this company (non-Canadian, or an organization type without a CRA return). Confirm filing obligations with an accountant.';
         }

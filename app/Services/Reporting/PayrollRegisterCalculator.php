@@ -5,6 +5,7 @@ namespace App\Services\Reporting;
 use App\Enums\PayRunStatus;
 use App\Models\Company;
 use App\Models\PayRunLine;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 
 /**
@@ -27,7 +28,7 @@ class PayrollRegisterCalculator
             ->where('pay_run_lines.company_id', $company->id)
             ->whereHas('payRun', fn ($q) => $q
                 ->whereIn('status', self::POSTED)
-                ->whereBetween('pay_date', [$start->toDateString(), $end->toDateString()]))
+                ->whereBetween('pay_date', DateBounds::between($start, $end)))
             ->with(['contact', 'payRun', 'deductions'])
             ->get()
             ->sortBy(fn (PayRunLine $line) => [optional($line->payRun?->pay_date)->toDateString() ?? '', $line->contact->display_name ?? ''])

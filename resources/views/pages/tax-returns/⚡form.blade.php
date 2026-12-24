@@ -4,7 +4,9 @@ use App\Enums\FlatRateTreatment;
 use App\Enums\SalesTaxBucket;
 use App\Enums\TaxReturnAdjustmentKind;
 use App\Enums\TaxReturnStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Cheque;
@@ -27,9 +29,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Tax return')] class extends Component {
+new #[Title('Tax return')] class extends NumberedDocumentForm {
     use GuardsEditLockedForm;
 
     public Company $company;
@@ -90,12 +91,17 @@ new #[Title('Tax return')] class extends Component {
         return $this->taxReturn;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['tax_return_no', TaxReturn::class, $this->taxReturn];
+    }
+
     public function mount(Company $company, ?TaxReturn $tax_return = null): void
     {
         $this->company = $company;
 
         if ($tax_return && $tax_return->exists) {
-            abort_if($tax_return->status !== TaxReturnStatus::Draft, 403, 'Only draft returns can be edited.');
+            abort_if($tax_return->status !== TaxReturnStatus::Draft, 403, __('Only draft returns can be edited.'));
 
             $this->taxReturn = $tax_return;
             $this->tax_agency_id = $tax_return->tax_agency_id;
@@ -116,8 +122,8 @@ new #[Title('Tax return')] class extends Component {
             $defaultStart = $this->company->currentDateTime()->startOfQuarter()->subQuarter();
             $this->period_start = $defaultStart->toDateString();
             $this->period_end = $defaultStart->copy()->endOfQuarter()->toDateString();
-            $this->tax_return_no = app(DocumentNumberGenerator::class)
-                ->next($company, TaxReturn::class, 'tax_return_no', 'TR');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)
+                ->next($company, TaxReturn::class, 'tax_return_no', 'TR'));
         }
     }
 
@@ -304,7 +310,7 @@ new #[Title('Tax return')] class extends Component {
             $gross = $documents->purchaseGrossCents($agency, $line['source_type'], $line['source_id']);
 
             if ($gross !== null && $gross < FlatRateScheme::CAPITAL_GOODS_MINIMUM_CENTS) {
-                $small[] = ['label' => (string) $line['doc_label'], 'gross_cents' => $gross];
+                $small[] = ['label' => \App\Support\Translation\RecordCopy::taxDocument((string) $line['doc_label']), 'gross_cents' => $gross];
             }
         }
 
@@ -407,12 +413,7 @@ new #[Title('Tax return')] class extends Component {
     {
         return $this->validate([
             'tax_agency_id' => ['required', Rule::exists('tax_agencies', 'id')->where('company_id', $this->company->id)],
-            'tax_return_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('tax_returns', 'tax_return_no')
-                    ->where('company_id', $this->company->id)
-                    ->ignore($this->taxReturn?->id),
-            ],
+            'tax_return_no' => $this->numberRules(),
             'period_start' => ['required', 'date'],
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'filing_reference' => ['nullable', 'string', 'max:120'],
@@ -434,7 +435,11 @@ new #[Title('Tax return')] class extends Component {
         ]);
     }
 
-    protected function persistDraft(): TaxReturn
+    /**
+     * Null, with a message, when somebody else has filed or voided the return
+     * since this page was opened.
+     */
+    protected function persistDraft(): ?TaxReturn
     {
         $data = $this->validatedAttributes();
 
@@ -454,6 +459,8 @@ new #[Title('Tax return')] class extends Component {
             ->all() ?? [];
         $data['outside_scheme_journal_line_ids'] = array_values(array_intersect(array_map('intval', $this->outsideSchemeLineIds), $outsideIds));
 
+        $data['tax_return_no'] = $this->numberToSave();
+
         $data['adjustments'] = array_map(fn (array $row) => [
             'kind' => $row['kind'],
             'account_id' => (int) $row['account_id'],
@@ -461,12 +468,22 @@ new #[Title('Tax return')] class extends Component {
             'memo' => $row['memo'] ?? null,
         ], array_values($this->adjustments));
 
-        return $this->taxReturn = app(\App\Actions\Tax\SaveTaxReturn::class)->handle($data, $this->taxReturn);
+        try {
+            return $this->taxReturn = app(\App\Actions\Tax\SaveTaxReturn::class)->handle($data, $this->taxReturn);
+        } catch (PostingValidationException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return null;
+        }
     }
 
     public function saveDraft(): void
     {
         $return = $this->persistDraft();
+
+        if ($return === null) {
+            return;
+        }
 
         Flux::toast(variant: 'success', text: __('Draft saved.'));
         $this->redirectRoute('tax-returns.show', ['company' => $this->company->slug, 'tax_return' => $return->id], navigate: true);
@@ -475,6 +492,10 @@ new #[Title('Tax return')] class extends Component {
     public function fileReturn(TaxReturnFiler $filer): void
     {
         $return = $this->persistDraft();
+
+        if ($return === null) {
+            return;
+        }
 
         try {
             $filed = $filer->file($return, $this->acceptDifference ? $this->acceptedDifferenceCents : null);
@@ -591,7 +612,7 @@ new #[Title('Tax return')] class extends Component {
                             @endif
                             <td class="px-4 py-2 whitespace-nowrap">{{ $line['entry_date']->toDateString() }}</td>
                             <td class="px-4 py-2 font-mono">{{ $line['entry_no'] }}</td>
-                            <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
+                            <td class="px-4 py-2">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</td>
                             <td class="px-4 py-2"><x-tax-return.bucket-badge :bucket="$line['bucket']" /></td>
                             <td class="px-4 py-2 text-right font-mono">{{ number_format($line['amount_cents'] / 100, 2) }}</td>
                         </tr>

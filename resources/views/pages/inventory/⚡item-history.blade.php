@@ -1,8 +1,11 @@
 <?php
 
+use App\Enums\Activity;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockMovement;
+use App\Support\Access\CurrentViewer;
+use App\Support\Text\RecordLabel;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -20,10 +23,21 @@ new #[Title('Item history')] class extends Component {
         $this->item = $item;
     }
 
+    /**
+     * Whether this member may see what the stock is worth (View balance on Stock
+     * on hand). Unit costs go with it: times the quantity, they are the value.
+     */
+    #[Computed]
+    public function seesValue(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Inventory);
+    }
+
     #[Computed]
     public function movements()
     {
         return StockMovement::query()
+            ->with('source')
             ->where('item_id', $this->item->id)
             ->orderByDesc('movement_date')
             ->orderByDesc('id')
@@ -50,7 +64,11 @@ new #[Title('Item history')] class extends Component {
         </div>
         <div class="text-right">
             <flux:heading size="lg" class="font-mono">{{ rtrim(rtrim(number_format((float) $item->qty_on_hand_cached, 4, '.', ''), '0'), '.') }}</flux:heading>
-            <flux:text class="text-muted-foreground">{{ __('on hand @') }} {{ number_format($item->unit_cost_cents_cached / 100, 2) }}/unit</flux:text>
+            @if ($this->seesValue)
+                <flux:text class="text-muted-foreground">{{ __('on hand @') }} {{ number_format($item->unit_cost_cents_cached / 100, 2) }}/{{ __('unit') }}</flux:text>
+            @else
+                <flux:text class="text-muted-foreground">{{ __('On hand') }}</flux:text>
+            @endif
         </div>
     </div>
 
@@ -61,8 +79,10 @@ new #[Title('Item history')] class extends Component {
                     <th class="px-4 py-2 text-left font-medium">{{ __('Date') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('Source') }}</th>
                     <th class="px-4 py-2 text-right font-medium">{{ __('Qty') }}</th>
-                    <th class="px-4 py-2 text-right font-medium">{{ __('Unit cost') }}</th>
-                    <th class="px-4 py-2 text-right font-medium">{{ __('Value') }}</th>
+                    @if ($this->seesValue)
+                        <th class="px-4 py-2 text-right font-medium">{{ __('Unit cost') }}</th>
+                        <th class="px-4 py-2 text-right font-medium">{{ __('Value') }}</th>
+                    @endif
                     <th class="px-4 py-2 text-left font-medium">{{ __('Notes') }}</th>
                 </tr>
             </thead>
@@ -72,7 +92,7 @@ new #[Title('Item history')] class extends Component {
                         <td class="px-4 py-2">{{ $m->movement_date->format('Y-m-d') }}</td>
                         <td class="px-4 py-2 text-muted-foreground">
                             @if ($m->source_type)
-                                {{ class_basename($m->source_type) }} #{{ $m->source_id }}
+                                {{ RecordLabel::for($m->source_type, $m->source, $company) }}
                             @else
                                 {{ __('Manual') }}
                             @endif
@@ -83,12 +103,14 @@ new #[Title('Item history')] class extends Component {
                         <td class="px-4 py-2 text-right font-mono @if ((float) $m->qty_change > 0) text-emerald-600 dark:text-emerald-400 @else text-red-600 dark:text-red-400 @endif">
                             {{ rtrim(rtrim(number_format((float) $m->qty_change, 4, '.', ''), '0'), '.') }}
                         </td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($m->unit_cost_cents / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($m->total_cost_cents / 100, 2) }}</td>
+                        @if ($this->seesValue)
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($m->unit_cost_cents / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($m->total_cost_cents / 100, 2) }}</td>
+                        @endif
                         <td class="px-4 py-2 text-muted-foreground">{{ $m->notes }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ __('No movements yet.') }}</td></tr>
+                    <tr><td colspan="{{ $this->seesValue ? 6 : 4 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No movements yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

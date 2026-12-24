@@ -98,6 +98,31 @@ it('leaves the item in needs_review with no error on the Null OCR path', functio
         ->and($item->suggested_document_type)->toBe('bill');
 });
 
+it('keeps the reason a document could not be read, and says so on the review page', function () {
+    $this->company->forceFill(['settings' => ['inbox' => ['ocr_enabled' => true]]])->save();
+    Http::fake(['*/v1/messages' => Http::response([], 500)]);
+
+    $ocr = new ClaudeReceiptIntelligence(apiKey: 'test-key', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-5');
+    $item = stageInboxItem($this->company, $this->user);
+
+    (new ProcessInboxItem($item->id))->handle($ocr);
+
+    expect($item->refresh()->status)->toBe(InboxItemStatus::NeedsReview)
+        ->and($item->ocr_error)->toBe('http_500');
+
+    Livewire::test('pages::inbox.show', ['company' => $this->company, 'item' => $item])
+        ->assertSee('We could not read this document automatically.');
+});
+
+it('clears the reason an earlier run left when the job runs again', function () {
+    $item = stageInboxItem($this->company, $this->user);
+    $item->forceFill(['ocr_error' => 'http_500'])->save();
+
+    (new ProcessInboxItem($item->id))->handle(new NullReceiptIntelligence);
+
+    expect($item->refresh()->ocr_error)->toBeNull();
+});
+
 it('extracts vendor, amount and date from a faked Claude OCR response', function () {
     config()->set('inbox.ai.enabled', true);
     config()->set('services.anthropic.key', 'test-key');
@@ -407,6 +432,16 @@ it('maps an extracted GST tax line to the company GST tax code', function () {
 
     expect($mapped['taxes'][0]['tax_code_id'])->toBe($gst->id);
 });
+
+it('matches a 15% receipt to the organization\'s own province', function (string $region, string $code) {
+    $this->company->update(['address_region' => $region]);
+
+    $mapped = app(ReceiptTaxMapper::class)->map([
+        'taxes' => [['label' => 'HST', 'rate_bp' => 1500, 'amount_cents' => 1500]],
+    ]);
+
+    expect(TaxCode::query()->findOrFail($mapped['taxes'][0]['tax_code_id'])->code)->toBe($code);
+})->with([['NB', 'HST-NB'], ['NL', 'HST-NL'], ['PE', 'HST-PE']]);
 
 it('extracts subtotal and tax lines from OCR and maps GST to the ITC code', function () {
     config()->set('inbox.ai.enabled', true);

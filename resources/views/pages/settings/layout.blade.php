@@ -3,6 +3,8 @@
 <div class="flex items-start max-md:flex-col">
     <div class="me-10 w-full pb-4 md:w-[220px]">
         <flux:navlist aria-label="{{ __('Settings') }}">
+            {{-- wire:ignore: an update is not a request for this page, so it would drop the highlight. --}}
+            <flux:navlist.item :href="route('about')" :current="request()->routeIs('about')" wire:navigate wire:ignore data-test="nav-about">{{ __('About') }}</flux:navlist.item>
             <flux:navlist.item :href="route('profile.edit')" wire:navigate>{{ __('Profile') }}</flux:navlist.item>
             <flux:navlist.item :href="route('security.edit')" wire:navigate>{{ __('Security') }}</flux:navlist.item>
             <flux:navlist.item :href="route('companies.index')" :current="request()->routeIs('companies.*')" wire:navigate>{{ __('Organizations') }}</flux:navlist.item>
@@ -24,7 +26,7 @@
                     ->where('status', \App\Enums\DataMigrationStatus::InProgress->value)
                     ->exists())
                 @php($listsPermissions = auth()->user()?->permissions($listsCompany))
-                <flux:navlist.group :heading="__('Company')" class="mt-4">
+                <flux:navlist.group :heading="__('This organization')" class="mt-4">
                     @if ($listsPermissions?->canView(\App\Enums\Activity::Users) || $listsPermissions?->canView(\App\Enums\Activity::Invitations) || $listsPermissions?->canView(\App\Enums\Activity::Roles))
                         <flux:navlist.item :href="route('settings.users-and-roles', ['company' => $listsCompany])" :current="request()->routeIs('settings.users-and-roles', 'settings.roles.*')" wire:navigate data-test="nav-users-and-roles">{{ __('Users and roles') }}</flux:navlist.item>
                     @endif
@@ -41,6 +43,9 @@
                     <flux:navlist.item :href="route('settings.currencies', ['company' => $listsCompany])" :current="request()->routeIs('settings.currencies')" wire:navigate>{{ __('Currencies') }}</flux:navlist.item>
                     @if ($listsInventory)
                         <flux:navlist.item :href="route('settings.inventory', ['company' => $listsCompany])" :current="request()->routeIs('settings.inventory')" wire:navigate>{{ __('Inventory') }}</flux:navlist.item>
+                    @endif
+                    @if (config('webhooks.enabled') && $listsPermissions?->canView(\App\Enums\Activity::ApiKeys))
+                        <flux:navlist.item :href="route('settings.webhooks', ['company' => $listsCompany])" :current="request()->routeIs('settings.webhooks')" wire:navigate data-test="nav-webhooks">{{ __('Webhooks') }}</flux:navlist.item>
                     @endif
                     @if ($listsIsOwner)
                         <flux:navlist.item :href="route('settings.backup-and-export', ['company' => $listsCompany])" :current="request()->routeIs('settings.backup-and-export')" wire:navigate>{{ __('Backup & Export') }}</flux:navlist.item>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Accounting\SaveJournalEntry;
 use App\Exceptions\Posting\LinkedJournalEntryException;
 use App\Exceptions\Posting\UnbalancedJournalException;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreJournalEntryRequest;
 use App\Http\Requests\Api\V1\UpdateJournalEntryRequest;
@@ -13,6 +14,7 @@ use App\Models\JournalEntry;
 use App\Services\Posting\JournalPoster;
 use App\Support\Access\ApiViewer;
 use App\Support\Access\PayrollDetail;
+use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -37,14 +39,10 @@ class JournalEntryController extends ApiController
         $query = JournalEntry::query()->with('lines');
 
         $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'date_column' => 'entry_date',
-            'search' => ['entry_no', 'memo'],
+            ...ListConfig::for('journal-entries'),
             // A memo the key can't read can't be searched either: matching it
             // would tell the caller whose pay it is. The number still matches.
             'search_scopes' => ApiViewer::permissions()->seesPayrollDetail() ? [] : ['memo' => fn (Builder $query) => PayrollDetail::withoutPayroll($query)],
-            'sortable' => ['entry_date', 'entry_no', 'id'],
-            'default_sort' => ['entry_date', 'desc'],
         ]);
 
         return JournalEntryResource::collection($this->paginateApi($query, $request));
@@ -106,7 +104,7 @@ class JournalEntryController extends ApiController
         }
 
         if ($journalEntry->isPosted()) {
-            $this->conflict('This entry is already posted.');
+            $this->conflict('This entry is already posted.', ProblemType::AlreadyPosted);
         }
 
         $entry = $this->posting(function () use ($journalEntry): JournalEntry {
@@ -136,7 +134,7 @@ class JournalEntryController extends ApiController
         }
 
         if ($journalEntry->isVoided()) {
-            $this->conflict('Journal entry is already voided.');
+            $this->conflict('Journal entry is already voided.', ProblemType::AlreadyVoided);
         }
 
         if (! $journalEntry->isManualEntry()) {
@@ -161,7 +159,7 @@ class JournalEntryController extends ApiController
     public function void(JournalEntry $journalEntry): JsonResponse
     {
         if ($journalEntry->isVoided()) {
-            $this->conflict('Journal entry is already voided.');
+            $this->conflict('Journal entry is already voided.', ProblemType::AlreadyVoided);
         }
 
         if (! $journalEntry->isManualEntry()) {

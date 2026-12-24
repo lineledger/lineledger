@@ -12,6 +12,9 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
+use App\Support\Accounting\HomeCurrency;
+use App\Support\Deadlines\DeadlineDates;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -46,6 +49,9 @@ use Carbon\CarbonInterface;
  *
  * Every period carries the items behind its totals (`items_in` / `items_out`)
  * so the report can show the rationale for each number.
+ *
+ * Everything is in home-currency cents: a foreign invoice or bill counts for
+ * what the ledger holds for it, at the rate locked on it.
  *
  * Opening cash and the run-rate use only `<= date` reads, and due-date
  * bucketing happens in PHP, so the projection is identical on MySQL and SQLite.
@@ -182,7 +188,7 @@ final class CashflowForecaster
         if ($granularity === 'month') {
             for ($i = 0; $i < $count; $i++) {
                 $start = $i === 0 ? $today : $today->addMonthsNoOverflow($i)->startOfMonth();
-                $ranges[] = ['start' => $start, 'end' => $start->endOfMonth()->startOfDay(), 'label' => $start->format('M Y')];
+                $ranges[] = ['start' => $start, 'end' => $start->endOfMonth()->startOfDay(), 'label' => $start->isoFormat('MMM YYYY')];
             }
 
             return $ranges;
@@ -193,7 +199,7 @@ final class CashflowForecaster
             $ranges[] = [
                 'start' => $start,
                 'end' => $start->addDays(6),
-                'label' => __('Wk of :date', ['date' => $start->format('M j')]),
+                'label' => __('Wk of :date', ['date' => DeadlineDates::short($start)]),
             ];
         }
 
@@ -308,8 +314,12 @@ final class CashflowForecaster
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
+        // Less every posted payment, one dated ahead too: its money is already in
+        // scheduledCashMovements(), on its own date.
+        $balances = HomeCurrency::openBalances($company, $invoices);
+
         foreach ($invoices as $invoice) {
-            $amount = $invoice->balanceCents();
+            $amount = $balances[$invoice->id];
 
             if ($amount <= 0) {
                 continue;
@@ -324,7 +334,7 @@ final class CashflowForecaster
                     'date' => $due->toDateString(),
                     'amount_cents' => $amount,
                     'label' => $label,
-                    'detail' => __('due :date, :days days overdue — not counted', ['date' => $due->isoFormat('MMM D'), 'days' => $daysOverdue]),
+                    'detail' => __('due :date, :days days overdue — not counted', ['date' => DeadlineDates::short($due), 'days' => $daysOverdue]),
                     'kind' => 'invoice',
                 ];
 
@@ -332,7 +342,7 @@ final class CashflowForecaster
             }
 
             $expected = $due->addDays($delayDays);
-            $parts = [__('due :date', ['date' => $due->isoFormat('MMM D')])];
+            $parts = [__('due :date', ['date' => DeadlineDates::short($due)])];
 
             if ($daysOverdue > 0) {
                 $parts[] = __(':days days overdue', ['days' => $daysOverdue]);
@@ -341,7 +351,7 @@ final class CashflowForecaster
             if ($expected->lessThan($today)) {
                 $parts[] = __('counted now');
             } elseif ($delayDays > 0) {
-                $parts[] = __('expected :date (customers typically pay :days days late)', ['date' => $expected->isoFormat('MMM D'), 'days' => $delayDays]);
+                $parts[] = __('expected :date (customers typically pay :days days late)', ['date' => DeadlineDates::short($expected), 'days' => $delayDays]);
             }
 
             $items[] = [
@@ -371,8 +381,11 @@ final class CashflowForecaster
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
+        // Less payments dated ahead, as in openInvoices().
+        $balances = HomeCurrency::openBalances($company, $bills);
+
         foreach ($bills as $bill) {
-            $amount = $bill->balanceCents();
+            $amount = $balances[$bill->id];
 
             if ($amount <= 0) {
                 continue;
@@ -381,7 +394,7 @@ final class CashflowForecaster
             $due = $this->dueDate($bill->due_date, $bill->bill_date);
             $daysOverdue = $due->lessThan($today) ? (int) $due->diffInDays($today) : 0;
             $no = $bill->bill_no ?: ($bill->vendor_reference ?: '#'.$bill->id);
-            $parts = [__('due :date', ['date' => $due->isoFormat('MMM D')])];
+            $parts = [__('due :date', ['date' => DeadlineDates::short($due)])];
 
             if ($daysOverdue > 0) {
                 $parts[] = __(':days days overdue', ['days' => $daysOverdue]);
@@ -423,8 +436,8 @@ final class CashflowForecaster
         $lines = JournalLine::query()
             ->whereIn('account_id', $cashAccountIds)
             ->where('is_posted', true)
-            ->where('entry_date', '>', $today->toDateString())
-            ->where('entry_date', '<=', $horizonEnd->toDateString())
+            ->where('entry_date', '>', DateBounds::through($today))
+            ->where('entry_date', '<=', DateBounds::through($horizonEnd))
             ->with(['journalEntry' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
@@ -457,7 +470,7 @@ final class CashflowForecaster
                 'label' => (string) ($entry->memo ?: $entry->entry_no),
                 'detail' => __(':source dated :date', [
                     'source' => $this->sources->label($entry),
-                    'date' => $date->isoFormat('MMM D'),
+                    'date' => DeadlineDates::short($date),
                 ]),
                 'kind' => 'scheduled',
             ];
@@ -516,7 +529,7 @@ final class CashflowForecaster
         $base = fn () => JournalLine::query()
             ->whereIn('account_id', $trackedIds)
             ->where('is_posted', true)
-            ->where('entry_date', '<=', $today->toDateString());
+            ->where('entry_date', '<=', DateBounds::through($today));
 
         $cleared = (int) $base()
             ->whereNotNull('cleared_at')

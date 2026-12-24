@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Assets\SaveAssetCategory;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreAssetCategoryRequest;
 use App\Http\Requests\Api\V1\UpdateAssetCategoryRequest;
@@ -20,12 +21,7 @@ class AssetCategoryController extends ApiController
     {
         $query = AssetCategory::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['name', 'description'],
-            'sortable' => ['name', 'created_at', 'id'],
-            'default_sort' => ['name', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('asset-categories'));
 
         return AssetCategoryResource::collection($this->paginateApi($query, $request));
     }
@@ -37,14 +33,14 @@ class AssetCategoryController extends ApiController
 
     public function store(StoreAssetCategoryRequest $request): JsonResponse
     {
-        $category = app(SaveAssetCategory::class)->handle($request->validated());
+        $category = $this->writing(fn (): AssetCategory => app(SaveAssetCategory::class)->handle($request->validated()));
 
         return (new AssetCategoryResource($category))->response()->setStatusCode(201);
     }
 
     public function update(UpdateAssetCategoryRequest $request, AssetCategory $assetCategory): AssetCategoryResource
     {
-        $category = app(SaveAssetCategory::class)->handle($request->validated(), $assetCategory);
+        $category = $this->writing(fn (): AssetCategory => app(SaveAssetCategory::class)->handle($request->validated(), $assetCategory));
 
         return new AssetCategoryResource($category);
     }

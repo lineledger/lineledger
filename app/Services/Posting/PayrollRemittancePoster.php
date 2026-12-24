@@ -12,6 +12,7 @@ use App\Models\PayrollRemittance;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Support\Banking\BankLineMemo;
+use App\Support\Text\RecordLabel;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -53,11 +54,11 @@ class PayrollRemittancePoster
             }
 
             if ((int) $remittance->total_cents <= 0) {
-                throw new RuntimeException('Remittance has zero amount; nothing to post.');
+                throw new RuntimeException(__('Remittance has zero amount; nothing to post.'));
             }
 
             if (! $remittance->bank_account_id) {
-                throw new RuntimeException('A bank account is required to record the remittance.');
+                throw new RuntimeException(__('A bank account is required to record the remittance.'));
             }
 
             $entry = JournalEntry::create([
@@ -136,17 +137,17 @@ class PayrollRemittancePoster
             $remittance->loadMissing('journalEntry');
 
             if (! $remittance->journal_entry_id) {
-                throw new RuntimeException('Remittance is not posted.');
+                throw new RuntimeException(__('Remittance is not posted.'));
             }
 
             if ($remittance->status === RemittanceStatus::Void) {
-                throw new RuntimeException('Remittance is already voided.');
+                throw new RuntimeException(__('Remittance is already voided.'));
             }
 
             $this->journalPoster->void(
                 $remittance->journalEntry,
                 $voidDate,
-                "Void of payroll remittance #{$remittance->id}",
+                trim('Void of payroll remittance '.RecordLabel::number($remittance)),
             );
 
             $remittance->forceFill([

@@ -4,7 +4,9 @@ use App\Actions\Payroll\SaveEmployeePayrollProfile;
 use App\Actions\Payroll\SavePayRun;
 use App\Actions\Sales\SaveEstimate;
 use App\Actions\Sales\SaveInvoice;
+use App\Actions\Sso\ConnectSsoIdentity;
 use App\Contracts\CompanyAccess;
+use App\Contracts\HostResolver;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\Activity;
@@ -13,6 +15,7 @@ use App\Enums\CompanyRole;
 use App\Enums\PortalAudience;
 use App\Enums\PredefinedRole;
 use App\Enums\Section;
+use App\Http\Middleware\RequireTwoFactorConfirmation;
 use App\Models\Account;
 use App\Models\BankReconciliation;
 use App\Models\Bill;
@@ -35,14 +38,20 @@ use App\Models\ReportGroupLine;
 use App\Models\Role;
 use App\Models\RolePermission;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Access\PermissionResolver;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\Grant;
+use App\Support\Api\IdempotencyClaims;
+use App\Support\Api\ProblemResponse;
+use App\Support\Api\ProblemType;
 use App\Support\Portal\PortalSession;
+use App\Support\Sso\OidcUser;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -52,9 +61,14 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleRequests\EndpointResolver;
+use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mime\Email;
 use Tests\Support\Access\ReadOnlyCompanies;
+use Tests\Support\Api\WatchApiWriteLocks;
+use Tests\Support\OpenApi\ValidateAgainstOpenApi;
+use Tests\Support\Sso\FakeOidcProvider;
+use Tests\Support\Webhooks\FakeHostResolver;
 use Tests\TestCase;
 
 /*
@@ -71,6 +85,44 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+/*
+| Every /api/v1 request and response made by a test under Feature/Api/V1 is
+| checked against the served OpenAPI spec (Tests\Support\OpenApi). A mismatch
+| fails the test with the method, path, status and JSON pointer. A test that is
+| deliberately off-spec calls skipOpenApiValidation('why').
+*/
+pest()->beforeEach(function () {
+    ValidateAgainstOpenApi::reset();
+    IdempotencyClaims::$unstamped = [];
+    app('router')->prependMiddlewareToGroup('api', ValidateAgainstOpenApi::class);
+    app('router')->prependMiddlewareToGroup('api', WatchApiWriteLocks::class);
+    WatchApiWriteLocks::watch();
+})->afterEach(function () {
+    $violations = ValidateAgainstOpenApi::violations();
+    ValidateAgainstOpenApi::reset();
+
+    if ($violations !== []) {
+        throw new ExpectationFailedException("The API's traffic doesn't match its OpenAPI spec:\n- ".implode("\n- ", array_unique($violations)));
+    }
+
+    // A POST that succeeded without its write transaction stamping the
+    // Idempotency-Key claim (IdempotencyClaims::markCommitted()) would let a
+    // retry after a crash run twice: route the write through posting().
+    $unstamped = IdempotencyClaims::$unstamped;
+    IdempotencyClaims::$unstamped = [];
+
+    if ($unstamped !== []) {
+        throw new ExpectationFailedException("API writes that succeeded outside a stamped transaction (use ApiController::posting()):\n- ".implode("\n- ", array_unique($unstamped)));
+    }
+
+    // An API write takes its turn: its transaction begins with its
+    // organization's lock (OrganizationWriteLock). Two at once could otherwise
+    // deadlock, or number two documents alike.
+    if (WatchApiWriteLocks::violations() !== []) {
+        throw new ExpectationFailedException("API requests that didn't lock their organization as they should:\n- ".implode("\n- ", WatchApiWriteLocks::violations()));
+    }
+})->in('Feature/Api/V1');
 
 /*
 |--------------------------------------------------------------------------
@@ -351,6 +403,74 @@ function claimLinesForReconciliation(BankReconciliation $rec, JournalEntry $entr
     ]);
 
     $rec->forceFill(['marked_line_ids' => array_values(array_unique([...$rec->markedLineIds(), ...$ids]))])->save();
+}
+
+/**
+ * Teach the outbound address guard's stand-in resolver some host names, so a
+ * webhook test never touches the network. `hooks.example.com` always resolves
+ * to a public address. Returns the resolver, which records what was looked up.
+ *
+ * @param  array<string, list<string>>  $hosts  name => addresses
+ */
+function fakeWebhookDns(array $hosts = []): FakeHostResolver
+{
+    $resolver = app(HostResolver::class);
+
+    if (! $resolver instanceof FakeHostResolver) {
+        $resolver = new FakeHostResolver;
+        app()->instance(HostResolver::class, $resolver);
+    }
+
+    $resolver->hosts = $hosts + $resolver->hosts + ['hooks.example.com' => ['93.184.216.34']];
+
+    return $resolver;
+}
+
+/**
+ * An active webhook endpoint for $company, subscribed to everything unless
+ * told otherwise. Written without going through the save action, so a test
+ * can set any state (a status, a run of failures). It is set up by the
+ * organization's owner (one is added if it has none), since an endpoint is
+ * only sent what whoever set it up may read.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeWebhookEndpoint(Company $company, array $attributes = []): WebhookEndpoint
+{
+    if (! array_key_exists('created_by_user_id', $attributes) && ! array_key_exists('created_by_api_key_id', $attributes)) {
+        $owner = $company->owner();
+
+        if ($owner === null) {
+            $owner = User::factory()->create(['email_verified_at' => now()]);
+            $company->members()->attach($owner, ['role' => CompanyRole::Owner->value]);
+        }
+
+        $attributes['created_by_user_id'] = $owner->id;
+    }
+
+    $endpoint = new WebhookEndpoint;
+
+    $endpoint->forceFill($attributes + [
+        'company_id' => $company->id,
+        'updated_by_user_id' => $attributes['created_by_user_id'] ?? null,
+        'updated_by_api_key_id' => $attributes['created_by_api_key_id'] ?? null,
+        'url' => 'https://hooks.example.com/lineledger',
+        'secret' => 'whsec_test',
+        'events' => ['*'],
+    ])->saveQuietly();
+
+    WebhookEventRecorder::forget($company->id);
+
+    return $endpoint->refresh();
+}
+
+/**
+ * Hand the webhook events recorded so far to delivery, as the end of a request
+ * or job does. For tests that change records without making a request.
+ */
+function flushWebhookEvents(): void
+{
+    app(WebhookEventRecorder::class)->flush();
 }
 
 /**
@@ -849,6 +969,60 @@ function paymentRateForeignBill(Contact $vendor, int $foreignCents, string $rate
 }
 
 /**
+ * Turn off the OpenAPI traffic check for the rest of this test. Only for
+ * traffic that is off-spec on purpose; every call is listed in the PR that adds it.
+ */
+function skipOpenApiValidation(string $reason): void
+{
+    ValidateAgainstOpenApi::skip($reason);
+}
+
+/**
+ * Assert an /api/v1 error is exactly the problem object for $type: type URI,
+ * title, status, detail, and v1's message equal to detail, plus any extension
+ * members (errors, blockers). Nothing else may appear.
+ *
+ * @param  array<string, mixed>  $extensions
+ */
+function assertApiProblem(TestResponse $response, ProblemType $type, int $status, string $detail, array $extensions = []): void
+{
+    $response->assertStatus($status)->assertExactJson([
+        'type' => ProblemResponse::typeUri($type),
+        'title' => $type->title(),
+        'status' => $status,
+        'detail' => $detail,
+        'message' => $detail,
+    ] + $extensions);
+}
+
+/**
+ * An account connected to FakeOidcProvider's identity with $subject — for the
+ * single sign-on tests.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function connectedSsoUser(array $attributes = [], string $subject = 'subject-1'): User
+{
+    $user = User::factory()->create($attributes);
+    app(ConnectSsoIdentity::class)->handle($user, new OidcUser(FakeOidcProvider::ISSUER, FakeOidcProvider::CLIENT_ID, $subject), 'test');
+
+    return $user;
+}
+
+/**
+ * A signed-in site admin with two-factor on, freshly confirmed, as the single
+ * sign-on admin page and connecting from Settings → Security require.
+ */
+function ssoAdmin(): User
+{
+    $admin = User::factory()->siteAdmin()->withTwoFactor()->create();
+    test()->actingAs($admin);
+    session([RequireTwoFactorConfirmation::CONFIRMED_AT => now()->timestamp, 'auth.password_confirmed_at' => now()->timestamp]);
+
+    return $admin;
+}
+
+/**
  * A pending $100.00 estimate for a customer of $company, built through
  * SaveEstimate. Binds the company as current (and leaves it bound).
  *
@@ -899,4 +1073,18 @@ function deliveredEmail(object $notification): Email
     Notification::route('mail', ['buyer@client.test'])->notifyNow($notification);
 
     return $transport->messages()->last()->getOriginalMessage();
+}
+
+/**
+ * A `metadata` map in the order of its keys, to compare two: the API doesn't
+ * promise an order, and MySQL keeps a JSON object's keys in one of its own.
+ *
+ * @param  array<string, string>  $map
+ * @return array<string, string>
+ */
+function byKey(array $map): array
+{
+    ksort($map, SORT_STRING);
+
+    return $map;
 }

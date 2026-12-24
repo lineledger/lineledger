@@ -9,6 +9,7 @@ use App\Models\ReceiptApplication;
 use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 
 /**
@@ -55,8 +56,8 @@ final class AverageDaysToPaidDetector implements InsightDetector
             ->where('invoices.company_id', $company->id)
             ->whereNull('invoices.deleted_at')
             ->whereRaw('invoices.total_cents - invoices.amount_paid_cents - invoices.reconciled_cents = 0')
-            ->where('customer_receipts.receipt_date', '>', $priorFloor)
-            ->where('customer_receipts.receipt_date', '<=', $windowEnd)
+            ->where('customer_receipts.receipt_date', '>', DateBounds::through($priorFloor))
+            ->where('customer_receipts.receipt_date', '<=', DateBounds::through($windowEnd))
             ->toBase()
             ->get([
                 'receipt_applications.invoice_id as settled_invoice_id',

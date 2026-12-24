@@ -13,7 +13,6 @@ use App\Services\Posting\JournalPoster;
 use App\Support\Accounting\ForeignJournalLines;
 use App\Support\Currency;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -96,7 +95,11 @@ final class SaveJournalEntry
                 ]);
             }
 
-            $entry->lines()->delete();
+            $this->poster->clearLines($entry);
+            // Lines are rewritten without touching the header: move its version.
+            if (! $entry->wasRecentlyCreated) {
+                $entry->bumpRowVersion();
+            }
 
             $order = 0;
             foreach ($lines as $i => $line) {
@@ -221,10 +224,6 @@ final class SaveJournalEntry
         try {
             return $this->exchangeRates->rateFor($company, $currency, $date);
         } catch (MissingExchangeRateException) {
-            return null;
-        } catch (HttpClientException $e) {
-            report($e);
-
             return null;
         }
     }

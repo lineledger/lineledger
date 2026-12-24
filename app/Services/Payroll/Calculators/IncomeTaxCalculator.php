@@ -17,10 +17,14 @@ use App\Support\Payroll\RoundingPolicy;
  * calls this calculator twice (with and without the lump) and withholds the
  * annual-tax DELTA from the bonus — see PayrollDeductionEngine.
  *
- * v1 notes: the provincial low-income tax reduction (factor S) is applied for
- * British Columbia (see taxReduction()); Ontario's factor S — which sits after
- * the surtax and uses a dependant amount (Y) not yet modelled — is still
- * omitted and slightly over-withholds (a safe direction).
+ * Provincial (and Quebec) tax is on its own taxable income, which differs from
+ * the federal one only when a pay item is taxable, or deducted before tax, on one
+ * side alone.
+ *
+ * The provincial low-income tax reduction (factor S) is applied for British
+ * Columbia (see taxReduction()) and, from 2027, for Ontario (see
+ * ontarioTaxReduction()). Ontario's dependant amount (Y) isn't modelled, so an
+ * employee who claims dependants for it is over-withheld (a safe direction).
  *
  * Personal credits (K1, K1P, and the Quebec line 10 credit) come from the TD1
  * total claim the way T4127 Chapter 2 reads it: a $0 claim is claim code 0 (no
@@ -44,6 +48,9 @@ class IncomeTaxCalculator
         int $qpipEmployeePerPeriodCents = 0, // employee QPIP for the Quebec credit (0 for ROC)
         bool $incomeTaxExempt = false,       // status-Indian / treaty exempt employment
         int $annualLumpCents = 0,            // bonus-method lump added to A AFTER annualization (B + YTD bonuses)
+        ?int $provincialPeriodIncomeCents = null, // provincial taxable income less F and enhanced CPP; null = the federal figure
+        ?int $provincialAnnualLumpCents = null,   // provincial bonus-method lump; null = the federal lump
+        int $baseCppMaxAdjustmentCents = 0,       // K2R/K2RQ/K2RP: change to the creditable base CPP/QPP maximum after a move to or from Quebec
     ): IncomeTaxResult {
         $p = $payPeriodsPerYear;
         $isQuebec = $c->isQuebec();
@@ -51,12 +58,14 @@ class IncomeTaxCalculator
         // A — annualized taxable income (enhanced CPP/QPP and F are deductible).
         // A bonus-method lump is one-time income: it joins A without being
         // multiplied by the number of periods.
-        $a = $p * ($taxableIncomePeriodCents - $deductionsPerPeriodCents - $enhancedCppPerPeriodCents) - $annualDeductionsCents + $annualLumpCents;
-        $a = max(0, $a);
+        $periodIncome = $taxableIncomePeriodCents - $deductionsPerPeriodCents - $enhancedCppPerPeriodCents;
+        $a = max(0, $p * $periodIncome - $annualDeductionsCents + $annualLumpCents);
+        // The same for provincial or Quebec tax.
+        $aProv = max(0, $p * ($provincialPeriodIncomeCents ?? $periodIncome) - $annualDeductionsCents + ($provincialAnnualLumpCents ?? $annualLumpCents));
 
         // Credit bases shared by the federal and provincial/Quebec credits
         // (annualized, capped). QPIP is included only for Quebec (0 elsewhere).
-        $annualBaseCpp = min($p * $baseCppPerPeriodCents, $this->baseCppAnnualMaxCents($c));
+        $annualBaseCpp = min($p * $baseCppPerPeriodCents, $this->baseCppAnnualMaxCents($c) + $baseCppMaxAdjustmentCents);
         $annualEi = min($p * $eiPerPeriodCents, $c->eiMaxPremiumCents());
         $annualQpip = min($p * $qpipEmployeePerPeriodCents, RoundingPolicy::centsTimesRate($c->qpipMaxInsurableCents(), $c->qpipEmployeeRate()));
         $cppEiCreditBase = $annualBaseCpp + $annualEi + $annualQpip;
@@ -78,10 +87,10 @@ class IncomeTaxCalculator
         if ($isQuebec) {
             // Quebec "deduction for workers" reduces income before the bracket tax.
             $workerDeduction = min(
-                RoundingPolicy::centsTimesRate($a, $c->quebecWorkerDeductionRate()),
+                RoundingPolicy::centsTimesRate($aProv, $c->quebecWorkerDeductionRate()),
                 $c->quebecWorkerDeductionMaxCents(),
             );
-            $aQc = max(0, $a - $workerDeduction);
+            $aQc = max(0, $aProv - $workerDeduction);
             $t4Basic = $this->bracketTax($aQc, $c->provincialBrackets());
             // Quebec non-refundable credits at the lowest Quebec rate (14%): ONLY
             // the employee's personal amount (line 10 of TP-1015.3-V, see
@@ -94,18 +103,23 @@ class IncomeTaxCalculator
             $kQc = RoundingPolicy::centsTimesRate($quebecPersonalAmount, $c->provincialLowestRate());
             $provincialAnnual = max(0, $t4Basic - $kQc);
         } else {
-            $t4Basic = $this->bracketTax($a, $c->provincialBrackets());
+            $t4Basic = $this->bracketTax($aProv, $c->provincialBrackets());
             // K1P — provincial personal credit, from TCP (provincialTotalClaim()).
-            $tcp = $this->provincialTotalClaim($c, $provincialClaimCents, $c->provincialBpaForIncome($a));
+            $tcp = $this->provincialTotalClaim($c, $provincialClaimCents, $c->provincialBpaForIncome($aProv));
             $k1p = RoundingPolicy::centsTimesRate($tcp, $c->provincialLowestRate());
             $k2p = RoundingPolicy::centsTimesRate($cppEiCreditBase, $c->provincialLowestRate());
+            // K4P — Yukon's credit for the Canada employment amount (0 elsewhere).
+            $k4p = RoundingPolicy::centsTimesRate(min($aProv, $c->provincialEmploymentAmountMaxCents()), $c->provincialLowestRate());
             // Factor S — provincial low-income tax reduction (BC). Subtracted with
             // the credits here, which is correct for provinces with no surtax.
-            $s = $this->taxReduction($c, $a, $t4Basic);
-            $provincialBasic = max(0, $t4Basic - $k1p - $k2p - $s);
+            $s = $this->taxReduction($c, $aProv, $t4Basic);
+            $provincialBasic = max(0, $t4Basic - $k1p - $k2p - $k4p - $s);
             $surtax = $this->surtax($provincialBasic, $c->provincialSurtax());
-            $healthPremium = $this->healthPremium($a, $c->provincialHealthPremium());
-            $provincialAnnual = $provincialBasic + $surtax + $healthPremium;
+            $healthPremium = $this->healthPremium($aProv, $c->provincialHealthPremium());
+            // Ontario's factor S comes off T4 + V1 and never touches the health premium.
+            $provincialAnnual = $provincialBasic + $surtax
+                - $this->ontarioTaxReduction($c, $provincialBasic + $surtax)
+                + $healthPremium;
         }
 
         // Income-tax-exempt employment (status-Indian / treaty): withhold no income
@@ -133,21 +147,29 @@ class IncomeTaxCalculator
     }
 
     /**
-     * Tax for an annual income using a bracket table [[up_to_cents|null, rate]].
-     * The CRA constant K is derived from the bracket edges (K_b = Σ edge_i ×
-     * (rate_{i+1} − rate_i)) so it can never drift from the rates.
+     * Tax for an annual income using a bracket table [[up_to_cents|null, rate,
+     * k_cents?]]. With no published constant, K is derived from the bracket
+     * edges (K_b = Σ edge_i × (rate_{i+1} − rate_i)); with one (2027 onward) the
+     * published K is used as printed.
      *
-     * @param  array<int, array{0: int|null, 1: string}>  $brackets
+     * @param  array<int, array{0: int|null, 1: string, 2?: int}>  $brackets
      */
     private function bracketTax(int $aCents, array $brackets): int
     {
         $k = '0';
 
-        foreach ($brackets as $i => [$upTo, $rate]) {
+        foreach ($brackets as $i => $bracket) {
+            [$upTo, $rate] = $bracket;
             $isTop = $upTo === null;
 
             if ($isTop || $aCents <= $upTo) {
-                $tax = bcsub(bcmul((string) $aCents, $rate, 8), $k, 8);
+                // A table that carries the published constant (T4127 Table 8.1
+                // K/KP, Revenu Québec's "constant") uses it as printed: CRA and
+                // Revenu Québec round it to whole dollars, so the official
+                // formulas, PDOC and WebRAS differ from the exact value by cents.
+                // Older tables have none and keep the constant derived below.
+                $constant = isset($bracket[2]) ? (string) $bracket[2] : $k;
+                $tax = bcsub(bcmul((string) $aCents, $rate, 8), $constant, 8);
 
                 return max(0, RoundingPolicy::roundBcToCents($tax));
             }
@@ -271,7 +293,11 @@ class IncomeTaxCalculator
     }
 
     /**
-     * @param  array<int, array{0: int, 1: string}>|null  $brackets  [threshold_tax_cents, marginal_rate]
+     * Factor V1, the provincial surtax (Ontario). The tiers add: each rate
+     * applies to the basic provincial tax above its own threshold, as in T4127's
+     * V1 = 0.20 × (T4 − t1) + 0.36 × (T4 − t2) when T4 > t2.
+     *
+     * @param  array<int, array{0: int, 1: string}>|null  $brackets  [threshold_tax_cents, rate]
      */
     private function surtax(int $basicTaxCents, ?array $brackets): int
     {
@@ -297,9 +323,8 @@ class IncomeTaxCalculator
      * Returns 0 when the province/period defines no reduction.
      *
      * NOTE: the caller subtracts this alongside K1P/K2P, which is correct for
-     * British Columbia (no surtax). Ontario applies its reduction after the
-     * surtax and uses a dependant amount (Y) not yet modelled — when Ontario is
-     * given a 'tax_reduction', handle it in the surtax path, not here.
+     * British Columbia (no surtax). Ontario's comes after the surtax and has its
+     * own rule: ontarioTaxReduction().
      */
     private function taxReduction(PayrollConstantSet $c, int $aCents, int $basicTaxCents): int
     {
@@ -316,6 +341,24 @@ class IncomeTaxCalculator
         }
 
         return min($basicTaxCents, max(0, $amount));
+    }
+
+    /**
+     * Factor S for Ontario: the lesser of (i) T4 + V1 and (ii) 2 × (S2 + Y) less
+     * T4 + V1, never negative. It wipes out the tax up to S2, then shrinks to
+     * nothing at twice S2. Y, the amount for dependants on Form TD1ON, isn't
+     * modelled and counts as 0 (T4127: any over-deduction is settled on the
+     * employee's return).
+     */
+    private function ontarioTaxReduction(PayrollConstantSet $c, int $taxWithSurtaxCents): int
+    {
+        $basicAmount = $c->ontarioTaxReductionCents();
+
+        if ($basicAmount === null) {
+            return 0;
+        }
+
+        return max(0, min($taxWithSurtaxCents, 2 * $basicAmount - $taxWithSurtaxCents));
     }
 
     /**

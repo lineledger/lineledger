@@ -2,6 +2,7 @@
 
 use App\Enums\CompanyRestoreStatus;
 use App\Jobs\RestoreCompanyDataJob;
+use App\Models\Company;
 use App\Models\CompanyRestore;
 use App\Services\Restore\BundleInspector;
 use App\Services\Restore\Exceptions\BundleValidationException;
@@ -48,6 +49,12 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
     /** Error string surfaced when BundleInspector rejects the bundle. */
     public ?string $uploadError = null;
 
+    /** Only site admins may, on some installations (CompanyPolicy::create()). */
+    public function mount(): void
+    {
+        $this->authorize('create', Company::class);
+    }
+
     /**
      * Validate + inspect the uploaded ZIP, then create the CompanyRestore row
      * in `Ready` state. On BundleValidationException we keep the user on the
@@ -56,6 +63,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
      */
     public function inspect(BundleInspector $inspector): void
     {
+        $this->authorize('create', Company::class);
+
         $this->uploadError = null;
 
         $this->validate([
@@ -121,6 +130,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
      */
     public function confirm(): void
     {
+        $this->authorize('create', Company::class);
+
         abort_if($this->restoreId === null, 422);
 
         $restore = $this->ownRestore();
@@ -198,7 +209,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
     }
 
     /**
-     * Bail to the new company's dashboard once the restore completes.
+     * Bail to the new company's dashboard once the restore completes, unless
+     * there is something about it to read first.
      */
     public function maybeRedirect(): mixed
     {
@@ -206,7 +218,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
 
         if ($restore !== null
             && $restore->status === CompanyRestoreStatus::Completed
-            && $restore->company_id !== null) {
+            && $restore->company !== null
+            && ! $restore->hasNotes()) {
             return $this->redirectRoute(
                 'dashboard',
                 ['company' => $restore->company->slug],
@@ -259,7 +272,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
     <div class="mb-6">
         <flux:heading size="xl" level="1">{{ __('Restore from backup') }}</flux:heading>
         <flux:text>
-            {{ __('Upload a backup ZIP exported from another LineLedger instance to create a new company on this one.') }}
+            {{ __('Upload a backup ZIP exported from another LineLedger instance to create a new organization on this one.') }}
         </flux:text>
     </div>
 
@@ -334,12 +347,12 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
         <div class="rounded-lg border border-border bg-card p-6">
             <flux:heading size="lg">{{ __('Bundle ready to restore') }}</flux:heading>
             <flux:text class="mb-4">
-                {{ __('Confirm the details below to start the restore. A brand-new company will be created and you will be its Owner.') }}
+                {{ __('Confirm the details below to start the restore. A brand-new organization will be created and you will be its Owner.') }}
             </flux:text>
 
             <dl class="mb-5 space-y-2 text-sm" data-test="restore-preview-summary">
                 <div class="flex justify-between border-b border-border pb-2">
-                    <dt class="text-muted-foreground">{{ __('Source company') }}</dt>
+                    <dt class="text-muted-foreground">{{ __('Source organization') }}</dt>
                     <dd class="font-medium">
                         {{ $preview['company']['name'] ?? '—' }}
                         @if (! empty($preview['company']['slug']))
@@ -385,7 +398,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                             <tbody>
                                 @foreach ($byGroup as $group => $count)
                                     <tr class="border-t first:border-t-0 border-border">
-                                        <td class="px-3 py-2 text-muted-foreground">{{ ucfirst((string) $group) }}</td>
+                                        <td class="px-3 py-2 text-muted-foreground">{{ \App\Support\Translation\RecordCopy::backupGroup((string) $group) }}</td>
                                         <td class="px-3 py-2 text-right font-medium">{{ number_format((int) $count) }}</td>
                                     </tr>
                                 @endforeach
@@ -478,7 +491,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
 
             @if ($restore?->isInFlight())
                 <flux:text class="mt-3">
-                    {{ __('We are unpacking your bundle and rebuilding the company. This page updates automatically — large bundles may take several minutes.') }}
+                    {{ __('We are unpacking your bundle and rebuilding the organization. This page updates automatically — large bundles may take several minutes.') }}
                 </flux:text>
             @endif
 
@@ -486,16 +499,61 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                 <flux:callout variant="success" icon="check-circle" class="mt-4">
                     <flux:callout.heading>{{ __('All done') }}</flux:callout.heading>
                     <flux:callout.text>
-                        {{ __('Redirecting you to the new company dashboard…') }}
+                        @if ($restore->hasNotes())
+                            {{ __('Your new organization is ready. Before you start:') }}
+                        @else
+                            {{ __('Redirecting you to the new organization dashboard…') }}
+                        @endif
                     </flux:callout.text>
                 </flux:callout>
+
+                @if ($restore->pausedScheduledWork() !== [])
+                    <flux:callout variant="warning" icon="pause-circle" class="mt-4" data-test="restore-schedules-paused">
+                        <flux:callout.heading>{{ __('Some scheduled work is paused') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            @if ($restore->step_results['_schedules']['already_here'] ?? false)
+                                {{ __('This organization was already on this installation, so these are paused in the copy. Otherwise both would run them, and your customers could get the same email twice. When the copy should take over, turn each one on from its own page:') }}
+                            @else
+                                {{ __('These were paused when the backup was made, and still are. Turn each one on from its own page:') }}
+                            @endif
+                            @include('pages.companies.partials.scheduled-work', ['works' => $restore->pausedScheduledWork()])
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($restore->liveScheduledWork() !== [])
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mt-4" data-test="restore-schedules-live">
+                        <flux:callout.heading>{{ __('Scheduled work is live') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            {{ __('These run on their own in the new organization from now on. If the original is still in use anywhere, turn them off in one of the two, or your customers could get the same email twice:') }}
+                            @include('pages.companies.partials.scheduled-work', ['works' => $restore->liveScheduledWork()])
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($restore->failedCorrections() !== [])
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mt-4" data-test="restore-corrections-failed">
+                        <flux:callout.heading>{{ __('Some older data still needs an update') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            {{ __('Everything in the backup was restored, but it comes from an older version, and not every correction newer versions make to older data worked. The next upgrade tries again. Ask whoever runs this installation to run it now, before you work in this organization.') }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($restore->hasNotes() && $restore->company !== null)
+                    <div class="mt-4">
+                        <flux:button variant="primary" :href="route('dashboard', ['company' => $restore->company->slug])" wire:navigate data-test="restore-open">
+                            {{ __('Open the organization') }}
+                        </flux:button>
+                    </div>
+                @endif
             @endif
 
             @if ($restore?->isFailed())
                 <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="restore-failed">
                     <flux:callout.heading>{{ __('Something went wrong') }}</flux:callout.heading>
                     <flux:callout.text>
-                        {{ $restore->error_message ?? __('The restore could not be completed.') }}
+                        {{ \App\Support\Locales::name($restore->error_message) ?: __('The restore could not be completed.') }}
                     </flux:callout.text>
                 </flux:callout>
 

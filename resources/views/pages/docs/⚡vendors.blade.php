@@ -15,7 +15,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Purchases → Vendors from the sidebar to see the list. Each row shows the vendor’s Open balance — their Accounts Payable balance, the same figure the AP Aging report and their AP statement show. Select the vendor’s Name to open the Vendor Activity report, which lists every posted transaction with them, or select the Open balance to open their AP statement. Both drills live in Reports, so a teammate without Reports access sees plain text instead of links.') }}
+            {{ __('Open Purchases → Vendors from the sidebar to see the list. Each row shows the vendor’s Open balance — their Accounts Payable balance, the same figure the AP Aging report and their AP statement show. Select the vendor’s Name to open the Vendor Activity report, which lists every posted transaction with them, or select the Open balance to open their AP statement. Both drills live in Reports, so a teammate without Reports access sees plain text instead of links.') }} {{ __('The Open balance column shows only to someone whose role has View balance on vendors.') }}
         </flux:text>
 
         <x-docs.figure
@@ -52,9 +52,9 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Fields worth setting') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.') }}</li>
+            <li>{{ __('Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead. A vendor who is also a customer has one number for both, so changing it here changes their customer number.') }}</li>
             <li>{{ __('Default terms and Default tax codes — prefill the due date and each line’s tax on new bills (up to two codes, such as GST and QST), so a recurring supplier takes two clicks instead of ten. Default expense account — fills in the account on any line that has none when you pick this vendor on a bill, expense, cheque, purchase order, vendor credit or recurring bill, along with the vendor’s default taxes. It never replaces an account already on a line. The app also proposes it when an imported bank statement line is matched to this vendor.') }}</li>
-            <li>{{ __('Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See') }}
+            <li>{{ __('Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has a bill, vendor credit or payment, drafts included. See') }}
                 <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}</li>
             <li>{{ __('Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms.') }}</li>
         </ul>
@@ -62,7 +62,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/vendors/vendor-form-details.png') }}"
             alt="{{ __('The Edit vendor dialog scrolled to Account no., Default expense account, Currency, and the Track for T4A switch with the Business number / SIN field revealed') }}"
-            caption="{{ __('The vendor dialog. Account no. prefills payment memos; Currency locks once the vendor has posted transactions; Track for T4A reveals the Business number / SIN field.') }}"
+            caption="{{ __('The vendor dialog. Account no. prefills payment memos; Currency locks once the vendor has a bill, vendor credit or payment; Track for T4A reveals the Business number / SIN field.') }}"
         />
 
         <x-docs.callout type="note" heading="{{ __('Contractor tax tracking (T4A and 1099)') }}">
@@ -152,9 +152,9 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Print — opens a printable PDF copy of the bill in a new tab, on the Paper size set under Settings → Organizations.') }}</li>
-            <li>{{ __('Edit — reopens the bill form. On a posted bill the button reads Save changes, and saving reposts the same journal entry in place; no new entry, no void-and-replace.') }}</li>
+            <li>{{ __('Edit — reopens the bill form. On a posted bill the button reads Save changes, and saving reposts the same journal entry in place; no new entry, no void-and-replace. The total can’t go below what payments have already applied to the bill.') }} {{ __('The vendor can be changed to another one who uses the same currency, as long as no payment is applied to the bill: take it off those payments first.') }}</li>
             <li>{{ __('Duplicate — starts a new bill for the same vendor with the same terms, memo, and lines, dated today with the next Bill #. Handy for a supplier who sends the same bill every month.') }}</li>
-            <li>{{ __('Close settled balance — appears only when a journal entry has already paid down the bill’s balance in the ledger (typical after a migration). It closes the bill without posting anything new.') }}</li>
+            <li>{{ __('Close settled balance — appears only when a journal entry has already paid down the bill’s balance in the ledger (typical after a migration). It closes the bill without posting anything new.') }} {{ __('If the credit that settled it is later made smaller or taken away, the bill opens again by as much as the ledger no longer covers.') }}</li>
             <li>{{ __('Void — reverses the ledger entry (and any stock received) and keeps the voided bill on file.') }}</li>
             <li>{{ __('Delete — removes the bill and its journal entry as if it was never entered; see the warning below.') }}</li>
         </ul>
@@ -166,7 +166,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning">
-            {{ __('To cancel a posted bill but keep it on file, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill for your audit trail. A voided bill cannot be edited. If it should never have been entered, delete it instead (see Deleting a transaction in the Accounting guide); a bill with payments applied has to lose those first.') }}
+            {{ __('To cancel a posted bill but keep it on file, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill for your audit trail. A voided bill cannot be edited. If it should never have been entered, delete it instead (see Deleting a transaction in the Accounting guide); a bill with payments applied can be neither voided nor deleted until you void those payments or take the bill off them. A bill that brought in stock can’t be voided once too little of it is left.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note">
@@ -220,6 +220,10 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             caption="{{ __('The credit summary for a vendor with a posted vendor credit. It only appears when the vendor has credit to use.') }}"
         />
 
+        <x-docs.callout type="note" heading="{{ __('Payments larger than the bills they pay') }}">
+            {{ __('A payment recorded through the REST API or brought in from QuickBooks can be larger than the bills it pays; the rest stays on account with the vendor. When you edit one, the form also shows its Amount, and under the table how much is “Unapplied — left on account”. The Amount stays as it was recorded: raising an Apply cell uses some of what is on account, and lowering one puts it back. If a different amount left the bank, change the Amount.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note">
             {{ __('A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. Cheques always print on letter-size voucher stock, whatever Paper size the organization uses. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points).') }}
         </x-docs.callout>
@@ -261,7 +265,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             <li>{{ __('In Paid from, choose the bank or credit-card account the money came out of, and pick a Payment method. If an owner paid personally, choose their Shareholder Loan instead — the expense is then owed to them rather than taken from the bank, in one entry with no clearing account. A liability appears here only once Use to pay expenses is switched on for it in the Chart of Accounts.') }}</li>
             <li>{{ __('Set the Date and add a Reference no. (a confirmation or cheque number) if you have one.') }}</li>
             <li>{{ __('In Paid to, start typing and pick who received the money — a vendor, customer, employee, or other name. For a one-off payee, choose Add “…” as Other name and it is created on the spot.') }}</li>
-            <li>{{ __('The Memo prefills with the payee’s Account no. when they have one.') }}</li>
+            <li>{{ __('The Memo prefills with the payee’s Account no. when the payee is a vendor who has one.') }}</li>
             <li>{{ __('On each line, pick an Account, type a Description and Amount, and choose a Tax code. Add a Class or Location if you track them.') }}</li>
             <li>{{ __('Select Post expense to finalize it, or Save draft to finish later.') }}</li>
         </ol>
@@ -274,7 +278,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Who you paid') }}</flux:heading>
         <flux:text>
-            {{ __('Paid to is one searchable picker over your vendors, customers, employees, and other names, with a badge showing each match’s role. Picking a contact links the expense to them, so it shows up on their Vendor Activity, in the 1099 and T4A totals, and on Purchases by Vendor. The field is required: if nobody matches, the picker offers Add “…” as Other name, which creates a one-time payee without inventing a fake vendor, or Create “…” as a new vendor (or customer, or employee), which opens that page in a new tab with the name already filled in — come back and pick the new record. Other names live under Settings → Lists → Other names; see') }}
+            {{ __('Paid to is one searchable picker over your vendors, customers, employees, and other names, with a badge showing each match’s role. Picking a vendor links the expense to them, so it shows up on their Vendor Activity, in the 1099 and T4A totals, and on Purchases by Vendor. The field is required: if nobody matches, the picker offers Add “…” as Other name, which creates a one-time payee without inventing a fake vendor, or Create “…” as a new vendor (or customer, or employee), which opens that page in a new tab with the name already filled in — come back and pick the new record. Other names live under Settings → Lists → Other names; see') }}
             <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>{{ __('.') }}
         </flux:text>
 
@@ -347,7 +351,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="note">
-            {{ __('Posting a vendor credit debits Accounts Payable and credits the original expense account on each line, reversing any recoverable tax. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.') }}
+            {{ __('Posting a vendor credit debits Accounts Payable and credits the original expense account on each line. It undoes the bill’s tax too: tax you claimed back is taken out of the tax account, and tax you can’t claim back, such as BC provincial sales tax, comes off the expense it was part of. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Purchase orders ───────────────────────── --}}
@@ -365,7 +369,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         {{-- ──────────────────────── Related reports ──────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Reports tied to this area') }}</flux:heading>
         <flux:text>
-            {{ __('Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, cheques, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF.') }}
+            {{ __('Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, cheques, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF.') }} {{ __('When a vendor is also an employee, their payroll entries are listed only for members who can open pay runs.') }}
         </flux:text>
 
         <x-docs.figure

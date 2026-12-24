@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\TaxAgency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class TaxAgencyResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -29,7 +32,7 @@ class TaxAgencyResource extends JsonResource
             'flat_rate_income_account_id' => $this->flat_rate_income_account_id !== null ? (int) $this->flat_rate_income_account_id : null,
             'flat_rate_expense_account_id' => $this->flat_rate_expense_account_id !== null ? (int) $this->flat_rate_expense_account_id : null,
             'is_active' => (bool) $this->is_active,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

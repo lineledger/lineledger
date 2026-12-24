@@ -53,15 +53,17 @@ new #[Title('Tax & filing')] class extends Component {
                 <flux:text class="mt-3 text-sm text-muted-foreground">
                     @if ($company->organization_type === null)
                         {{ __('Set your organization type on the') }}
-                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('company profile') }}</flux:link>.
+                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('organization profile') }}</flux:link>.
                     @elseif ($company->organization_type->isNonProfit())
                         {{ __('Change your legal tier on the') }}
-                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('company profile') }}</flux:link>.
+                        <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('organization profile') }}</flux:link>.
                     @else
                         {{ __('The organization type is set once and cannot be changed.') }}
                     @endif
                 </flux:text>
             </div>
+
+            <x-charity-notice :company="$company" />
 
             {{-- Applicable forms --}}
             <div>
@@ -100,9 +102,13 @@ new #[Title('Tax & filing')] class extends Component {
                         </div>
                     </div>
                 @empty
-                    <flux:callout icon="information-circle">
-                        <flux:callout.text>{{ __('No CRA income-tax return is generated for this organization type. You may still owe sales tax — see the Sales Tax report.') }}</flux:callout.text>
-                    </flux:callout>
+                    @if ($profile->awaitsCharityNumber())
+                        <flux:text class="text-sm text-muted-foreground">{{ __('The T3010 appears here once the charity registration number is on file.') }}</flux:text>
+                    @else
+                        <flux:callout icon="information-circle">
+                            <flux:callout.text>{{ __('No CRA income-tax return is generated for this organization type. You may still owe sales tax — see the Sales Tax report.') }}</flux:callout.text>
+                        </flux:callout>
+                    @endif
                 @endforelse
             </div>
 

@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\File;
 const ACCOUNT_AND_OPS_NOTIFICATIONS = [
     'App\Notifications\Admin\QueuedMailTestNotification',
     'App\Notifications\Companies\CompanyInvitation',
+    'App\Notifications\Companies\JoinRequestApproved',
+    'App\Notifications\Companies\JoinRequestReceived',
+    'App\Notifications\Companies\RecurringScheduleProblemNotification',
     'App\Notifications\Companies\StripeConnectionBrokenNotification',
     'App\Notifications\Deadlines\DeadlineDigestNotification',
     'App\Notifications\Deadlines\DeadlineDueSoonNotification',
@@ -30,6 +33,7 @@ const ACCOUNT_AND_OPS_NOTIFICATIONS = [
     'App\Notifications\SecurityAnomalyAlert',
     'App\Notifications\Support\SupportTicketActivityNotification',
     'App\Notifications\Support\SupportTicketReplyNotification',
+    'App\Notifications\Webhooks\WebhookEndpointDisabledNotification',
 ];
 
 it('marks every notification as customer-facing or as account and ops mail', function () {

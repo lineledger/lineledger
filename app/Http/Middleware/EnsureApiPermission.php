@@ -8,6 +8,8 @@ use App\Models\CompanyApiKey;
 use App\Services\Access\PermissionResolver;
 use App\Support\Access\ApiRoutePermissionMap;
 use App\Support\Access\ApiViewer;
+use App\Support\Api\ProblemResponse;
+use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -23,7 +25,8 @@ use Symfony\Component\HttpFoundation\Response;
  * before route-model binding. Keys made with no creator (before creators were
  * recorded, or from the console) keep their scopes as the only limit, except
  * that in a read-only organization every key, like every member, can only
- * read. A key whose creator has since deleted their account can do nothing.
+ * read. A key whose creator has since deleted their account can do nothing
+ * except ask GET /me, which needs nothing and tells it so.
  */
 class EnsureApiPermission
 {
@@ -55,12 +58,10 @@ class EnsureApiPermission
 
         foreach ($requirements as $anyOf) {
             if (! $permissions->allowsAny($anyOf)) {
-                return response()->json([
-                    'message' => app(CompanyAccess::class)->isReadOnly($company)
-                        ? 'This organization is read-only: its API keys can only read.'
-                        : 'The person who created this API key may not do this in the organization: '
-                            .implode(' or ', array_map('strval', $anyOf)).'.',
-                ], Response::HTTP_FORBIDDEN);
+                return app(CompanyAccess::class)->isReadOnly($company)
+                    ? ProblemResponse::make(ProblemType::OrganizationReadOnly, 'This organization is read-only: its API keys can only read.', request: $request)
+                    : ProblemResponse::make(ProblemType::InsufficientPermission, 'The person who created this API key may not do this in the organization: '
+                        .implode(' or ', array_map('strval', $anyOf)).'.', request: $request);
             }
         }
 

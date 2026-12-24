@@ -1,6 +1,7 @@
 @props([
     'title',
     'subtitle' => null,
+    'note' => null,
     'mode' => 'range',
     'comparison' => false,
     'basis' => false,
@@ -36,6 +37,9 @@
         <flux:heading size="xl" level="1" data-test="report-title">{{ $title }}</flux:heading>
         @if ($subtitle)
             <flux:subheading>{{ $subtitle }}</flux:subheading>
+        @endif
+        @if ($note)
+            <flux:text size="sm" class="mt-1" data-test="report-note">{{ $note }}</flux:text>
         @endif
     </div>
 

@@ -173,14 +173,14 @@ it('deletes a draft tax return for good, keeping a record and its number', funct
         ->not->toBe($created['tax_return_no']);
 });
 
-it('refuses to delete a filed or voided tax return', function () {
+it('refuses to delete a filed tax return, or a voided one without permanent', function () {
     seedTaxableInvoice(10000);
     $id = $this->postJson('/api/v1/tax-returns', taxReturnPayload(), taxAuthHeader())->json('data.id');
     $this->postJson("/api/v1/tax-returns/{$id}/file", [], taxAuthHeader())->assertStatus(200);
 
     $this->deleteJson("/api/v1/tax-returns/{$id}", [], taxAuthHeader())
         ->assertStatus(409)
-        ->assertJsonPath('message', 'Only draft tax returns can be deleted; file then void instead.');
+        ->assertJsonPath('message', 'A filed tax return can\'t be deleted; void it first.');
 
     $this->postJson("/api/v1/tax-returns/{$id}/void", ['void_reason' => 'Filed in error'], taxAuthHeader())->assertStatus(200);
 
@@ -295,4 +295,26 @@ it('rejects an adjustment with a zero amount or another company’s account', fu
     ]), taxAuthHeader())
         ->assertStatus(422)
         ->assertJsonValidationErrors(['adjustments.0.account_id', 'adjustments.0.amount_cents']);
+});
+
+it('returns the journal lines left off a return, so a client can send them back', function () {
+    $created = $this->postJson('/api/v1/tax-returns', taxReturnPayload(['excluded_journal_line_ids' => [812, 815, 812]]), taxAuthHeader())
+        ->assertStatus(201)
+        ->assertJsonPath('data.excluded_journal_line_ids', [812, 815])
+        ->json('data');
+
+    $this->getJson("/api/v1/tax-returns/{$created['id']}", taxAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.excluded_journal_line_ids', [812, 815]);
+
+    // Left out, the saved list stays; an empty array clears it.
+    $this->patchJson("/api/v1/tax-returns/{$created['id']}", taxReturnPayload(['notes' => 'Checked']), taxAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.excluded_journal_line_ids', [812, 815]);
+
+    $this->patchJson("/api/v1/tax-returns/{$created['id']}", taxReturnPayload(['excluded_journal_line_ids' => []]), taxAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.excluded_journal_line_ids', []);
+
+    $this->getJson('/api/v1/tax-returns', taxAuthHeader())->assertOk()->assertJsonPath('data.0.excluded_journal_line_ids', []);
 });

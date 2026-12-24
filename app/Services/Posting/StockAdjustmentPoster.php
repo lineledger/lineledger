@@ -15,8 +15,10 @@ use App\Models\StockMovement;
 use App\Services\Accounting\OpeningBalanceAccountResolver;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Services\Inventory\DocumentStock;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\MovementContext;
+use App\Services\Inventory\StockAccounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +46,7 @@ class StockAdjustmentPoster
         protected EntryNumberGenerator $entryNumbers,
         protected AccountingAuditRecorder $auditRecorder,
         protected InventoryCostingFactory $costingFactory,
+        protected DocumentStock $stock,
     ) {}
 
     public function post(StockAdjustment $adjustment): JournalEntry
@@ -63,12 +66,12 @@ class StockAdjustmentPoster
             }
 
             if ($adjustment->lines->isEmpty()) {
-                throw new RuntimeException('Stock adjustment has no lines; cannot post.');
+                throw new RuntimeException(__('Stock adjustment has no lines; cannot post.'));
             }
 
             foreach ($adjustment->lines as $line) {
                 if (! $line->item->track_inventory) {
-                    throw new RuntimeException("Item '{$line->item->name}' is not tracked as inventory.");
+                    throw new RuntimeException(__('Item \':name\' is not tracked as inventory.', ['name' => $line->item->name]));
                 }
             }
 
@@ -85,13 +88,14 @@ class StockAdjustmentPoster
             // Per (inventory_asset, counter) pair, accumulate the net DR/CR cents.
             // We later flip the DR/CR roles based on the sign of the net movement.
             $byPair = [];
-            $ctx = static fn (int $lineId) => MovementContext::for(
+            $ctx = static fn (int $lineId, StockAccounts $accounts) => MovementContext::for(
                 $adjustment->adjustment_date,
                 StockAdjustment::class,
                 $adjustment->id,
                 $lineId,
                 $entry->id,
                 $adjustment->notes,
+                $accounts,
             );
 
             foreach ($adjustment->lines as $line) {
@@ -99,6 +103,7 @@ class StockAdjustmentPoster
                 $qty = (float) $line->qty_change;
                 $assetAccountId = $this->resolveInventoryAsset($item, $adjustment);
                 $counterAccountId = $this->resolveCounterAccount($item, $adjustment);
+                $accounts = new StockAccounts($assetAccountId, StockAccounts::of($item, $adjustment->company)->cogs);
                 $key = $assetAccountId.':'.$counterAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
 
                 $byPair[$key] ??= [
@@ -110,10 +115,10 @@ class StockAdjustmentPoster
                 ];
 
                 if ($qty > 0) {
-                    $costing->recordReceipt($item, (string) $line->qty_change, (int) $line->unit_cost_cents, $ctx($line->id));
+                    $costing->recordReceipt($item, (string) $line->qty_change, (int) $line->unit_cost_cents, $ctx($line->id, $accounts));
                     $byPair[$key]['net_cost_cents'] += (int) round($qty * (int) $line->unit_cost_cents);
                 } elseif ($qty < 0) {
-                    $result = $costing->recordIssue($item, (string) abs($qty), $ctx($line->id));
+                    $result = $costing->recordIssue($item, (string) abs($qty), $ctx($line->id, $accounts));
                     $byPair[$key]['net_cost_cents'] -= (int) $result['cost_cents'];
                 }
             }
@@ -149,10 +154,24 @@ class StockAdjustmentPoster
                 ]);
             }
 
+            foreach ($this->stock->correctionLines($entry) as $line) {
+                $entry->lines()->create($line + ['line_order' => $order++]);
+            }
+
+            // Stock worth nothing (free samples, or a count of them) still
+            // leaves an entry: the adjustment's record that it was posted.
+            if ($order === 0) {
+                $pair = reset($byPair);
+
+                foreach ([$pair['asset'], $pair['counter']] as $accountId) {
+                    $entry->lines()->create(['account_id' => $accountId, 'debit_cents' => 0, 'credit_cents' => 0, 'line_order' => $order++]);
+                }
+            }
+
             $entry->refresh();
 
             if (! $entry->isBalanced()) {
-                throw new RuntimeException('Stock adjustment journal entry is unbalanced.');
+                throw new RuntimeException(__('Stock adjustment journal entry is unbalanced.'));
             }
 
             $this->journalPoster->post($entry);
@@ -196,21 +215,12 @@ class StockAdjustmentPoster
             $adjustment->loadMissing('journalEntry');
 
             if (! $adjustment->journal_entry_id) {
-                throw new RuntimeException('Stock adjustment is not posted.');
+                throw new RuntimeException(__('Stock adjustment is not posted.'));
             }
 
             if ($adjustment->voided_at) {
-                throw new RuntimeException('Stock adjustment is already voided.');
+                throw new RuntimeException(__('Stock adjustment is already voided.'));
             }
-
-            $costing = $this->costingFactory->for($adjustment->company);
-
-            $movements = StockMovement::query()
-                ->where('source_type', StockAdjustment::class)
-                ->where('source_id', $adjustment->id)
-                ->whereNull('reversal_of_movement_id')
-                ->orderByDesc('id')
-                ->get();
 
             $reverseCtx = MovementContext::for(
                 $voidDate ?? now(),
@@ -221,14 +231,13 @@ class StockAdjustmentPoster
                 "Void of adjustment {$adjustment->adjustment_no}",
             );
 
-            foreach ($movements as $movement) {
-                $costing->reverse($movement, $reverseCtx);
-            }
+            $this->stock->undo($adjustment->company, $adjustment->journalEntry, $reverseCtx);
 
             $this->journalPoster->void(
                 $adjustment->journalEntry,
                 $voidDate,
                 "Void of stock adjustment {$adjustment->adjustment_no}",
+                $this->stock->correctionLines($adjustment->journalEntry),
             );
 
             $adjustment->forceFill([
@@ -258,7 +267,7 @@ class StockAdjustmentPoster
         $id = $item->inventory_asset_account_id ?? $adjustment->company->default_inventory_asset_account_id;
 
         if (! $id) {
-            throw new RuntimeException("No inventory asset account configured for item '{$item->name}'.");
+            throw new RuntimeException(__('No inventory asset account configured for item \':name\'.', ['name' => $item->name]));
         }
 
         return (int) $id;
@@ -273,7 +282,7 @@ class StockAdjustmentPoster
         $id = $item->cogs_account_id ?? $adjustment->company->default_cogs_account_id;
 
         if (! $id) {
-            throw new RuntimeException("No COGS / adjustment account configured for item '{$item->name}'.");
+            throw new RuntimeException(__('No COGS / adjustment account configured for item \':name\'.', ['name' => $item->name]));
         }
 
         return (int) $id;
@@ -284,7 +293,7 @@ class StockAdjustmentPoster
         $account = app(OpeningBalanceAccountResolver::class)->resolve((int) $adjustment->company_id);
 
         if (! $account) {
-            throw new RuntimeException("Missing 'Opening Balance Equity' account for company {$adjustment->company_id}.");
+            throw new RuntimeException(__('Missing \'Opening Balance Equity\' account for organization :company.', ['company' => $adjustment->company_id]));
         }
 
         return $account;

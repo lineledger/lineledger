@@ -6,6 +6,7 @@ use App\Enums\Country;
 use App\Enums\JurisdictionCapability;
 use App\Models\Company;
 use App\Support\Tax\FilingProfile;
+use App\Support\Tax\ProvincialSalesTax;
 
 /**
  * The single source of truth for which jurisdiction-specific features a company
@@ -17,7 +18,8 @@ use App\Support\Tax\FilingProfile;
  *     {@see FilingProfile};
  *   - country × entity × flag (charity receipts) — delegated to
  *     {@see Company::isRegisteredCharity()};
- *   - pure country (1099, vendor tracking, CRA filing page, CCA selector).
+ *   - pure country (1099, vendor tracking, CRA filing page, CCA selector);
+ *   - country × province (the GST/HST and QST return, for Québec only).
  *
  * Note the asymmetry: Company::isRegisteredCharity() and the inline payroll
  * predicate are LEAF implementations the resolver delegates *to*; the other
@@ -69,6 +71,10 @@ final class JurisdictionProfile
             JurisdictionCapability::VendorT4ATracking,
             JurisdictionCapability::CraTaxFiling,
             JurisdictionCapability::CanadianCapitalCostAllowance => $this->company->jurisdiction === Country::Canada,
+
+            // country × province — Revenu Québec runs GST/HST and QST together for
+            // an organization in Québec. provincialSalesTax() is null outside Canada.
+            JurisdictionCapability::GstQstReturn => $this->company->provincialSalesTax() === ProvincialSalesTax::Quebec,
 
             // pure country — United Kingdom
             JurisdictionCapability::VatReturn,

@@ -13,18 +13,6 @@ parameters:
 			path: app/Actions/Accounting/EnableCompanyCurrency.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Actions/Accounting/PostAccountOpeningBalance.php
-
-		-
-			message: '#^Ternary operator condition is always false\.$#'
-			identifier: ternary.alwaysFalse
-			count: 4
-			path: app/Actions/Accounting/PostAccountOpeningBalance.php
-
-		-
 			message: '#^Result of \|\| is always true\.$#'
 			identifier: booleanOr.alwaysTrue
 			count: 1
@@ -199,18 +187,6 @@ parameters:
 			path: app/Concerns/Memorizable.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Console/Commands/CheckLedgerIntegrity.php
-
-		-
-			message: '#^Argument of an invalid type string supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: app/Console/Commands/ImportCompanyCommand.php
-
-		-
 			message: '#^Match expression does not handle remaining value\: string$#'
 			identifier: match.unhandled
 			count: 1
@@ -235,33 +211,9 @@ parameters:
 			path: app/Console/Commands/VerifyPayrollCalculationsCommand.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AbstractContactController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Contact\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AbstractContactController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AbstractContactController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Contact\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AbstractContactController.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 2
-			path: app/Http/Controllers/Api/V1/AccountController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AccountController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Account\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AccountController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AccountController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Account\> given\.$#'
-			identifier: argument.type
-			count: 1
 			path: app/Http/Controllers/Api/V1/AccountController.php
 
 		-
@@ -271,70 +223,10 @@ parameters:
 			path: app/Http/Controllers/Api/V1/AccountController.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetCategoryController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\AssetCategory\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetCategoryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetCategoryController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\AssetCategory\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetCategoryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Asset\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Asset\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BankReconciliationController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BankReconciliation\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BankReconciliationController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BankReconciliationController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BankReconciliation\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BankReconciliationController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Bill\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Bill\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillController.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Http/Controllers/Api/V1/BillController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillPaymentController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BillPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillPaymentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillPaymentController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BillPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillPaymentController.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillPaymentStatus\:\:Void will always evaluate to false\.$#'
@@ -343,183 +235,15 @@ parameters:
 			path: app/Http/Controllers/Api/V1/BillPaymentController.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ChequeController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Cheque\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ChequeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ChequeController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Cheque\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ChequeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\CreditMemoController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CreditMemo\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/CreditMemoController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\CreditMemoController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CreditMemo\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/CreditMemoController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\DepositController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Deposit\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/DepositController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\DepositController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Deposit\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/DepositController.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\DepositStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Http/Controllers/Api/V1/DepositController.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\InvoiceController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Invoice\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/InvoiceController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\InvoiceController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Invoice\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/InvoiceController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ItemController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Item\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ItemController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ItemController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Item\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ItemController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\JournalEntryController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\JournalEntry\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/JournalEntryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\JournalEntryController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\JournalEntry\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/JournalEntryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentMethodController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentMethod\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentMethodController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentMethodController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentMethod\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentMethodController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentTermController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentTerm\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentTermController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentTermController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentTerm\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentTermController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ReceiptController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CustomerReceipt\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ReceiptController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ReceiptController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CustomerReceipt\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ReceiptController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\SalesOrderController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SalesOrder\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/SalesOrderController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\SalesOrderController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SalesOrder\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/SalesOrderController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\StockAdjustmentController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\StockAdjustment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/StockAdjustmentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\StockAdjustmentController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\StockAdjustment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/StockAdjustmentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxAgencyController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxAgency\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxAgencyController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxAgencyController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxAgency\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxAgencyController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxCodeController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxCode\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxCodeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxCodeController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxCode\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxCodeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturn\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturn\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnController.php
-
-		-
 			message: '#^Strict comparison using \!\=\= between string and App\\Enums\\TaxReturnStatus\:\:Draft will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
-			count: 3
+			count: 2
 			path: app/Http/Controllers/Api/V1/TaxReturnController.php
 
 		-
@@ -531,38 +255,14 @@ parameters:
 		-
 			message: '#^Unreachable statement \- code above always terminates\.$#'
 			identifier: deadCode.unreachable
-			count: 4
+			count: 3
 			path: app/Http/Controllers/Api/V1/TaxReturnController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnPaymentController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturnPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnPaymentController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturnPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\TaxReturnPaymentStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TransferController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Transfer\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TransferController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TransferController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Transfer\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TransferController.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\TransferStatus\:\:Void will always evaluate to false\.$#'
@@ -603,13 +303,13 @@ parameters:
 		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
-			count: 4
+			count: 3
 			path: app/Http/Resources/Api/V1/AccountResource.php
 
 		-
 			message: '#^Using nullsafe property access on non\-nullable type string\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
-			count: 3
+			count: 2
 			path: app/Http/Resources/Api/V1/AccountResource.php
 
 		-
@@ -733,6 +433,12 @@ parameters:
 			path: app/Livewire/Concerns/AppliesBusinessUse.php
 
 		-
+			message: '#^Trait App\\Livewire\\Concerns\\ComputesSalesLines is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/ComputesSalesLines.php
+
+		-
 			message: '#^Trait App\\Livewire\\Concerns\\DeletesListRecords is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1
@@ -847,6 +553,12 @@ parameters:
 			path: app/Livewire/Concerns/TracksKeyedArrayUpdates.php
 
 		-
+			message: '#^Trait App\\Livewire\\Concerns\\TurnsOnScheduledWork is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/TurnsOnScheduledWork.php
+
+		-
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 2
@@ -913,12 +625,6 @@ parameters:
 			path: app/Mcp/Tools/ListInvoicesTool.php
 
 		-
-			message: '#^Method App\\Mcp\\Tools\\ProfitAndLossTool\:\:activityByAccount\(\) should return Illuminate\\Support\\Collection\<int, array\{name\: string, amount\: int\}\> but returns Illuminate\\Support\\Collection\<int, array\{name\: string, amount\: int\<min, \-1\>\|int\<1, max\>\}\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Mcp/Tools/ProfitAndLossTool.php
-
-		-
 			message: '#^Method App\\Mcp\\Tools\\ProfitAndLossTool\:\:schema\(\) should return array\<string, Illuminate\\Contracts\\JsonSchema\\JsonSchema\> but returns array\<string, Illuminate\\JsonSchema\\Types\\StringType\>\.$#'
 			identifier: return.type
 			count: 1
@@ -937,40 +643,10 @@ parameters:
 			path: app/Mcp/Tools/SalesReportTool.php
 
 		-
-			message: '#^Offset ''collected'' on array\{collected\: int, paid\: int, net\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/SalesTaxTool.php
-
-		-
-			message: '#^Offset ''net'' on array\{collected\: int, paid\: int, net\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/SalesTaxTool.php
-
-		-
-			message: '#^Offset ''paid'' on array\{collected\: int, paid\: int, net\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/SalesTaxTool.php
-
-		-
 			message: '#^Method App\\Mcp\\Tools\\TrialBalanceTool\:\:schema\(\) should return array\<string, Illuminate\\Contracts\\JsonSchema\\JsonSchema\> but returns array\<string, Illuminate\\JsonSchema\\Types\\StringType\>\.$#'
 			identifier: return.type
 			count: 1
 			path: app/Mcp/Tools/TrialBalanceTool.php
-
-		-
-			message: '#^Parameter \#1 \$normalBalance of method App\\Mcp\\Tools\\TrialBalanceTool\:\:landsInDebitColumn\(\) expects App\\Enums\\NormalBalance, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Mcp/Tools/TrialBalanceTool.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
-			path: app/Models/Account.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BankReconciliationStatus\:\:Completed will always evaluate to false\.$#'
@@ -1037,12 +713,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Models/Company.php
-
-		-
-			message: '#^Parameter \#2 \$haystack of function in_array expects array, string given\.$#'
-			identifier: argument.type
-			count: 4
-			path: app/Models/CompanyApiKey.php
 
 		-
 			message: '#^Cannot call method isPast\(\) on string\.$#'
@@ -1339,12 +1009,6 @@ parameters:
 			path: app/Services/Banking/Import/AI/ClaudeStatementIntelligence.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Parsers/TabularStatementParser.php
-
-		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -1387,52 +1051,10 @@ parameters:
 			path: app/Services/Banking/Import/StatementImportProcessor.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>currency_code" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Banking/Import/StatementImportProcessor.php
-
-		-
-			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:candidatesByAmountWithinDays\(\) expects Carbon\\CarbonImmutable, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claimExact\(\) expects Carbon\\CarbonImmutable, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter &\$available by\-ref type of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claim\(\) expects array\<int, list\<array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\>, array\<int, array\<int\<0, max\>, array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\> given\.$#'
-			identifier: parameterByRef.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter &\$available by\-ref type of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claimExact\(\) expects array\<int, list\<array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\>, array\<int, array\<int\<0, max\>, array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\> given\.$#'
-			identifier: parameterByRef.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
 			message: '#^Call to function is_string\(\) with string will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
 			path: app/Services/Banking/Import/Support/DateFormatGuesser.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Support/DateFormatGuesser.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Support/PdfTextStructurer.php
 
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'
@@ -1488,16 +1110,9 @@ parameters:
 			count: 1
 			path: app/Services/GlobalSearch.php
 
-
 		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
 			count: 1
 			path: app/Services/Inventory/FifoCostingService.php
 
@@ -1506,78 +1121,6 @@ parameters:
 			identifier: foreach.emptyArray
 			count: 1
 			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Match arm comparison between string and App\\Enums\\CostingMethod\:\:Fifo is always false\.$#'
-			identifier: match.alwaysFalse
-			count: 1
-			path: app/Services/Inventory/InventoryCostingFactory.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
 
 		-
 			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
@@ -1589,12 +1132,6 @@ parameters:
 			message: '#^Strict comparison using \=\=\= between non\-empty\-list\<string\|null\> and false will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
-			path: app/Services/Migration/Csv/CsvParser.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between non\-empty\-list\<string\|null\> and false will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
 			path: app/Services/Migration/Csv/StreamingGeneralLedgerReader.php
 
 		-
@@ -1624,12 +1161,6 @@ parameters:
 		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Services/Migration/Importers/GeneralLedgerReplayImporter.php
-
-		-
-			message: '#^Method App\\Services\\Migration\\Importers\\GeneralLedgerReplayImporter\:\:existingHashes\(\) should return Illuminate\\Support\\Collection\<string, bool\> but returns Illuminate\\Support\\Collection\<mixed, \(int\|string\)\>\.$#'
-			identifier: return.type
 			count: 1
 			path: app/Services/Migration/Importers/GeneralLedgerReplayImporter.php
 
@@ -1748,12 +1279,6 @@ parameters:
 			path: app/Services/OpeningBalances/OpeningBalanceStatusBuilder.php
 
 		-
-			message: '#^Parameter \#1 \$array \(list\<array\{code\: string, name\: string, amount_cents\: int, reduces_taxable\: bool, liability_account_id\: int\<0, max\>\|null, t4_box\: string\|null\}\>\) of array_values is already a list, call has no effect\.$#'
-			identifier: arrayValues.list
-			count: 1
-			path: app/Services/Payroll/CalculatePayRun.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
 			identifier: property.notFound
 			count: 1
@@ -1832,18 +1357,6 @@ parameters:
 			path: app/Services/Posting/BillPoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\BillLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/BillPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\BillLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/BillPoster.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 2
@@ -1853,12 +1366,6 @@ parameters:
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 4
-			path: app/Services/Posting/BillPoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
 			path: app/Services/Posting/BillPoster.php
 
 		-
@@ -1970,30 +1477,6 @@ parameters:
 			path: app/Services/Posting/ChequePoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemoLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemoLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -2010,24 +1493,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Services/Posting/DepositPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InvoiceLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/Posting/InvoicePoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InvoiceLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/Posting/InvoicePoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Posting/InvoicePoster.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between int\<0, max\> and null will always evaluate to false\.$#'
@@ -2108,12 +1573,6 @@ parameters:
 			path: app/Services/Posting/TransferPoster.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Posting/VendorCreditPoster.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\VendorCreditStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
@@ -2186,21 +1645,9 @@ parameters:
 			path: app/Services/Proof/ProofArtifactWriter.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Services/Proof/ProofArtifactWriter.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 1
-			path: app/Services/Proof/ProofValidator.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
 			path: app/Services/Proof/ProofValidator.php
 
 		-
@@ -2312,18 +1759,6 @@ parameters:
 			path: app/Services/Recurring/RecurringJournalEntryGenerator.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/CashBasisCalculator.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/CashBasisCalculator.php
-
-		-
 			message: '#^Call to function in_array\(\) with arguments string, array\{App\\Enums\\AccountType\:\:Income, App\\Enums\\AccountType\:\:Expense\} and true will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -2372,12 +1807,6 @@ parameters:
 			path: app/Services/Reporting/CombinedReportCalculator.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Services/Reporting/CombinedReportCalculator.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string\|null and App\\Enums\\AccountSubtype\:\:Bank will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
@@ -2402,25 +1831,7 @@ parameters:
 			path: app/Services/Reporting/GifiStatementBuilder.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
 			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,App\\Models\\Bill\>\:\:map\(\) contains unresolvable type\.$#'
 			identifier: argument.unresolvableType
 			count: 1
 			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
@@ -2564,22 +1975,10 @@ parameters:
 			path: app/Services/Reporting/ReportCalculator.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 4
-			path: app/Services/Reporting/ReportCalculator.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>first_name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Services/Reporting/Rl1XmlGenerator.php
-
-		-
-			message: '#^Instanceof between string\|null and App\\Enums\\PayFrequency will always evaluate to false\.$#'
-			identifier: instanceof.alwaysFalse
-			count: 1
-			path: app/Services/Reporting/RoeCalculator.php
 
 		-
 			message: '#^Match expression does not handle remaining value\: string$#'
@@ -2588,33 +1987,9 @@ parameters:
 			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
 
 		-
-			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:aggregate\(\) should return Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> but returns Illuminate\\Support\\Collection\<string, stdClass\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:sumAggregates\(\) should return Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> but returns Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}&stdClass\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
 			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:withLabels\(\) should return Illuminate\\Support\\Collection\<int, array\{key\: int\|null, label\: string, qty\: float, amount_cents\: int\}\> but returns Illuminate\\Support\\Collection\<int, array\{key\: int\|null, qty\: float, amount_cents\: int, label\: mixed\}\>\.$#'
 			identifier: return.type
 			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Parameter \#1 \$plus of method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:mergeSigned\(\) expects Illuminate\\Support\\Collection\<int\|string, object\>, Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Parameter \#2 \$minus of method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:mergeSigned\(\) expects Illuminate\\Support\\Collection\<int\|string, object\>, Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> given\.$#'
-			identifier: argument.type
-			count: 2
 			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
 
 		-
@@ -2764,18 +2139,12 @@ parameters:
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 3
+			count: 2
 			path: app/Support/Mcp/CompanyProfilePresenter.php
 
 		-
 			message: '#^Cannot call method toFormattedDateString\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Support/Mcp/CompanyProfilePresenter.php
-
-		-
-			message: '#^Using nullsafe method call on non\-nullable type string\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Support/Mcp/CompanyProfilePresenter.php
 

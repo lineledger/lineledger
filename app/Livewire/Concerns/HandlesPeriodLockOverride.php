@@ -12,16 +12,16 @@ use App\Models\Company;
 use App\Models\User;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Posting\PeriodLockOverride;
+use App\Support\Security\IdentityConfirmation;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Livewire\Attributes\Locked;
 
 /**
  * Lets a form post into the company's closed period after the user confirms,
  * per the company's {@see PeriodLockMode}: in Warn mode anyone who can use the
- * form confirms; in Block mode only an Owner or Admin can, by re-entering their
- * password. Render <x-period-lock-override :company="$company" :message="$periodLockMessage" />
+ * form confirms; in Block mode only an Owner or Admin can, by confirming
+ * it's them (their password, or single sign-on). Render <x-period-lock-override :company="$company" :message="$periodLockMessage" />
  * in the view and offer the override from the action's existing catch block:
  *
  *     } catch (PeriodLockedException $e) {
@@ -88,8 +88,8 @@ trait HandlesPeriodLockOverride
         if ($mode === PeriodLockMode::Block) {
             abort_unless($this->mayChangeClosedPeriod($company), 403);
 
-            if (! Hash::check($this->periodLockPassword, (string) Auth::user()?->password)) {
-                $this->addError('periodLockPassword', __('The password is incorrect.'));
+            if (! IdentityConfirmation::passes(Auth::user(), $this->periodLockPassword)) {
+                $this->addError('periodLockPassword', IdentityConfirmation::refusal(Auth::user()));
 
                 return;
             }

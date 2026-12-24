@@ -11,10 +11,11 @@ use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\JournalEntry;
 use App\Models\SalesReceipt;
-use App\Models\StockMovement;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
+use App\Services\Inventory\DocumentStock;
+use App\Services\Inventory\HeldStock;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\MovementContext;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
@@ -36,10 +37,13 @@ use RuntimeException;
  * Unlike an invoice there is no Accounts Receivable leg and no payment lifecycle.
  * The sale and the cash settle at the same moment, so a foreign receipt converts
  * every leg at one locked rate — there is no realized exchange gain/loss.
+ *
+ * A sale that comes to 0.00 posts too ({@see Concerns\PostsNothingOwed}).
  */
 class SalesReceiptPoster
 {
     use Concerns\PlugsForeignRounding;
+    use Concerns\PostsNothingOwed;
     use Concerns\SplitsLineTax;
 
     public function __construct(
@@ -48,8 +52,12 @@ class SalesReceiptPoster
         protected AccountingAuditRecorder $auditRecorder,
         protected TaxPeriodLockGuard $taxLockGuard,
         protected InventoryCostingFactory $costingFactory,
+        protected DocumentStock $stock,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DepositedReceipts $depositedReceipts,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(SalesReceipt $receipt): JournalEntry
@@ -76,9 +84,7 @@ class SalesReceiptPoster
 
             $receipt->recalculateTotals();
 
-            if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw new RuntimeException('Sales receipt has no lines or zero total; cannot post.');
-            }
+            $this->ensureSomethingSold($receipt);
 
             $this->preflightStockCheck($receipt);
 
@@ -92,6 +98,7 @@ class SalesReceiptPoster
 
             $order = $this->writeCashAndRevenueLines($receipt, $entry, 0);
             $this->writeCogsAndIssues($receipt, $entry, $order);
+            $this->dropZeroLines($receipt, $entry);
 
             $entry->refresh();
             $this->journalPoster->post($entry);
@@ -131,19 +138,20 @@ class SalesReceiptPoster
      * Re-post a posted sales receipt in place after the user edits it. Mutates the
      * existing journal entry: reverses the original stock movements, deletes the
      * lines, rebuilds them, and recomputes balances on every touched account.
+     * Works from the receipt's locked row, so a void that got there first is seen.
      * Lock-date is enforced on both the original and the (possibly new) date.
      */
     public function repost(SalesReceipt $receipt): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($receipt) {
+        return $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt) {
             $receipt->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Sales receipt has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Sales receipt has not been posted yet — call post() instead.'));
             }
 
             if ($receipt->status === SalesReceiptStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided sales receipt.');
+                throw new RuntimeException(__('Cannot repost a voided sales receipt.'));
             }
 
             $entry = $receipt->journalEntry;
@@ -161,18 +169,22 @@ class SalesReceiptPoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = TaxPeriodLockGuard::codesOn($receipt->lines)->merge(
-                $entry->lines->pluck('tax_code_id')
-            )->all();
+            // The tax as it was before the edit, then as it is now.
+            $this->journalPoster->ensureTaxNotFiled($entry, $receipt->replacedTaxCodeIds());
+
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($receipt->lines)->all();
 
             $this->taxLockGuard->ensureNotFiled((int) $receipt->company_id, $taxCodeIds, $originalEntryDate);
             $this->taxLockGuard->ensureNotFiled((int) $receipt->company_id, $taxCodeIds, $newEntryDate);
 
             $receipt->recalculateTotals();
 
-            if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw new RuntimeException('Sales receipt has no lines or zero total; cannot repost.');
-            }
+            $this->ensureSomethingSold($receipt);
+
+            // SaveSalesReceipt refuses this before anything is written; here
+            // for a caller that reposts without going through the Action.
+            $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+            $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
 
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.
@@ -180,18 +192,21 @@ class SalesReceiptPoster
 
             $oldAccountIds = $entry->lines->pluck('account_id')->all();
 
-            $this->reverseStockMovements($receipt, $entry);
-            $this->preflightStockCheck($receipt);
+            // Put back the stock the edited lines no longer sell. Lines that
+            // still sell the same keep their movement, and the cost it was sold at.
+            $held = $this->stock->releaseChanged($receipt->company, $entry, $receipt->lines, $newEntryDate);
+            $this->preflightStockCheck($receipt, $held);
 
             $entry->forceFill([
                 'entry_date' => $receipt->receipt_date,
                 'memo' => $this->entryMemo($receipt),
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $order = $this->writeCashAndRevenueLines($receipt, $entry, 0);
-            $this->writeCogsAndIssues($receipt, $entry, $order);
+            $this->writeCogsAndIssues($receipt, $entry, $order, $held);
+            $this->dropZeroLines($receipt, $entry);
 
             $entry->refresh();
 
@@ -225,29 +240,45 @@ class SalesReceiptPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
      * Void: write a reversing JE and mark the receipt voided. Releases any stock
-     * issued back into inventory.
+     * issued back into inventory. Works from the receipt's locked row, the one a
+     * deposit locks before it takes the receipt.
      */
     public function void(SalesReceipt $receipt, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
+        $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
             $receipt->loadMissing('journalEntry', 'company');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Sales receipt is not posted.');
+                throw new RuntimeException(__('Sales receipt is not posted.'));
             }
 
             if ($receipt->status === SalesReceiptStatus::Void) {
-                throw new RuntimeException('Sales receipt is already voided.');
+                throw new RuntimeException(__('Sales receipt is already voided.'));
             }
 
-            $this->reverseStockMovements($receipt, $receipt->journalEntry);
+            // A deposit that holds the receipt has already moved its money from
+            // Undeposited Funds to the bank. Voiding it now would leave the bank
+            // holding money for a sale that no longer exists.
+            $this->depositedReceipts->ensureNotHeld($receipt);
 
-            $this->journalPoster->void($receipt->journalEntry, $voidDate, "Void of sales receipt {$receipt->sales_receipt_no}");
+            // A refund that stands pays back part of this sale. Voiding the
+            // sale now would reverse all of it and leave the refund paying
+            // back money the books no longer say came in.
+            $this->salesReceiptRefunds->ensureNotRefunded($receipt);
+
+            $this->stock->undo($receipt->company, $receipt->journalEntry);
+
+            $this->journalPoster->void(
+                $receipt->journalEntry,
+                $voidDate,
+                "Void of sales receipt {$receipt->sales_receipt_no}",
+                $this->stock->correctionLines($receipt->journalEntry),
+            );
 
             $receipt->forceFill([
                 'status' => SalesReceiptStatus::Void,
@@ -266,7 +297,7 @@ class SalesReceiptPoster
                 ],
                 $receipt->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     protected function entryMemo(SalesReceipt $receipt): string
@@ -304,11 +335,11 @@ class SalesReceiptPoster
             ...Currency::lineMemo($currency, $rate, $totalForeign, 0),
         ]);
 
-        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
+        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
         $legs = [];
 
         foreach ($this->incomeByAccount($receipt) as $income) {
-            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
+            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'fund_id' => $income['fund_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
         }
 
         foreach ($this->taxByAgencyPayableAccount($receipt) as $payableAccountId => $foreignCents) {
@@ -316,21 +347,28 @@ class SalesReceiptPoster
                 continue;
             }
 
-            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax'];
+            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'fund_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax'];
         }
 
         $this->applyRoundingPlug($legs, $cashHome);
 
         foreach ($legs as $leg) {
+            // A leg that nets negative (a Discount line on its contra-revenue
+            // account, or its reduced tax) is a DEBIT, never a negative credit.
+            $isDebit = $leg['home'] < 0;
+
             $entry->lines()->create([
                 'account_id' => $leg['account_id'],
-                'debit_cents' => 0,
-                'credit_cents' => $leg['home'],
+                'debit_cents' => $isDebit ? -$leg['home'] : 0,
+                'credit_cents' => $isDebit ? 0 : $leg['home'],
                 'memo' => $leg['memo'],
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
-                ...Currency::lineMemo($currency, $rate, 0, $leg['foreign']),
+                'fund_id' => $leg['fund_id'],
+                ...($isDebit
+                    ? Currency::lineMemo($currency, $rate, -$leg['foreign'], 0)
+                    : Currency::lineMemo($currency, $rate, 0, $leg['foreign'])),
             ]);
         }
 
@@ -363,20 +401,26 @@ class SalesReceiptPoster
     }
 
     /**
-     * Revenue grouped by the composite (account, class, location).
+     * Revenue grouped by the composite (account, class, location, fund).
      *
-     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, cents: int}>
+     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, cents: int}>
      */
     protected function incomeByAccount(SalesReceipt $receipt): array
     {
         $grouped = [];
 
         foreach ($receipt->lines as $line) {
-            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            // Subtotal and Payment lines carry no income of their own.
+            if (! $line->line_type->postsIncome()) {
+                continue;
+            }
+
+            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($line->fund_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
                 'class_id' => $line->class_id,
                 'location_id' => $line->location_id,
+                'fund_id' => $line->fund_id,
                 'cents' => 0,
             ];
             $grouped[$key]['cents'] += (int) $line->line_subtotal_cents;
@@ -406,13 +450,13 @@ class SalesReceiptPoster
      * Before writing any stock movements, verify each tracked-item line can be
      * filled from current on-hand. Throws so no JE is created.
      */
-    protected function preflightStockCheck(SalesReceipt $receipt): void
+    protected function preflightStockCheck(SalesReceipt $receipt, HeldStock $held = new HeldStock): void
     {
         $byItem = [];
 
         foreach ($receipt->lines as $line) {
             $item = $line->item;
-            if (! $item?->track_inventory) {
+            if ($item === null || ! $held->covers($line) || $held->keeps($line)) {
                 continue;
             }
             $byItem[$item->id] ??= ['item' => $item, 'qty' => 0.0];
@@ -433,28 +477,27 @@ class SalesReceiptPoster
 
     /**
      * For each tracked-inventory line record a stock issue and accumulate cost
-     * grouped by (cogs_account, inventory_account, class, location), then write
+     * grouped by (cogs_account, inventory_account, class, location, fund), then write
      * the COGS/Inventory journal lines. Returns the next line_order.
      */
-    protected function writeCogsAndIssues(SalesReceipt $receipt, JournalEntry $entry, int $order): int
+    protected function writeCogsAndIssues(SalesReceipt $receipt, JournalEntry $entry, int $order, HeldStock $held = new HeldStock): int
     {
         $costing = $this->costingFactory->for($receipt->company);
         $byPair = [];
 
         foreach ($receipt->lines as $line) {
             $item = $line->item;
-            if (! $item?->track_inventory) {
+            if ($item === null || ! $held->covers($line)) {
                 continue;
             }
             if ((float) $line->quantity <= 0) {
                 continue;
             }
 
-            $cogsAccountId = (int) ($item->cogs_account_id ?? $receipt->company->default_cogs_account_id ?? 0);
-            $invAccountId = (int) ($item->inventory_asset_account_id ?? $receipt->company->default_inventory_asset_account_id ?? 0);
+            $accounts = $held->accounts($item, $receipt->company);
 
-            if (! $cogsAccountId || ! $invAccountId) {
-                throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
+            if (! $accounts->cogs || ! $accounts->inventory) {
+                throw new RuntimeException(__('Item \':name\' is tracked but missing COGS or Inventory account configuration.', ['name' => $item->name]));
             }
 
             $ctx = MovementContext::for(
@@ -464,13 +507,14 @@ class SalesReceiptPoster
                 $line->id,
                 $entry->id,
                 "Sales receipt {$receipt->sales_receipt_no}",
+                $accounts,
             );
 
-            $result = $costing->recordIssue($item, (string) $line->quantity, $ctx);
+            $cost = $held->cost($line) ?? $costing->recordIssue($item, (string) $line->quantity, $ctx)['cost_cents'];
 
-            $key = $cogsAccountId.':'.$invAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
-            $byPair[$key] ??= ['cogs' => $cogsAccountId, 'inv' => $invAccountId, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
-            $byPair[$key]['cost'] += (int) $result['cost_cents'];
+            $key = $accounts->cogs.':'.$accounts->inventory.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($line->fund_id ?? '');
+            $byPair[$key] ??= ['cogs' => $accounts->cogs, 'inv' => $accounts->inventory, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'fund_id' => $line->fund_id, 'cost' => 0];
+            $byPair[$key]['cost'] += $cost;
         }
 
         foreach ($byPair as $pair) {
@@ -480,39 +524,31 @@ class SalesReceiptPoster
 
             $entry->lines()->create([
                 'account_id' => $pair['cogs'],
-                'debit_cents' => $pair['cost'],
-                'credit_cents' => 0,
+                'debit_cents' => max(0, $pair['cost']),
+                'credit_cents' => max(0, -$pair['cost']),
                 'memo' => 'COGS',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
                 'location_id' => $pair['location_id'],
+                'fund_id' => $pair['fund_id'],
             ]);
             $entry->lines()->create([
                 'account_id' => $pair['inv'],
-                'debit_cents' => 0,
-                'credit_cents' => $pair['cost'],
+                'debit_cents' => max(0, -$pair['cost']),
+                'credit_cents' => max(0, $pair['cost']),
                 'memo' => 'Inventory consumed',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
                 'location_id' => $pair['location_id'],
+                'fund_id' => $pair['fund_id'],
             ]);
         }
 
-        return $order;
-    }
-
-    protected function reverseStockMovements(SalesReceipt $receipt, JournalEntry $entry): void
-    {
-        $costing = $this->costingFactory->for($receipt->company);
-
-        $movements = StockMovement::query()
-            ->where('journal_entry_id', $entry->id)
-            ->whereNull('reversal_of_movement_id')
-            ->orderByDesc('id')
-            ->get();
-
-        foreach ($movements as $movement) {
-            $costing->reverse($movement);
+        // What an edit changes the cost of units sold since by.
+        foreach ($this->stock->correctionLines($entry) as $line) {
+            $entry->lines()->create($line + ['line_order' => $order++]);
         }
+
+        return $order;
     }
 }

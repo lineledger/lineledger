@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Http\Requests\Api\V1;
+
+use App\Enums\SalesDocumentKind;
+use App\Models\Company;
+use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Validation\Rule;
+
+/**
+ * Line validation shared by the sales receipt create and update requests. A
+ * sales receipt line has the invoice line's shape: its unit price may be
+ * negative (a coupon, a fee or a gift card taken off the sale as its own line)
+ * while the quantity stays positive, and the lines as a whole may come to 0.00
+ * but not to money owed back, which SalesReceiptPoster refuses.
+ */
+final class SalesReceiptLineRules
+{
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    public static function rules(Company $company): array
+    {
+        $inCompany = fn (string $table) => Rule::exists($table, 'id')->where('company_id', $company->id);
+
+        return [
+            'lines' => ['required', 'array', 'min:1', 'max:1000'],
+            'lines.*.description' => ['nullable', 'string', 'max:1000'],
+            // A Subtotal or Discount item line needs no quantity, price or account.
+            'lines.*.quantity' => ['required_without:lines.*.item_id', 'nullable', 'numeric', 'gt:0', 'max:1000000'],
+            'lines.*.unit_price_cents' => ['required_without:lines.*.item_id', 'nullable', 'integer', 'min:-999999999999', 'max:999999999999'],
+            'lines.*.account_id' => ['required_without:lines.*.item_id', 'nullable', 'integer', $inCompany('accounts')],
+            'lines.*.item_id' => ['nullable', 'integer', $inCompany('items')],
+            'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
+            'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
+            'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
+            ...SalesLineRules::optionalFields($company, withFund: true),
+            ...SalesLineRules::statedTaxFields(),
+        ];
+    }
+
+    /**
+     * Refuse lines that come to less than zero, tax included, or to 0.00 for
+     * want of a price. See {@see InvoiceLineRules::validateTotal()}.
+     *
+     * @param  array<int, mixed>  $lines
+     */
+    public static function validateTotal(Validator $validator, array $lines, bool $pricesIncludeTax): void
+    {
+        InvoiceLineRules::validateTotal($validator, $lines, SalesDocumentKind::SalesReceipt, $pricesIncludeTax, 'The sales receipt total can\'t be below zero.');
+    }
+}

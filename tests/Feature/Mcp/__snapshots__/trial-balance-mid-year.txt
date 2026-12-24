@@ -1,0 +1,7 @@
+Trial balance for Demo Company Inc. as of Jun 30, 2026:
+
+(No accounts have a non-zero balance.)
+
+Total debits: CA$0.00
+Total credits: CA$0.00
+The trial balance is in balance (total debits equal total credits).

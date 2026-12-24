@@ -36,7 +36,7 @@
 </head>
 <body>
     @php
-        $currencySymbol = \App\Support\Currency::symbol($company->currency_code);
+        $currencySymbol = \App\Support\Currency::symbol($estimate->currencyCode());
         $dateFormat = $company->jurisdiction->shortDateFormat();
     @endphp
     @php
@@ -114,7 +114,7 @@
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($estimate->terms)->name ?? '—' }}</td>
+            <td>{{ $estimate->terms ? \App\Support\Locales::name($estimate->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($estimate->expires_on, $dateFormat) }}</td>
             <td>{{ $estimate->customer_po ?: '—' }}</td>
             @if (filled($estimate->contract_contact))
@@ -136,10 +136,11 @@
             </tr>
         </thead>
         <tbody>
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($estimate->lines); @endphp
             @foreach ($estimate->lines as $line)
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
+                        <td class="num">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => \App\Support\DocumentNumbers::quantity($q)) }}</td>
                     @endif
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
@@ -154,12 +155,12 @@
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
                     <td class="num">
-                        {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
+                        {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2)) }}
                         @if ($line->line_discount_cents)
                             <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
                         @endif
                     </td>
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($lineAmounts[$loop->index] / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>

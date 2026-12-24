@@ -26,7 +26,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── Areas, activities, actions ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Areas, activities, and actions') }}</flux:heading>
         <flux:text>
-            {{ __('Permissions follow the layout of the app. There are 13 areas — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, Documents, and Settings — and each area holds a handful of activities, 67 in all: Invoices and Receive payments under Customers, Bills and Bill payments under Vendors, Pay runs under Payroll, Chart of accounts and Journal entries under Accounting, and so on.') }}
+            {{ __('Permissions follow the layout of the app. There are 13 areas — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, Documents, and Settings — and each area holds a handful of activities, 68 in all: Invoices and Receive payments under Customers, Bills and Bill payments under Vendors, Pay runs under Payroll, Chart of accounts and Journal entries under Accounting, and so on.') }}
         </flux:text>
 
         <p><strong>{{ __('For each activity, a role grants one of three levels of access:') }}</strong></p>
@@ -126,7 +126,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ───────────────────────── Opening the page ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Opening Users and roles') }}</flux:heading>
         <flux:text>
-            {{ __('Open Settings → Users and roles; it is the first entry in the Company group of the Settings menu, and the Users and roles card on the organization’s edit page links to it too. Because the page decides who can reach your books, it first asks for your password, or for a fresh code from your authenticator app if you use two-factor authentication. The page has two tabs: Users and Roles.') }}
+            {{ __('Open Settings → Users and roles; it is the first entry under This organization in the Settings menu, and the Users and roles card on the organization’s edit page links to it too. Because the page decides who can reach your books, it first asks for your password, or for a fresh code from your authenticator app if you use two-factor authentication. The page has two tabs: Users and Roles.') }}
         </flux:text>
 
         {{-- ───────────────────────────── Users tab ──────────────────────────── --}}
@@ -144,6 +144,12 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         <flux:text>
             {{ __('The invitation emails them an Accept invitation link. Following it, someone new is asked to create an account and someone who has one to log in, with the invited address already filled in; once they are signed in with that address, they are in your organization. They never have to set up an organization of their own: someone who signs up without the link and confirms their email address finds the invitation waiting, with a Join button. An invitation only works for the address it was sent to, so if they would rather use another address, cancel it and invite that one.') }}
         </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/users-and-roles/users.png') }}"
+            alt="{{ __('The Users tab of Settings → Users and roles with an Invite user button, a table of users with their role badges, Roles and remove buttons, and a pending invitation for sam@example.com') }}"
+            caption="{{ __('The Users tab. The Owner has no Roles or remove button; everyone else shows the roles they hold.') }}"
+        />
 
         <flux:heading size="lg" class="mt-8">{{ __('Changing someone’s roles') }}</flux:heading>
         <p><strong>{{ __('To change the roles a user holds:') }}</strong></p>
@@ -170,6 +176,12 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
             <li>{{ __('Select Save role.') }}</li>
         </ol>
 
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/users-and-roles/role-editor.png') }}"
+            alt="{{ __('The role editor for a custom Front desk role, with its name and description and the Customers area open: each activity has an Access list and View, Create, Modify, Delete, Print and View balance checkboxes') }}"
+            caption="{{ __('The role editor. This Front desk role takes payments and looks up customers, but cannot create or change invoices.') }}"
+        />
+
         <p><strong>{{ __('To edit a role or reset it:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('On the Roles tab, select Edit on the role’s row.') }}</li>
@@ -183,6 +195,21 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
             <li>{{ __('If anyone holds only this role, choose another role under Move people who hold only this role to, so nobody is left without one.') }}</li>
             <li>{{ __('Select Delete role.') }}</li>
         </ol>
+
+        {{-- ─────────────────────── Requests to join ─────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Requests to join') }}</flux:heading>
+        <flux:text>
+            {{ __('Where people log in with single sign-on, the Owner can let colleagues ask to join instead of inviting each one. On the Users tab, under Who may ask to join, select Allow next to your own email domain. A domain where anyone can get an address, such as gmail.com, can’t be allowed. Someone who logs in with single sign-on, has an address at that domain and belongs to no organization yet then sees your organization’s name and can select Ask to join. If they have an invitation, they see that first.') }}
+        </flux:text>
+        <p><strong>{{ __('To answer a request:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('The Owner gets an email about each request. The Owner, or anyone whose role lets them invite people, can answer it: open the Users tab and find the person under Requests to join.') }}</li>
+            <li>{{ __('Select Approve, choose one or more roles, then select Approve again. They can open the organization straight away and get an email saying so. You can only give permissions you hold yourself.') }}</li>
+            <li>{{ __('Or select Decline. They can’t ask again, but you can still invite them.') }}</li>
+        </ol>
+        <flux:text>
+            {{ __('Until a request is approved, the person sees nothing in the organization but its name, and can take the request back with Withdraw request. Removing a domain stops new requests from it; people who have already joined keep their access.') }}
+        </flux:text>
 
         {{-- ─────────────────────── Narrowing access ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('When access is taken away') }}</flux:heading>
@@ -201,7 +228,9 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── Balances and payroll ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Balances and payroll details') }}</flux:heading>
         <flux:text>
-            {{ __('Balances need View balance. Without it, the Dashboard leaves out the cash, receivables, and payables cards, the Chart of accounts hides its Balance column, search results show no account balances, and the API and the AI assistant leave balances out of their answers. Net income and the Dashboard charts need access to financial reports, and each daily insight shows only to people who can open the report it links to.') }}
+            {{ __('Balances need View balance, ticked for each activity. Without it, the Dashboard leaves out the cash, receivables, and payables cards; the Customers, Vendors, and Employees lists and the Chart of accounts hide the balance column; the bank register shows its transactions without balances; and Stock on hand shows quantities without unit costs or values. Customer statements can’t be opened, and an invoice still warns when it goes over a customer’s credit limit, but without the amounts. Search results show no account balances, and the API and the AI assistant leave balances out of their answers.') }}
+            {{ __('Reports follow their own permissions: someone who can open Sales and receivables reports sees what customers owe there. Pages for recording payments still show the open balance of the invoices or bills being paid.') }}
+            {{ __('Net income and the Dashboard charts need access to financial reports, and each daily insight shows only to people who can open the report it links to.') }}
         </flux:text>
         <flux:text>
             {{ __('Payroll names and wages are shown only to people who can open pay runs. Everyone else still sees payroll entries on the General Ledger, the Journal, the Transactions report, the bank register, and bank reconciliations, but as “Payroll” with the amount, without the employee’s name.') }}
@@ -224,7 +253,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── API keys and AI ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('API keys and the AI assistant') }}</flux:heading>
         <flux:text>
-            {{ __('An API key can do no more than the person who created it may do now, and when that person loses access, the keys they made for the organization stop working. An AI assistant connection is held to the permissions of the person who signed in, or of the API key’s creator. See') }}
+            {{ __('An API key can do no more than the person who created it may do now, and when that person loses access, the keys they made for the organization stop working and the webhooks they set up are paused. An AI assistant connection is held to the permissions of the person who signed in, or of the API key’s creator. See') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API') }}</a>
             {{ __('and the AI assistant section of') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings') }}</a>{{ __('.') }}

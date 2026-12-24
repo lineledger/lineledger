@@ -1,7 +1,8 @@
 <?php
 
+use App\Actions\Companies\LockBooksThrough;
+use App\Actions\Companies\ReleaseOpeningBalanceLock;
 use App\Enums\Activity;
-use App\Enums\AuditAction;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ImportsCsvList;
@@ -9,13 +10,13 @@ use App\Livewire\Concerns\InteractsWithOpeningBalances;
 use App\Models\Company;
 use App\Models\EmployeePayrollProfile;
 use App\Models\OpeningBalanceState;
-use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Migration\Importers\CompanyCsvImporter;
 use App\Services\OpeningBalances\Importers\FixedAssetsCompanyImporter;
 use App\Services\OpeningBalances\Importers\InventoryOpeningBalanceCompanyImporter;
 use App\Services\OpeningBalances\OpeningBalanceStatusBuilder;
 use App\Support\Money;
 use Flux\Flux;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -78,21 +79,20 @@ new #[Title('Opening balances')] class extends Component {
             return;
         }
 
-        $previousLock = $this->company->lock_date?->toDateString();
-        $newLock = $this->obState->asOf()->toDateString();
+        $asOf = $this->obState->asOf();
 
-        $this->company->update(['lock_date' => $newLock]);
-        $this->obState->update(['status' => OpeningBalanceState::STATUS_FINALIZED]);
+        // Books already closed through a later date stay closed through it.
+        $lock = DB::transaction(function () use ($asOf): string {
+            $lock = app(LockBooksThrough::class)->handle($this->company, $asOf, ReleaseOpeningBalanceLock::FINALIZED);
+            $this->obState->update(['status' => OpeningBalanceState::STATUS_FINALIZED]);
 
-        app(AccountingAuditRecorder::class)->record(
-            (int) $this->company->id,
-            AuditAction::PeriodLockChanged,
-            $this->company,
-            ['from' => $previousLock, 'to' => $newLock, 'reason' => 'opening_balances_finalized'],
-        );
+            return $lock;
+        });
 
         unset($this->status);
-        Flux::toast(variant: 'success', text: __('Opening balances finalized — books locked through :date.', ['date' => $newLock]));
+        Flux::toast(variant: 'success', text: $lock === $asOf->toDateString()
+            ? __('Opening balances finalized — books locked through :date.', ['date' => $lock])
+            : __('Opening balances finalized. The books were already locked through :date, and that lock stays.', ['date' => $lock]));
     }
 
     #[Requires(null, PermissionAction::Modify)]
@@ -105,25 +105,18 @@ new #[Title('Opening balances')] class extends Component {
             return;
         }
 
-        $previousLock = $this->company->lock_date?->toDateString();
+        // Only the lock finalizing set is released; any other is someone
+        // else's decision to undo.
+        $lock = DB::transaction(function (): ?string {
+            $this->obState->update(['status' => OpeningBalanceState::STATUS_ACTIVE]);
 
-        // Only release the lock we set: a lock moved later (e.g. a filed year)
-        // is someone else's decision to undo.
-        if ($previousLock === $this->obState->asOf()->toDateString()) {
-            $this->company->update(['lock_date' => null]);
-
-            app(AccountingAuditRecorder::class)->record(
-                (int) $this->company->id,
-                AuditAction::PeriodLockChanged,
-                $this->company,
-                ['from' => $previousLock, 'to' => null, 'reason' => 'opening_balances_unfinalized'],
-            );
-        }
-
-        $this->obState->update(['status' => OpeningBalanceState::STATUS_ACTIVE]);
+            return app(ReleaseOpeningBalanceLock::class)->handle($this->company);
+        });
 
         unset($this->status);
-        Flux::toast(variant: 'success', text: __('Opening balances re-opened for editing.'));
+        Flux::toast(variant: 'success', text: $lock === null
+            ? __('Opening balances re-opened for editing.')
+            : __('Opening balances re-opened for editing. The books stay locked through :date.', ['date' => $lock]));
     }
 
     public function openExtraImport(string $kind): void
@@ -314,7 +307,7 @@ new #[Title('Opening balances')] class extends Component {
                     </flux:text>
                     <flux:button size="sm" variant="ghost" :href="route('payroll.employees.index', ['company' => $company->slug])" wire:navigate>{{ __('Employee setup') }}</flux:button>
                 @else
-                    <flux:text>{{ __('Payroll is not enabled for this company.') }}</flux:text>
+                    <flux:text>{{ __('Payroll is not enabled for this organization.') }}</flux:text>
                 @endif
             </div>
         </div>

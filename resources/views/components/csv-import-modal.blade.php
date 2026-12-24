@@ -59,6 +59,12 @@
             </div>
         @endif
 
+        @foreach ($summary['warnings'] ?? [] as $warning)
+            <flux:callout variant="warning" icon="exclamation-triangle" data-test="import-warning">
+                <flux:callout.text>{{ $warning }}</flux:callout.text>
+            </flux:callout>
+        @endforeach
+
         @if ($previewRows !== null)
             <div data-test="import-preview">
                 <p class="mb-2 text-sm text-muted-foreground">
@@ -83,7 +89,7 @@
                                     <tr class="border-t border-zinc-100 dark:border-zinc-800">
                                         <td class="px-3 py-1.5 text-muted-foreground">{{ $row['row'] }}</td>
                                         <td class="px-3 py-1.5">{{ $row['name'] }}</td>
-                                        <td class="px-3 py-1.5">{{ $row['action'] }}</td>
+                                        <td class="px-3 py-1.5">{{ \App\Support\Locales::name($row['action']) }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

@@ -61,12 +61,6 @@
                 {{ __('Pay date') }}: {{ \App\Support\Locales::formatDate($line->payRun->pay_date, 'M j, Y') }}<br>
                 <span class="muted small">{{ __('Period') }}: {{ \App\Support\Locales::formatDate($line->payRun->period_start_date, 'M j') }} – {{ \App\Support\Locales::formatDate($line->payRun->period_end_date, 'M j, Y') }}</span><br>
                 <span class="muted small">{{ __('Run') }} {{ $line->payRun->run_no }}</span>
-                @if (($show['hours'] && (float) $line->hours_worked > 0) || ($show['rate'] && (int) $line->hourly_rate_cents > 0))
-                    <br><span class="muted small">
-                        @if ($show['hours'] && (float) $line->hours_worked > 0){{ __('Hours') }}: {{ \App\Support\DocumentNumbers::number((float) $line->hours_worked, 2) }}@endif
-                        @if ($show['rate'] && (int) $line->hourly_rate_cents > 0) · {{ __('Rate') }}: {{ $money($line->hourly_rate_cents) }}/{{ __('hr') }}@endif
-                    </span>
-                @endif
             </td>
         </tr>
     </table>
@@ -76,6 +70,8 @@
     <table>
         <thead class="cols"><tr>
             <th>{{ __('Description') }}</th>
+            @if ($show['hours'])<th class="amt">{{ __('Hours') }}</th>@endif
+            @if ($show['rate'])<th class="amt">{{ __('Rate') }}</th>@endif
             <th class="amt">{{ __('Current') }}</th>
             @if ($showYtd)<th class="amt">{{ __('YTD') }}</th>@endif
         </tr></thead>
@@ -83,12 +79,16 @@
             @foreach ($cashEarnings as $e)
                 <tr>
                     <td>{{ $e['name'] }}</td>
+                    @if ($show['hours'])<td class="amt">{{ $e['hours'] > 0 ? \App\Support\DocumentNumbers::number($e['hours'], 2) : '' }}</td>@endif
+                    @if ($show['rate'])<td class="amt">{{ $e['rate_cents'] !== null ? $money($e['rate_cents']) : '' }}</td>@endif
                     <td class="amt">{{ $money($e['current_cents']) }}</td>
                     @if ($showYtd)<td class="amt">{{ $money($e['ytd_cents']) }}</td>@endif
                 </tr>
             @endforeach
             <tr class="totals">
                 <td>{{ __('Gross earnings') }}</td>
+                @if ($show['hours'])<td class="amt"></td>@endif
+                @if ($show['rate'])<td class="amt"></td>@endif
                 <td class="amt">{{ $money($ytd['gross_current']) }}</td>
                 @if ($showYtd)<td class="amt">{{ $money($ytd['gross_ytd']) }}</td>@endif
             </tr>

@@ -12,6 +12,7 @@ use App\Models\ReportGroup;
 use App\Services\Access\PermissionResolver;
 use App\Support\Access\PermissionSet;
 use App\Support\CompanyPermissions;
+use App\Support\Sso\JoinableCompanies;
 use App\Support\UserCompany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -147,11 +148,17 @@ trait HasCompanies
     /**
      * The route someone who belongs to no organization yet starts on: the
      * invitations waiting for them, so an invited person is never asked to set
-     * one up first, or else the welcome wizard.
+     * one up first; then the organizations they may ask to join, which is also
+     * where someone who may not set one up learns what to do; or else the
+     * welcome wizard.
      */
     public function companylessLandingRoute(): string
     {
-        return $this->pendingInvitations()->isNotEmpty() ? 'invitations.index' : 'welcome.create-company';
+        return match (true) {
+            $this->pendingInvitations()->isNotEmpty() => 'invitations.index',
+            JoinableCompanies::for($this)->isNotEmpty(), $this->cannot('create', Company::class) => 'companies.join',
+            default => 'welcome.create-company',
+        };
     }
 
     public function belongsToCompany(Company $company): bool

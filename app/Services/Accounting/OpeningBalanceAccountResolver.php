@@ -27,7 +27,7 @@ class OpeningBalanceAccountResolver
         $account = $this->resolve($companyId);
 
         if (! $account) {
-            throw new RuntimeException("Missing 'Opening Balance Equity' account for company {$companyId}.");
+            throw new RuntimeException(__('Missing \'Opening Balance Equity\' account for organization :company.', ['company' => $companyId]));
         }
 
         return $account;

@@ -351,7 +351,7 @@ new #[Title('Customer statement')] class extends Component {
 
         // A copy for the organization's own records, at the address the dialog shows.
         if ($this->ccSelf) {
-            $cc = Recipients::withCopyTo($this->company->businessEmailFor(Auth::user()), $cc, $to);
+            $cc = Recipients::withCopiesTo($this->company->businessEmailsFor(Auth::user()), $cc, $to);
         }
 
         Recipients::ensureWithinLimit('toEmail', $to, $cc);
@@ -590,7 +590,7 @@ new #[Title('Customer statement')] class extends Component {
 
             <flux:input wire:model="ccEmail" :label="__('CC')" data-test="statement-email-cc" />
 
-            <flux:checkbox wire:model="ccSelf" :label="__('CC my business email')" :description="$company->businessEmailFor(auth()->user())" data-test="statement-cc-self" />
+            <flux:checkbox wire:model="ccSelf" :label="__('CC my business email')" :description="implode(', ', $company->businessEmailsFor(auth()->user()))" data-test="statement-cc-self" />
 
             <flux:textarea wire:model="emailMessage" :label="__('Message')" rows="4" data-test="statement-message" />
 

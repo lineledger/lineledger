@@ -5,6 +5,7 @@ namespace App\Actions\Sales;
 use App\Enums\EstimateStatus;
 use App\Models\Estimate;
 use App\Models\SalesOrder;
+use App\Support\Database\LockedRecord;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,11 +20,14 @@ final class ConvertEstimateToSalesOrder
 
     public function handle(Estimate $estimate): SalesOrder
     {
-        if (! $estimate->effectiveStatus()->canConvert()) {
-            throw new \RuntimeException(__('This estimate cannot be converted.'));
-        }
-
         return DB::transaction(function () use ($estimate): SalesOrder {
+            // Somebody else may have converted it since it was read.
+            LockedRecord::reload($estimate);
+
+            if (! $estimate->effectiveStatus()->canConvert()) {
+                throw new \RuntimeException(__('This estimate cannot be converted.'));
+            }
+
             $estimate->loadMissing('lines');
 
             $salesOrder = $this->saveSalesOrder->handle([
@@ -44,6 +48,7 @@ final class ConvertEstimateToSalesOrder
                     'service_date' => $line->service_date,
                     'quantity' => $line->quantity,
                     'unit_price_cents' => (int) $line->unit_price_cents,
+                    'rate_pct' => $line->rate_pct,
                     'line_discount_cents' => (int) $line->line_discount_cents,
                     'line_discount_pct' => $line->line_discount_pct,
                     'tax_code_id' => $line->tax_code_id,
@@ -51,7 +56,7 @@ final class ConvertEstimateToSalesOrder
                     'class_id' => $line->class_id,
                     'location_id' => $line->location_id,
                 ])->all(),
-            ]);
+            ], madeFrom: $estimate);
 
             $estimate->forceFill([
                 'status' => EstimateStatus::Converted,

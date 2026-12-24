@@ -3,6 +3,7 @@
 namespace App\Actions\Banking;
 
 use App\Models\BankStatementLine;
+use App\Services\Banking\Import\KnownTransactions;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -18,7 +19,10 @@ final class BulkCategorizeStatementLines
     /** Cap a synchronous batch so the request can't time out. */
     public const MAX = 200;
 
-    public function __construct(private readonly RecordStatementLine $recordLine) {}
+    public function __construct(
+        private readonly RecordStatementLine $recordLine,
+        private readonly KnownTransactions $known,
+    ) {}
 
     /**
      * @param  array<int, int|string>  $lineIds
@@ -32,7 +36,10 @@ final class BulkCategorizeStatementLines
             return 0;
         }
 
-        return DB::transaction(function () use ($ids, $contraAccountId, $contactId): int {
+        $bankAccountIds = BankStatementLine::query()->whereKey($ids)->distinct()->pluck('account_id')->map(fn ($id): int => (int) $id)->all();
+
+        return DB::transaction(function () use ($ids, $bankAccountIds, $contraAccountId, $contactId): int {
+            $this->known->lockAccounts($bankAccountIds);
             $count = 0;
 
             foreach ($ids as $id) {

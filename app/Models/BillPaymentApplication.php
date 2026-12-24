@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['bill_payment_id', 'bill_id', 'amount_cents'])]
+#[Fillable(['bill_payment_id', 'bill_id', 'amount_cents', 'home_amount_cents'])]
 class BillPaymentApplication extends Model
 {
     use RefusesRouteBinding;
@@ -35,6 +35,7 @@ class BillPaymentApplication extends Model
     {
         return [
             'amount_cents' => 'integer',
+            'home_amount_cents' => 'integer',
         ];
     }
 }

@@ -5,11 +5,15 @@ namespace App\Actions\Companies;
 use App\Models\Attachment;
 use App\Models\Company;
 use App\Models\CompanyBackup;
+use App\Models\CompanyRestore;
 use App\Services\Backup\BackupTableRegistry;
 use App\Support\Storage\StorageDisks;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use Throwable;
 
 /**
  * Permanently destroy an already-soft-deleted company: every row it owns and
@@ -32,7 +36,8 @@ class PurgeCompany
     /**
      * Company-scoped tables deliberately left behind. All three are nullOnDelete
      * so the rows survive with a null company_id: the purge must not be able to
-     * erase the audit trail of itself, nor a user's support history.
+     * erase the audit trail of itself, nor a user's support history. A restore's
+     * row stays, but not the backup it was restored from, if that is still here.
      *
      * @var list<string>
      */
@@ -55,7 +60,14 @@ class PurgeCompany
         'accounting_audit_logs',
     ];
 
-    public function handle(Company $company): void
+    /**
+     * The organization is gone once its rows are, whatever the storage answers:
+     * a file it refuses to delete is reported, never thrown, so whoever called
+     * can still record the purge.
+     *
+     * @return list<string> the files left behind, as `disk:path`
+     */
+    public function handle(Company $company): array
     {
         $companyId = $company->id;
 
@@ -79,6 +91,11 @@ class PurgeCompany
             ->map(fn (CompanyBackup $b): array => ['disk' => $b->storageDisk(), 'path' => (string) $b->file_path])
             ->all();
 
+        $restores = CompanyRestore::query()
+            ->where('company_id', $companyId)
+            ->whereNotNull('file_path')
+            ->pluck('id');
+
         $logoPaths = array_values(array_filter([$company->logo_path, $company->document_logo_path]));
 
         DB::transaction(function () use ($company, $companyId) {
@@ -100,8 +117,22 @@ class PurgeCompany
 
         // Only once the delete has committed: a rolled-back purge must not have
         // already destroyed the files of a company that still exists.
-        foreach ($attachments as $attachment) {
-            Storage::disk($attachment['disk'])->delete($attachment['path']);
+        $left = [];
+        $delete = function (string $file, Closure $delete) use (&$left): void {
+            try {
+                // `false`: refused by a disk that doesn't throw (the local ones).
+                if ($delete() !== false) {
+                    return;
+                }
+
+                $left[$file] = 'the storage refused';
+            } catch (Throwable $e) {
+                $left[$file] = $e->getMessage();
+            }
+        };
+
+        foreach ($attachments as ['disk' => $disk, 'path' => $path]) {
+            $delete("{$disk}:{$path}", fn (): bool => Storage::disk($disk)->delete($path));
         }
 
         // Sweep the company's upload tree for anything the rows didn't name.
@@ -114,16 +145,33 @@ class PurgeCompany
         ));
 
         foreach ($sweepDisks as $disk) {
-            Storage::disk($disk)->deleteDirectory('attachments/'.$companyId);
+            $delete("{$disk}:attachments/{$companyId}/", fn (): bool => Storage::disk($disk)->deleteDirectory('attachments/'.$companyId));
         }
 
-        foreach ($backups as $backup) {
-            Storage::disk($backup['disk'])->delete($backup['path']);
+        foreach ($backups as ['disk' => $disk, 'path' => $path]) {
+            $delete("{$disk}:{$path}", fn (): bool => Storage::disk($disk)->delete($path));
         }
 
         foreach ($logoPaths as $path) {
-            Storage::disk(StorageDisks::logos())->delete($path);
+            $delete(StorageDisks::logos().':'.$path, fn (): bool => $company->deleteLogoFile($path));
         }
+
+        // The organization's whole books, as uploaded to restore it. The daily
+        // backups:prune-expired tries these again.
+        foreach (CompanyRestore::query()->findMany($restores) as $restore) {
+            $delete($restore->storageDisk().':'.$restore->file_path, fn (): bool => $restore->discardUpload());
+        }
+
+        if ($left !== []) {
+            report(new RuntimeException(sprintf(
+                'Organization #%d was purged, but %d of its files could not be deleted from storage. Delete them by hand: %s',
+                $companyId,
+                count($left),
+                implode('; ', array_map(static fn (string $file, string $why): string => "{$file} ({$why})", array_keys($left), $left)),
+            )));
+        }
+
+        return array_keys($left);
     }
 
     /**

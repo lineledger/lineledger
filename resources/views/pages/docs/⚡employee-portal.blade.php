@@ -75,6 +75,9 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
         <flux:text>
             {{ __('When two employees share an email address, each gets an email of their own that names them, and a password signs in the person it belongs to.') }}
         </flux:text>
+        <flux:text>
+            {{ __('The employee portal has its own sign-in. A link emailed with an invoice, statement or reminder opens the customer portal only, so an employee who is also a customer still signs in at the /my-pay address to see their pay. From that sign-in they can open their invoices too. The link in a pay statement email leads to the portal and does not sign anyone in.') }}
+        </flux:text>
 
         <flux:text>
             {{ __('The portal appears in the organization’s document language unless a language has already been chosen in that browser — see') }}
@@ -104,7 +107,7 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Pay statements') }}</flux:heading>
         <flux:text>
-            {{ __('Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.') }}
+            {{ __('Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Earnings paid by the hour also show their Hours and Rate. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.') }}
         </flux:text>
 
         <x-docs.figure
@@ -115,7 +118,7 @@ new #[Title('Documentation — Employee portal')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Tax slips') }}</flux:heading>
         <flux:text>
-            {{ __('Tax slips shows a button for each year you have a T4 slip, and — if you work in Quebec — each year you have an RL-1 slip. Select a year to download the slip as a PDF. Slips appear only after your employer has finalized that year’s filing, and disappear again if they unlock it to make a correction. Until you have at least one slip, the section reads “Your employer hasn’t issued your tax slips for this year yet.” Once you have a slip from an earlier year, a year that is not finalized yet simply has no button, and no message appears. Employers: Finalize sits on the T4 slips and RL-1 slips pages, and the confirmation spells out that it publishes the slips to the portal — see') }}
+            {{ __('Tax slips shows a button for each year you have a T4 slip, and — if you work in Quebec — each year you have an RL-1 slip. Select a year to download the slip as a PDF; if you worked in more than one province that year, the PDF holds a T4 for each. Slips appear only after your employer has finalized that year’s filing, and disappear again if they unlock it to make a correction. Until you have at least one slip, the section reads “Your employer hasn’t issued your tax slips for this year yet.” Once you have a slip from an earlier year, a year that is not finalized yet simply has no button, and no message appears. Employers: Finalize sits on the T4 slips and RL-1 slips pages, and the confirmation spells out that it publishes the slips to the portal — see') }}
             <a class="underline" href="{{ route('docs.payroll') }}" wire:navigate>{{ __('Payroll') }}</a>{{ __('.') }}
         </flux:text>
 

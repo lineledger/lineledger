@@ -9,6 +9,7 @@ use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\SalesOrder;
 use App\Services\EditLocks\EditLockManager;
+use App\Support\Api\ProblemType;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -52,8 +53,7 @@ it('renders AuthenticationException as 401 without leaking middleware detail', f
 it('renders ModelNotFoundException as 404 with a generic envelope', function () {
     $response = $this->getJson('/api/v1/invoices/999999', $this->h);
 
-    $response->assertStatus(404)
-        ->assertExactJson(['message' => 'Resource not found.']);
+    assertApiProblem($response, ProblemType::NotFound, 404, 'Resource not found.');
 });
 
 it('renders HttpException conflicts as 409 with the author-written message', function () {
@@ -74,8 +74,7 @@ it('renders HttpException conflicts as 409 with the author-written message', fun
 
     $response = $this->postJson("/api/v1/journal-entries/{$id}/post", [], $this->h);
 
-    $response->assertStatus(409)
-        ->assertExactJson(['message' => 'This entry is already posted.']);
+    assertApiProblem($response, ProblemType::AlreadyPosted, 409, 'This entry is already posted.');
 });
 
 it('renders PeriodLockedException as 422 with a sanitized message (no dates leak)', function () {
@@ -157,9 +156,8 @@ it('renders RecordEditLockedException as 423 with Retry-After and without naming
 
     $response = $this->patchJson("/api/v1/invoices/{$invoice->id}", ['memo' => 'From the API'], $this->h);
 
-    $response->assertStatus(423)
-        ->assertExactJson(['message' => 'This invoice is being edited by someone else in LineLedger. Try again shortly.'])
-        ->assertHeader('Retry-After');
+    assertApiProblem($response, ProblemType::RecordBeingEdited, 423, 'This invoice is being edited by someone else in LineLedger. Try again shortly.');
+    $response->assertHeader('Retry-After');
 
     expect((int) $response->headers->get('Retry-After'))->toBeGreaterThanOrEqual(1)
         ->and($response->getContent())
@@ -190,8 +188,7 @@ it('renders the Throwable catch-all as a generic 500 without leaking exception d
         ]],
     ], $this->h);
 
-    $response->assertStatus(500)
-        ->assertExactJson(['message' => 'This request could not be completed.']);
+    assertApiProblem($response, ProblemType::InternalError, 500, 'This request could not be completed.');
 
     expect($response->json('message'))
         ->not->toContain('internal-leak-canary')

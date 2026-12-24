@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
 use App\Enums\Section;
@@ -9,6 +10,7 @@ use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Models\TaxCode;
 use App\Models\User;
 use Laravel\Mcp\Request;
 use Tests\Support\Mcp\StatementOfAccountFixture;
@@ -177,4 +179,81 @@ it('GetInvoice: reads a "GST (5%)" line posted to GST payable as tax, not a disb
         ->toContain('per-line tax flags (G/P) cannot be derived')
         ->and(array_column($json['lines'], 'section'))->toBe(['services', 'disbursement', 'tax'])
         ->and($json['tax_lines'][0]['amount'])->toBe('9.75');
+});
+
+it('GetInvoice: gives a rate with fractions of a hundredth in full', function () {
+    $company = Company::factory()->create(['address_region' => 'QC']);
+    app()->instance('current_company', $company);
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+
+    app(SaveInvoice::class)->handle([
+        'contact_id' => Contact::create(['display_name' => 'Laval Customer', 'is_customer' => true])->id,
+        'invoice_date' => '2026-10-01',
+        'invoice_no' => 'QC-1',
+        'lines' => [[
+            'account_id' => $income->id, 'quantity' => '1', 'unit_price_cents' => 10000,
+            'tax_code_id' => TaxCode::query()->where('code', 'GST')->firstOrFail()->id,
+            'secondary_tax_code_id' => TaxCode::query()->where('code', 'QST-QC')->firstOrFail()->id,
+        ]],
+    ]);
+    bindMcpTenant($company);
+
+    expect(getInvoice(['invoice' => 'QC-1']))
+        ->toContain('GST 5%: on')
+        ->toContain('QST-QC 9.975%: on');
+});
+
+it('GetInvoice: says when prices include tax and when a line\'s tax is as charged', function () {
+    $user = User::factory()->create();
+    $company = Company::factory()->create();
+    $company->members()->attach($user, ['role' => CompanyRole::Owner->value]);
+    app()->instance('current_company', $company);
+
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+    $gst = TaxCode::query()->where('code', 'GST')->firstOrFail();
+    $customer = Contact::create(['display_name' => 'Online Shopper', 'is_customer' => true]);
+
+    $save = fn (array $extra) => app(SaveInvoice::class)->handle([
+        'contact_id' => $customer->id,
+        'invoice_date' => '2026-03-10',
+        'due_date' => '2026-04-09',
+        'lines' => [
+            ['account_id' => $income->id, 'description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1050, 'tax_code_id' => $gst->id],
+            ['account_id' => $income->id, 'description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 2100, 'tax_code_id' => $gst->id, 'tax_override_cents' => 101],
+        ],
+        ...$extra,
+    ]);
+
+    $inclusive = $save(['invoice_no' => 'WEB-1', 'prices_include_tax' => true]);
+    $ordinary = $save(['invoice_no' => 'WEB-2']);
+
+    bindMcpTenant($company);
+
+    // Quantity × price is the amount shown, and the tax inside it is named.
+    $text = getInvoice(['invoice' => 'WEB-1']);
+
+    expect($text)
+        ->toContain('Lines (prices include tax: each price and amount below is the gross one, and the subtotal further down is before tax):')
+        ->toContain('1. Tea — 3 × CA$10.50 = CA$31.50 (including CA$1.50 tax) | GST (G)')
+        ->toContain('2. Mug — 1 × CA$21.00 = CA$21.00 (including CA$1.01 tax, as charged) | GST (G)')
+        ->toContain('Subtotal: CA$49.99')
+        ->toContain('Tax: CA$2.51')
+        ->toContain('Total: CA$52.50');
+
+    $json = json_decode(getInvoice(['invoice' => (string) $inclusive->id, 'format' => 'json']), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($json['invoice']['prices_include_tax'])->toBeTrue()
+        ->and($json['lines'][0])->toMatchArray(['unit_price' => '10.50', 'amount' => '31.50', 'tax' => '1.50', 'tax_as_charged' => false, 'total' => '31.50'])
+        ->and($json['lines'][1])->toMatchArray(['amount' => '21.00', 'tax' => '1.01', 'tax_as_charged' => true, 'total' => '21.00']);
+
+    // An invoice with tax on top reads as it always has, bar the stated tax.
+    $plain = getInvoice(['invoice' => 'WEB-2']);
+
+    expect($plain)
+        ->toContain("\nLines:\n")
+        ->toContain('1. Tea — 3 × CA$10.50 = CA$31.50 | GST (G)')
+        ->toContain('2. Mug — 1 × CA$21.00 = CA$21.00 (tax CA$1.01, as charged) | GST (G)')
+        ->toContain('Total: CA$55.09');
+
+    expect(json_decode(getInvoice(['invoice' => (string) $ordinary->id, 'format' => 'json']), true)['invoice']['prices_include_tax'])->toBeFalse();
 });

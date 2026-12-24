@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\MasterData\SaveItem;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreItemRequest;
 use App\Http\Requests\Api\V1\UpdateItemRequest;
@@ -20,12 +21,7 @@ class ItemController extends ApiController
     {
         $query = Item::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['name', 'sku'],
-            'sortable' => ['name', 'sku', 'default_price_cents', 'id'],
-            'default_sort' => ['name', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('items'));
 
         return ItemResource::collection($this->paginateApi($query, $request));
     }

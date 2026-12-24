@@ -122,6 +122,47 @@ it('splits a line through the modal', function () {
         ->and(JournalEntry::count())->toBe(1);
 });
 
+it('keeps the split dialog working while an amount is being typed', function () {
+    $line = reviewLine(10000);
+
+    Livewire::test('pages::banking.review', ['company' => $this->company])
+        ->call('openSplit', $line->id)
+        ->set('splits.0.account_id', $this->income->id)
+        ->set('splits.0.amount', '12.')
+        ->assertOk()
+        ->assertSeeText('Allocated 0.00 of 100.00')
+        ->set('splits.0.amount', '12.5')
+        ->assertSeeText('Allocated 12.50 of 100.00');
+});
+
+it('refuses a split amount it cannot read, on its line, and posts nothing', function () {
+    $line = reviewLine(10000);
+
+    $page = Livewire::test('pages::banking.review', ['company' => $this->company])
+        ->call('openSplit', $line->id)
+        ->set('splits', [
+            ['account_id' => $this->income->id, 'amount' => '100.00'],
+            ['account_id' => $this->income->id, 'amount' => '4o.00'],
+        ])
+        ->call('saveSplit')
+        ->assertHasErrors(['splits.1.amount'])
+        ->assertHasNoErrors(['splits.0.amount'])
+        ->assertSeeText('Enter a valid amount, e.g. 100.00.')
+        ->assertSet('splittingLineId', $line->id);
+
+    expect($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Unmatched)
+        ->and(JournalEntry::count())->toBe(0);
+
+    $page->call('removeSplit', 1)
+        ->assertHasNoErrors()
+        ->call('saveSplit')
+        ->assertHasNoErrors()
+        ->assertSet('splittingLineId', null);
+
+    expect($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Created)
+        ->and(JournalEntry::count())->toBe(1);
+});
+
 it('bulk-categorizes selected lines in one pass', function () {
     $a = reviewLine(10000);
     $b = reviewLine(20000);

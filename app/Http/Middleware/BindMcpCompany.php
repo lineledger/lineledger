@@ -54,6 +54,10 @@ class BindMcpCompany
 
         abort_if($refusal !== null, 403, (string) $refusal);
 
+        // This request is the user's, so no API key may speak for it: tools go
+        // by a bound key first.
+        app()->forgetInstance('current_api_key');
+
         app()->instance('current_company', $company);
 
         return $next($request);

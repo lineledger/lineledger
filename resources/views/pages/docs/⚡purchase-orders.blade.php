@@ -37,7 +37,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         <p><strong>{{ __('To create a purchase order:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Purchases → Purchase orders from the sidebar, then select New purchase order.') }}</li>
-            <li>{{ __('Choose the Vendor. Start typing to pick an existing vendor, or type a new name and select Add “…” as new vendor to create them on the spot. Picking a vendor applies their default payment terms to the order.') }}</li>
+            <li>{{ __('Choose the Vendor. Start typing to pick an existing vendor, or type a new name and select Add “…” as new vendor to create them on the spot. Picking a vendor applies their default payment terms to the order, and fills in their default expense account and taxes on lines that have none.') }}</li>
             <li>{{ __('The PO # and Date fill in automatically. You can change the number — it only has to be unique within your organization, and the form tells you if it is already taken. Click anywhere in a date field to open the calendar.') }}</li>
             <li>{{ __('Set an Expected date if you want to track when the goods should arrive, and choose Terms — the draft bill you later raise from the order inherits them.') }}</li>
             <li>{{ __('Add a Ship to address. Use Memo for an internal note, and Vendor message for text that prints on the purchase order you send the supplier.') }}</li>
@@ -73,7 +73,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="tip" heading="{{ __('How defaults fill in') }}">
-            {{ __('Picking a vendor fills the Tax cell on any line that does not have one yet, from the vendor’s default tax code; picking an account does the same from the account’s default. Neither replaces a tax code you have already chosen. Picking an item is different — it replaces the line’s Account, Description, Unit price, and Tax with the item’s defaults, so make any manual changes after choosing the item.') }}
+            {{ __('Picking a vendor fills the Account and Tax cells on any line where they are still blank, from the vendor’s default expense account and default tax codes; picking an account fills a blank Tax cell from the account’s default. Neither replaces an account or tax code you have already chosen. Picking an item is different — it replaces the line’s Account, Description, Unit price, and Tax with the item’s defaults, so make any manual changes after choosing the item.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note">
@@ -92,7 +92,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
             <li>{{ __('Select Create bill in the top-right corner — on a phone, open the Actions menu and choose Create bill instead. A “Create bill for these quantities” panel opens showing each line with its Ordered, Billed, and Backordered quantities.') }}</li>
             <li>{{ __('In the Bill now column — prefilled with the quantity still outstanding — adjust each line to match what actually arrived. Set a line to 0 to leave it out. You cannot bill more than the outstanding quantity.') }}</li>
             <li>{{ __('Select Create draft bill. The app builds a draft bill dated today, linked to the order, and opens it in the bill form so you can review it. The order counts the draft’s quantities as billed straight away, before you post anything.') }}</li>
-            <li>{{ __('Review the draft, then select Post bill to record the purchase and receive any stock. Read “Saving the bill resets the order’s billed quantities,” below, first.') }}</li>
+            <li>{{ __('Review the draft, then select Post bill to record the purchase and receive any stock.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -108,11 +108,17 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning" heading="{{ __('Check the draft bill before you post it') }}">
-            {{ __('The draft bill copies each line’s item, account, description, quantity, unit price, first tax code, class, and location, plus the order’s terms and memo. It does not carry over a Disc % or a second tax code — if the vendor’s invoice shows either, add it on the bill before posting.') }}
+            {{ __('The draft bill copies each line’s item, account, description, quantity, unit price, Disc %, tax codes, class, and location, plus the order’s terms and memo. Compare it with the vendor’s bill, and correct what differs.') }}
+            {{ __('If you bill an order in parts, each bill is worked out on its own quantities. Rounding can leave the parts a cent or two off the order, so the app evens those cents out: together the bills come to exactly the order’s total. Edit, void or delete one of them, and the next bill takes what is left.') }}
+            {{ __('Versions before 1.6.0 left the Disc % and the second tax code off the bill. The app does not change a bill that already exists, so compare an older draft with its order before you post it.') }}
         </x-docs.callout>
 
-        <x-docs.callout type="warning" heading="{{ __('Saving the bill resets the order’s billed quantities') }}">
-            {{ __('When you select Save draft or Post bill on a bill raised from a purchase order, the bill stays attached to the order — it is still listed in the order’s Bills table — but its lines lose their link to the order’s lines, so the order stops counting them. Billed drops back, Backordered goes up by the same amount, and the status can return to Open, which brings Create bill and Edit back. Before you create another bill from the same order, check its Bills table so you do not bill the same goods twice. Once everything on an order has arrived and been billed, you can select Cancel order so it cannot be billed again.') }}
+        <x-docs.callout type="note" heading="{{ __('The order follows its bills') }}">
+            {{ __('Each line on the bill stays linked to the order line it came from, however often you edit the bill. Change a quantity and the order’s Billed and Backordered quantities follow; remove a line, or pick another item on it, and those goods are on order again. Lines you add yourself do not count toward the order.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="warning" heading="{{ __('Orders billed before version 1.6.0') }}">
+            {{ __('Earlier versions dropped that link when the bill was saved from the bill form, so an older order can still show goods as backordered that you have already been billed for. Check the order’s Bills table before you create another bill from it. Once everything on it has arrived and been billed, select Cancel order so it cannot be billed again.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What posting the bill does to your books') }}">
@@ -125,7 +131,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         </flux:text>
 
         {{-- ───────────────────────── Print, edit, cancel ───────────────────────── --}}
-        <flux:heading size="lg" class="mt-8">{{ __('Print, edit, or cancel an order') }}</flux:heading>
+        <flux:heading size="lg" class="mt-8">{{ __('Print, edit, cancel, or delete an order') }}</flux:heading>
         <flux:text>
             {{ __('The Actions menu on a purchase order gathers everything else you can do with it:') }}
         </flux:text>
@@ -133,6 +139,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
             <li>{{ __('Print opens a PDF copy of the purchase order in a new tab — the version you send the vendor. It uses the logo, column choices, and footer message from Settings → Invoices and the Paper size from Settings → Organizations, shows the Terms and Expected date, and prints your vendor message but never the memo.') }}</li>
             <li>{{ __('Edit reopens the form. It is available only while the order is Open (see Statuses below).') }}</li>
             <li>{{ __('Cancel order stops any further billing. It is offered only while the order is Open or Partial, and asks you to confirm.') }}</li>
+            <li>{{ __('Delete removes the order for good. An order with a bill created from it can’t be deleted: delete the bill first, or cancel the order instead.') }}</li>
             <li>{{ __('Create bill also lives here on a phone; on a larger screen it is the button beside the menu.') }}</li>
         </ul>
 
@@ -154,7 +161,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         </ul>
 
         <x-docs.callout type="warning">
-            {{ __('Because editing an order rebuilds its lines, only an Open order can be edited; the order locks as soon as any quantity is counted as billed. An order whose bills have been saved can show Open, and be editable, again — see “Saving the bill resets the order’s billed quantities,” above. Cancelling an order is permanent.') }}
+            {{ __('Because editing an order rebuilds its lines, only an Open order can be edited; the order locks as soon as any quantity is counted as billed. Cancelling an order is permanent.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Reports ───────────────────────── --}}

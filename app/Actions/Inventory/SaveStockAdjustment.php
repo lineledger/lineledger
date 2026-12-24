@@ -52,6 +52,10 @@ final class SaveStockAdjustment
             }
 
             $adjustment->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $adjustment->wasRecentlyCreated) {
+                $adjustment->bumpRowVersion();
+            }
 
             foreach (array_values($data['lines']) as $index => $line) {
                 $adjustment->lines()->create([

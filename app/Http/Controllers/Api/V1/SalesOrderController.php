@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Sales\FulfillSalesOrder;
 use App\Actions\Sales\SaveSalesOrder;
 use App\Enums\SalesOrderStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\FulfillSalesOrderRequest;
 use App\Http\Requests\Api\V1\StoreSalesOrderRequest;
@@ -13,6 +14,7 @@ use App\Http\Resources\Api\V1\InvoiceResource;
 use App\Http\Resources\Api\V1\SalesOrderResource;
 use App\Models\Invoice;
 use App\Models\SalesOrder;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -31,11 +33,7 @@ class SalesOrderController extends ApiController
     {
         $query = SalesOrder::query()->with(self::WITH);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'order_date',
-            'search' => ['order_no', 'memo'],
-            'sortable' => ['order_date', 'expected_date', 'order_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('sales-orders'));
 
         return SalesOrderResource::collection($this->paginateApi($query, $request));
     }
@@ -47,7 +45,7 @@ class SalesOrderController extends ApiController
 
     public function store(StoreSalesOrderRequest $request): JsonResponse
     {
-        $salesOrder = app(SaveSalesOrder::class)->handle($request->validated());
+        $salesOrder = $this->writing(fn (): SalesOrder => app(SaveSalesOrder::class)->handle($request->validated()));
 
         return (new SalesOrderResource($salesOrder->load(self::WITH)))->response()->setStatusCode(201);
     }
@@ -58,7 +56,7 @@ class SalesOrderController extends ApiController
             $this->conflict('This sales order can no longer be edited.');
         }
 
-        $salesOrder = app(SaveSalesOrder::class)->handle($request->validated(), $salesOrder);
+        $salesOrder = $this->writing(fn (): SalesOrder => app(SaveSalesOrder::class)->handle($request->validated(), $salesOrder));
 
         return new SalesOrderResource($salesOrder->load(self::WITH));
     }
@@ -93,7 +91,7 @@ class SalesOrderController extends ApiController
             $this->conflict('A fully invoiced sales order cannot be cancelled.');
         }
 
-        $salesOrder->update(['status' => SalesOrderStatus::Cancelled]);
+        $this->posting(fn () => $salesOrder->update(['status' => SalesOrderStatus::Cancelled]));
 
         return new SalesOrderResource($salesOrder->load(self::WITH));
     }
@@ -105,7 +103,7 @@ class SalesOrderController extends ApiController
     public function destroy(Request $request, SalesOrder $salesOrder): JsonResponse
     {
         if (in_array($salesOrder->effectiveStatus(), [SalesOrderStatus::Partial, SalesOrderStatus::Closed], true)) {
-            $this->conflict('A sales order with invoices cannot be deleted; cancel it instead.');
+            $this->conflict('A sales order with invoices cannot be deleted; cancel it instead.', ProblemType::DeletionBlocked);
         }
 
         return $this->deletePermanently($request, $salesOrder);

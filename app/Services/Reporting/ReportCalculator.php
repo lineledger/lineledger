@@ -24,8 +24,11 @@ use App\Models\TaxAgency;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\VendorCredit;
+use App\Services\Tax\SalesTaxLineClassifier;
 use App\Support\Access\PayrollDetail;
 use App\Support\Reporting\CashFlowBucket;
+use App\Support\Reporting\DateBounds;
+use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\SectionPartitioner;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -46,18 +49,7 @@ use Illuminate\Support\Facades\DB;
  */
 class ReportCalculator
 {
-    /**
-     * Source types whose entry is a remittance when it moves money straight
-     * between the payable account and a bank: a cheque, expense or deposit coded
-     * to the tax account, a journal entry, or a QuickBooks-imported one.
-     */
-    protected const REMITTANCE_CAPABLE_SOURCES = [
-        null,
-        'qbd_import',
-        Cheque::class,
-        Expense::class,
-        Deposit::class,
-    ];
+    public function __construct(protected SalesTaxLineClassifier $salesTaxLines) {}
 
     /**
      * Net balance for an account as of the end of the given date (inclusive).
@@ -153,7 +145,7 @@ class ReportCalculator
         $query = JournalLine::query()
             ->where('account_id', $account->id)
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end]);
+            ->whereBetween('entry_date', DateBounds::between($start, $end));
 
         if ($classId !== null) {
             $query->where('class_id', $classId);
@@ -194,7 +186,7 @@ class ReportCalculator
         return $this->sumNaturalForType(
             $company,
             $type,
-            fn ($query) => $query->whereBetween('journal_lines.entry_date', [$start, $end]),
+            fn ($query) => $query->whereBetween('journal_lines.entry_date', DateBounds::between($start, $end)),
         );
     }
 
@@ -520,7 +512,7 @@ class ReportCalculator
             ->where('account_id', $account->id)
             ->whereHas('journalEntry', fn ($q) => $q
                 ->where('is_posted', true)
-                ->whereBetween('entry_date', [$start, $end])
+                ->whereBetween('entry_date', DateBounds::between($start, $end))
             )
             ->with('journalEntry')
             ->get()
@@ -585,9 +577,9 @@ class ReportCalculator
     {
         $entries = JournalEntry::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->with(['lines' => fn ($q) => $q->orderBy('line_order')->orderBy('id'), 'lines.account'])
-            ->orderBy('entry_date')
+            ->orderBy(DateBounds::day('entry_date'))
             ->orderBy('id')
             ->get();
 
@@ -658,7 +650,7 @@ class ReportCalculator
         $base = fn () => JournalLine::query()
             ->where('account_id', $account->id)
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId));
 
@@ -751,10 +743,10 @@ class ReportCalculator
 
         $paginator = JournalEntry::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', $lineFilter))
             ->with(['lines' => fn ($q) => $lineFilter($q)->orderBy('line_order')->orderBy('id'), 'lines.account'])
-            ->orderBy('entry_date')
+            ->orderBy(DateBounds::day('entry_date'))
             ->orderBy('id')
             ->paginate($perPage);
 
@@ -791,7 +783,7 @@ class ReportCalculator
 
         $totals = JournalLine::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
             ->tap(fn (Builder $lines) => $this->onOwnEntries($lines))
@@ -857,7 +849,7 @@ class ReportCalculator
         $net = (int) JournalLine::query()
             ->where('account_id', $account->id)
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
             ->sum(DB::raw('debit_cents - credit_cents'));
@@ -883,14 +875,14 @@ class ReportCalculator
             $rows = JournalLine::query()
                 ->where('account_id', $account->id)
                 ->where('is_posted', true)
-                ->whereBetween('entry_date', [$start, $end])
+                ->whereBetween('entry_date', DateBounds::between($start, $end))
                 ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
                 ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
                 ->when($lastDate !== null, fn ($q) => $q->where(fn ($w) => $w
-                    ->where('entry_date', '>', $lastDate)
-                    ->orWhere(fn ($x) => $x->where('entry_date', $lastDate)->where('id', '>', $lastId))))
+                    ->where('entry_date', '>', DateBounds::through($lastDate))
+                    ->orWhere(fn ($x) => $x->whereBetween('entry_date', DateBounds::between($lastDate, $lastDate))->where('id', '>', $lastId))))
                 ->with('journalEntry')
-                ->orderBy('entry_date')->orderBy('id')
+                ->orderBy(DateBounds::day('entry_date'))->orderBy('id')
                 ->limit($chunk)
                 ->get();
 
@@ -924,7 +916,7 @@ class ReportCalculator
     {
         $totals = JournalLine::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
             ->tap(fn (Builder $lines) => $this->onOwnEntries($lines))
@@ -934,7 +926,7 @@ class ReportCalculator
         // With a dimension filter, count only entries that have at least one matching line.
         $entryCount = (int) JournalEntry::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', fn ($w) => $w
                 ->when($classId !== null, fn ($c) => $c->where('class_id', $classId))
                 ->when($locationId !== null, fn ($c) => $c->where('location_id', $locationId))))
@@ -967,13 +959,13 @@ class ReportCalculator
         do {
             $entries = JournalEntry::query()
                 ->where('is_posted', true)
-                ->whereBetween('entry_date', [$start, $end])
+                ->whereBetween('entry_date', DateBounds::between($start, $end))
                 ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', $lineFilter))
                 ->when($lastDate !== null, fn ($q) => $q->where(fn ($w) => $w
-                    ->where('entry_date', '>', $lastDate)
-                    ->orWhere(fn ($x) => $x->where('entry_date', $lastDate)->where('id', '>', $lastId))))
+                    ->where('entry_date', '>', DateBounds::through($lastDate))
+                    ->orWhere(fn ($x) => $x->whereBetween('entry_date', DateBounds::between($lastDate, $lastDate))->where('id', '>', $lastId))))
                 ->with(['lines' => fn ($q) => $lineFilter($q)->orderBy('line_order')->orderBy('id'), 'lines.account'])
-                ->orderBy('entry_date')->orderBy('id')
+                ->orderBy(DateBounds::day('entry_date'))->orderBy('id')
                 ->limit($chunk)
                 ->get();
 
@@ -1043,12 +1035,13 @@ class ReportCalculator
      * Every posted line on the agency's payable account dated in the period,
      * classified into a {@see SalesTaxBucket}.
      *
-     * Lines are classified by the originating document — invoices, sales
-     * receipts and credit memos contribute to "collected"; bills, cheques,
-     * expenses and vendor credits to "paid" — so a credit memo lowers the tax
-     * collected rather than posing as an input tax credit. A reversal inherits
-     * the bucket of the entry it reverses, so voiding an invoice subtracts from
-     * "collected" rather than turning into a negative ITC.
+     * Lines are classified by the originating document
+     * ({@see SalesTaxLineClassifier}) — invoices, sales receipts and credit
+     * memos contribute to "collected"; bills, cheques, expenses and vendor
+     * credits to "paid" — so a credit memo lowers the tax collected rather than
+     * posing as an input tax credit. A reversal inherits the bucket of the entry
+     * it reverses, so voiding an invoice subtracts from "collected" rather than
+     * turning into a negative ITC.
      *
      * `amount_cents` is signed for its bucket (positive on a normal sale for
      * "collected", on a normal purchase or remittance for "paid"/"payment");
@@ -1065,28 +1058,24 @@ class ReportCalculator
         $lines = JournalLine::query()
             ->where('account_id', $agency->payable_account_id)
             ->where('is_posted', true)
-            ->where('entry_date', '>=', CarbonImmutable::parse($start)->toDateString())
-            ->where('entry_date', '<=', CarbonImmutable::parse($end)->toDateString())
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->with(['journalEntry.source', 'journalEntry.reverses.source'])
             ->orderBy('entry_date')
             ->orderBy('id')
             ->get();
 
-        $remittances = $this->remittanceEntryIds(
-            $lines->map(fn (JournalLine $line) => $line->journalEntry->reverses ?: $line->journalEntry),
-            (int) $agency->payable_account_id,
-        );
+        $buckets = $this->salesTaxLines->classify($lines, (int) $agency->payable_account_id);
 
-        return $lines->map(function (JournalLine $line) use ($remittances) {
-            $entry = $line->journalEntry;
-            $origin = $entry->reverses ?: $entry;
-            $isReversal = $entry->reverses_entry_id !== null;
-
-            [$bucket, $signedAmount] = $this->classifySalesTaxLine($origin, $line, isset($remittances[(int) $origin->id]), $isReversal);
+        return $lines->map(function (JournalLine $line) use ($buckets) {
+            [$bucket, $signedAmount] = $buckets[(int) $line->id] ?? [null, 0];
 
             if ($bucket === null) {
                 return null;
             }
+
+            $entry = $line->journalEntry;
+            $origin = SalesTaxLineClassifier::origin($line);
+            $isReversal = $entry->reverses_entry_id !== null;
 
             return [
                 'bucket' => $bucket->value,
@@ -1127,113 +1116,11 @@ class ReportCalculator
         $row = JournalLine::query()
             ->where('account_id', $agency->payable_account_id)
             ->where('is_posted', true)
-            ->where('entry_date', $operator, CarbonImmutable::parse($date)->toDateString())
+            ->where('entry_date', $operator, $operator === '<' ? DateBounds::from($date) : DateBounds::through($date))
             ->selectRaw('COALESCE(SUM(credit_cents), 0) AS credits, COALESCE(SUM(debit_cents), 0) AS debits')
             ->first();
 
         return (int) ($row->credits ?? 0) - (int) ($row->debits ?? 0);
-    }
-
-    /**
-     * The origin entries that are remittances to (or refunds from) the agency,
-     * as an id-keyed set.
-     *
-     * Classified by the entry's shape, never its memos: an imported cheque
-     * carries its tax as an ordinary body line coded to the payable account, so
-     * the only reliable sign of a remittance is that every other leg is money —
-     * a bank, credit card or undeposited-funds account (or another agency's
-     * payable, when one cheque pays two agencies). A purchase always has an
-     * expense or asset leg beside its input tax credit.
-     *
-     * @param  Collection<int, JournalEntry>  $origins
-     * @return array<int, true>
-     */
-    protected function remittanceEntryIds(Collection $origins, int $payableAccountId): array
-    {
-        $candidateIds = $origins
-            ->filter(fn (JournalEntry $origin) => in_array($origin->source_type, self::REMITTANCE_CAPABLE_SOURCES, true))
-            ->map(fn (JournalEntry $origin) => (int) $origin->id)
-            ->unique()
-            ->values()
-            ->all();
-
-        if ($candidateIds === []) {
-            return [];
-        }
-
-        $money = [AccountSubtype::Bank->value, AccountSubtype::CreditCard->value, AccountSubtype::UndepositedFunds->value];
-        $allowed = [...$money, AccountSubtype::TaxPayable->value];
-
-        $legs = JournalLine::query()
-            ->join('accounts', 'accounts.id', '=', 'journal_lines.account_id')
-            ->whereIn('journal_lines.journal_entry_id', $candidateIds)
-            ->where('journal_lines.account_id', '!=', $payableAccountId)
-            ->get(['journal_lines.journal_entry_id', 'accounts.subtype'])
-            ->groupBy('journal_entry_id');
-
-        $remittances = [];
-
-        foreach ($legs as $entryId => $entryLegs) {
-            $subtypes = $entryLegs->pluck('subtype')->map(fn ($subtype) => $subtype instanceof AccountSubtype ? $subtype->value : (string) $subtype);
-
-            if ($subtypes->intersect($money)->isNotEmpty() && $subtypes->diff($allowed)->isEmpty()) {
-                $remittances[(int) $entryId] = true;
-            }
-        }
-
-        return $remittances;
-    }
-
-    /**
-     * @param  bool  $isReversal  the line belongs to the entry that voids $origin
-     * @return array{0: ?SalesTaxBucket, 1: int}
-     */
-    protected function classifySalesTaxLine(JournalEntry $origin, JournalLine $line, bool $isRemittance, bool $isReversal = false): array
-    {
-        $credit = (int) $line->credit_cents;
-        $debit = (int) $line->debit_cents;
-        $salesContribution = $credit - $debit;   // positive on a normal sale
-        $itcContribution = $debit - $credit;     // positive on a normal purchase or remittance
-
-        $sourceType = $origin->source_type;
-
-        if ($sourceType === TaxReturnPayment::class || $isRemittance) {
-            return [SalesTaxBucket::Payment, $itcContribution];
-        }
-
-        if ($sourceType === TaxReturn::class) {
-            return [SalesTaxBucket::Adjustment, $salesContribution];
-        }
-
-        if ($sourceType === OpeningBalanceState::class) {
-            return [SalesTaxBucket::Opening, $salesContribution];
-        }
-
-        if (in_array($sourceType, [Invoice::class, SalesReceipt::class, CreditMemo::class], true)) {
-            return [SalesTaxBucket::Collected, $salesContribution];
-        }
-
-        if (in_array($sourceType, [Bill::class, Cheque::class, Expense::class, VendorCredit::class], true)) {
-            return [SalesTaxBucket::Paid, $itcContribution];
-        }
-
-        // Manual JE or unknown source: classify by polarity — a credit is tax
-        // collected, a debit an input tax credit. The reversal of one lands on
-        // the other side, so it takes the bucket of the line it reverses with
-        // the amount negative: voiding a manual credit lowers "collected"
-        // rather than posing as an input tax credit, and the two cancel out.
-        if ($credit > 0 && $debit === 0) {
-            return $isReversal
-                ? [SalesTaxBucket::Paid, -$credit]
-                : [SalesTaxBucket::Collected, $credit];
-        }
-        if ($debit > 0 && $credit === 0) {
-            return $isReversal
-                ? [SalesTaxBucket::Collected, -$debit]
-                : [SalesTaxBucket::Paid, $debit];
-        }
-
-        return [null, 0];
     }
 
     protected function salesTaxDocLabel(JournalEntry $origin, bool $isReversal): string
@@ -1259,16 +1146,13 @@ class ReportCalculator
     }
 
     /**
-     * Determine fiscal-year start date for an as-of date.
+     * Determine fiscal-year start date for an as-of date. Goes by the calendar
+     * day $asOf shows in its own timezone, so "now" where the organization is
+     * stays in the old fiscal year until midnight there, not midnight UTC.
      */
     public function fiscalYearStart(Company $company, CarbonInterface $asOf): CarbonImmutable
     {
-        $month = (int) ($company->fiscal_year_start_month ?? 1);
-        $asOf = CarbonImmutable::parse($asOf);
-
-        $candidate = CarbonImmutable::create($asOf->year, $month, 1);
-
-        return $candidate->lessThanOrEqualTo($asOf) ? $candidate : $candidate->subYear();
+        return ReportDatePresets::fiscalYearStart(CarbonImmutable::parse($asOf), (int) ($company->fiscal_year_start_month ?? 1));
     }
 
     /**

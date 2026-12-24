@@ -1,0 +1,9 @@
+Company: Demo Company Inc.
+Period: Jan 1, 2026 – Dec 31, 2026
+Sales tax by agency (collected / paid / net owed):
+
+- Canada Revenue Agency: collected CA$72.00, paid CA$21.00, net owed CA$51.00
+
+Total collected: CA$72.00
+Total paid: CA$21.00
+Total net owed: CA$51.00

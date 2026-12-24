@@ -5,6 +5,7 @@ use App\Actions\MasterData\SaveTaxCode;
 use App\Actions\Purchasing\SaveBill;
 use App\Actions\Purchasing\SaveExpense;
 use App\Actions\Purchasing\SaveVendorCredit;
+use App\Actions\Sales\RefundSalesReceipt;
 use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveSalesReceipt;
@@ -17,6 +18,7 @@ use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\CreditMemo;
 use App\Models\JournalEntry;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
@@ -208,8 +210,12 @@ it('will not move tax into a period whose return is filed', function (string $ki
         ->and((int) $document->fresh()->total_cents)->toBe(10300);
 })->with('sales documents');
 
-it('voids a sale as it was posted', function () {
+it('refuses to refund a sale whose tax has no agency, and voids one as it was posted', function () {
     $sale = saleWithTaxInIncome('sales receipt');
+
+    expect(fn () => app(RefundSalesReceipt::class)->handle($sale, ['paid_from_account_id' => $this->undeposited->id, 'refund_date' => '2026-03-12']))
+        ->toThrow(PostingValidationException::class, LEVY_ON_SALE)
+        ->and(CreditMemo::query()->count())->toBe(0);
 
     app(SalesReceiptPoster::class)->void($sale->fresh());
 

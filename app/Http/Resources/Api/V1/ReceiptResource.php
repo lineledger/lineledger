@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\CustomerReceipt;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,11 +13,14 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ReceiptResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * Eager-load these before building the resource: the applications and the
-     * refunds that unapplied_cents and refunded_cents are worked out from.
+     * refunds that unapplied_cents and refunded_cents are worked out from, and
+     * the deposit line deposit_id is read from.
      */
-    public const RELATIONS = ['applications', 'refundCheques', 'refundReceipts'];
+    public const RELATIONS = ['applications', 'refundCheques', 'refundReceipts', 'holdingDepositLine'];
 
     /**
      * @return array<string, mixed>
@@ -29,6 +33,10 @@ class ReceiptResource extends JsonResource
             'contact_id' => $this->contact_id,
             'receipt_date' => optional($this->receipt_date)->toDateString(),
             'deposit_to_account_id' => $this->deposit_to_account_id,
+            // Read-only: the deposit (a draft or posted one) that has taken
+            // this payment out of Undeposited Funds. While it is set the
+            // payment can't be voided and its amount can't change.
+            'deposit_id' => $this->holdingDepositLine?->deposit_id,
             'payment_method_id' => $this->payment_method_id,
             'reference' => $this->reference,
             'amount_cents' => (int) $this->amount_cents,
@@ -63,6 +71,7 @@ class ReceiptResource extends JsonResource
                 'invoice_id' => $app->invoice_id,
                 'amount_cents' => (int) $app->amount_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 }

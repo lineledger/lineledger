@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Support\Locales;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -10,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['company_id', 'name', 'is_cheque', 'is_card', 'is_active'])]
 class PaymentMethod extends Model
 {
-    use BelongsToCompany;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones;
 
     /**
      * @return array<string, string>

@@ -4,6 +4,7 @@ namespace App\Exceptions\Deletion;
 
 use App\Contracts\ClientSafeException;
 use App\Services\Deletion\DeletionBlocker;
+use App\Support\Api\ProblemType;
 use RuntimeException;
 
 /**
@@ -25,6 +26,22 @@ class DeletionBlockedException extends RuntimeException implements ClientSafeExc
 
     public function clientSafeMessage(): string
     {
-        return $this->getMessage();
+        return implode(' ', $this->clientSafeReasons());
+    }
+
+    /**
+     * Each reason as the API gives it. Two that differ only in detail it
+     * leaves out are one.
+     *
+     * @return list<string>
+     */
+    public function clientSafeReasons(): array
+    {
+        return array_values(array_unique(array_map(fn (DeletionBlocker $b): string => $b->clientSafeMessage(), $this->blockers)));
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::DeletionBlocked;
     }
 }

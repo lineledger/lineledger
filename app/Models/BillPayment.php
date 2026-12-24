@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\BillPaymentStatus;
 use App\Enums\BillType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -24,7 +26,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class BillPayment extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * Where this payment was applied BEFORE SaveBillPayment last rewrote its

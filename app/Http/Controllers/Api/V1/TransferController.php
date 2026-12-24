@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Banking\SaveTransfer;
 use App\Enums\TransferStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTransferRequest;
 use App\Http\Requests\Api\V1\UpdateTransferRequest;
 use App\Http\Resources\Api\V1\TransferResource;
 use App\Models\Transfer;
 use App\Services\Posting\TransferPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,11 +26,7 @@ class TransferController extends ApiController
     {
         $query = Transfer::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'transfer_date',
-            'search' => ['transfer_no', 'memo'],
-            'sortable' => ['transfer_date', 'transfer_no', 'from_amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('transfers'));
 
         return TransferResource::collection($this->paginateApi($query, $request));
     }
@@ -68,7 +66,7 @@ class TransferController extends ApiController
             $this->conflict('This posted document cannot be edited; void and recreate.');
         }
 
-        $transfer = app(SaveTransfer::class)->handle($request->validated(), $transfer);
+        $transfer = $this->writing(fn (): Transfer => app(SaveTransfer::class)->handle($request->validated(), $transfer));
 
         return new TransferResource($transfer->fresh());
     }
@@ -83,7 +81,7 @@ class TransferController extends ApiController
         }
 
         if ($transfer->journal_entry_id !== null) {
-            $this->conflict('Transfer is already posted; void and recreate to change it.');
+            $this->conflict('Transfer is already posted; void and recreate to change it.', ProblemType::AlreadyPosted);
         }
 
         $transfer = $this->posting(function () use ($transfer): Transfer {

@@ -139,6 +139,7 @@ final class RoutePermissionMap
         'deadlines' => Activity::Deadlines,
         'reports.sales-tax' => Activity::TaxReturns,
         'reports.vat-return' => Activity::TaxReturns,
+        'reports.gst-qst-return' => Activity::TaxReturns,
         'reports.budget-vs-actual' => Activity::Budgets,
         'reports.budget-overview' => Activity::Budgets,
         'reports.budget-vs-actual-by-month' => Activity::Budgets,
@@ -167,8 +168,10 @@ final class RoutePermissionMap
         'settings.backup-and-export' => Activity::Backup,
         'settings.backup' => Activity::Backup,
         'settings.stripe' => Activity::CompanySettings,
+        'settings.api-keys' => Activity::ApiKeys,
         'migration' => Activity::DataImport,
         'settings.users-and-roles' => [Activity::Users, Activity::Invitations, Activity::Roles],
+        'settings.webhooks' => Activity::ApiKeys,
         'settings.roles' => Activity::Roles,
         'reports.role-permissions' => Activity::Roles,
     ];
@@ -188,10 +191,15 @@ final class RoutePermissionMap
      * @var array<string, PermissionAction>
      */
     private const array ACTIONS = [
+        // A statement is what the customer owes. Its PDFs take Print by their
+        // suffix, and CustomerStatementController asks for this one too.
+        'customers.statement' => PermissionAction::ViewBalance,
         'bill-payments.batch' => PermissionAction::Create,
         'deadlines.suggestions' => PermissionAction::Create,
         'settings.stripe.connect' => PermissionAction::Modify,
         'settings.stripe.disconnect' => PermissionAction::Modify,
+        // Approving a connection creates an API key.
+        'settings.api-keys.connect' => PermissionAction::Create,
         'settings.backup.download' => PermissionAction::View,
     ];
 

@@ -60,7 +60,7 @@ new #[Title('Payroll calculation verification')] class extends Component {
         <flux:callout variant="warning" icon="exclamation-triangle">
             <flux:callout.heading>{{ __(':n income-tax reference values are not yet confirmed against CRA', ['n' => $s['awaiting_components']]) }}</flux:callout.heading>
             <flux:callout.text>
-                {{ __('CPP, CPP2 and EI are verified to the exact cent. The income-tax figures below the matched ones are computed by the engine but have not yet been confirmed against the CRA Payroll Deductions Online Calculator (PDOC). Run each case through PDOC and record the figure to lock it. The tax tables themselves are 2025 best-effort values pending official T4127 verification.') }}
+                {{ __('CPP, CPP2 and EI are verified to the exact cent. The income-tax figures below the matched ones are computed by the engine but have not yet been confirmed against the CRA Payroll Deductions Online Calculator (PDOC). Run each case through PDOC and record the figure to lock it. The tax tables come from the CRA’s T4127 editions and, for Quebec, Revenu Québec’s TP-1015 guides, for 2025 to 2027.') }}
             </flux:callout.text>
         </flux:callout>
     @endif
@@ -89,7 +89,7 @@ new #[Title('Payroll calculation verification')] class extends Component {
                     <tbody class="divide-y divide-border">
                         @foreach ($check['components'] as $component)
                             <tr>
-                                <td class="px-4 py-1.5">{{ $component['label'] }}</td>
+                                <td class="px-4 py-1.5">{{ \App\Support\Locales::name($component['label']) }}</td>
                                 <td class="px-4 py-1.5 text-right font-mono">{{ $this->money($component['expected']) }}</td>
                                 <td class="px-4 py-1.5 text-right font-mono">{{ $this->money($component['actual']) }}</td>
                                 <td class="px-4 py-1.5 text-center">

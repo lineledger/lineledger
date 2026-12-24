@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Companies\PurgeCompany;
+use App\Enums\AccountSubtype;
 use App\Enums\FlatRateTreatment;
 use App\Models\Account;
 use App\Models\AccountingAuditLog;
@@ -21,14 +22,18 @@ use App\Models\JournalLine;
 use App\Models\MemorizedReport;
 use App\Models\StockAdjustment;
 use App\Models\StockLayer;
+use App\Models\StockMovement;
 use App\Models\TaxAgency;
 use App\Models\TaxReturn;
 use App\Models\UserPreference;
+use App\Models\WebhookEndpoint;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\StockAdjustmentPoster;
+use App\Support\Api\ApiTombstones;
 use App\Support\Storage\StorageDisks;
 use Database\Seeders\DemoCompanySeeder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\Backup\AdversarialBackupFixture;
@@ -120,6 +125,23 @@ it('reverses a restored stock adjustment\'s stock when it is voided', function (
 
     expect($before)->toBe(50.0)
         ->and((float) $mug->fresh()->qty_on_hand_cached)->toBe(0.0);
+});
+
+it('points each stock movement at the copy\'s own document line', function () {
+    $lines = [
+        Invoice::class => 'invoice_lines',
+        StockAdjustment::class => 'stock_adjustment_lines',
+    ];
+    $movements = StockMovement::query()->whereNotNull('source_line_id')->get();
+
+    expect($movements->pluck('source_type')->unique()->sort()->values()->all())->toBe(array_keys($lines));
+
+    foreach ($movements as $movement) {
+        $line = DB::table($lines[$movement->source_type])->find($movement->source_line_id);
+
+        expect($line?->item_id)->toBe($movement->item_id)
+            ->and($line->{$movement->source_type === Invoice::class ? 'invoice_id' : 'stock_adjustment_id'})->toBe($movement->source_id);
+    }
 });
 
 it('keeps each parent created after its child', function () {
@@ -230,4 +252,19 @@ it('keeps employee portal passwords and soft-deleted rows', function () {
 
     expect(Hash::check('portal-secret', (string) $employee->getAuthPassword()))->toBeTrue()
         ->and(InboxItem::onlyTrashed()->where('original_filename', 'discarded.pdf')->exists())->toBeTrue();
+});
+
+it('brings back an integration\'s metadata on every kind of record, as the text it was', function () {
+    $bankId = (string) Account::query()->withoutGlobalScopes()->where('company_id', $this->source->id)->where('subtype', AccountSubtype::Bank->value)->orderBy('id')->firstOrFail()->id;
+
+    // An id inside it is the integration's, so it isn't pointed at the copy's account.
+    $map = ['woo_order_id' => '10482', 'account_id' => $bankId, 'note' => 'Café ☕ "quoted" \\ /', 'empty' => '', '7' => ' spaces kept '];
+
+    foreach (array_keys(ApiTombstones::MODELS) as $model) {
+        // Webhook endpoints aren't backed up.
+        $expected = $model === WebhookEndpoint::class ? [] : [$map];
+
+        // toEqual(): the order of a map's keys isn't kept on MySQL.
+        expect($model::query()->whereNotNull('metadata')->get()->pluck('metadata')->all())->toEqual($expected, $model);
+    }
 });

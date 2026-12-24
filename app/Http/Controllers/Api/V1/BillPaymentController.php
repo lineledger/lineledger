@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Purchasing\SaveBillPayment;
 use App\Enums\BillPaymentStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreBillPaymentRequest;
 use App\Http\Requests\Api\V1\UpdateBillPaymentRequest;
@@ -24,11 +25,7 @@ class BillPaymentController extends ApiController
     {
         $query = BillPayment::query()->with('applications');
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'payment_date',
-            'search' => ['payment_no', 'reference', 'memo'],
-            'sortable' => ['payment_date', 'payment_no', 'amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('bill-payments'));
 
         return BillPaymentResource::collection($this->paginateApi($query, $request));
     }

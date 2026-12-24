@@ -15,7 +15,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
         </flux:text>
 
         <flux:text>
-            {{ __('The import starts when you create a new organization: on the setup wizard’s How do you want to start? step, pick Import from QuickBooks and the wizard opens the import right after it creates the organization. While a run is unfinished, the app keeps a link to it under Settings → Company → Import from QuickBooks (the item appears only while an import is in progress) and shows a Finish setting up your company banner on your dashboard with a Continue import button, so you can step away and come back any time.') }}
+            {{ __('The import starts when you create a new organization: on the setup wizard’s How do you want to start? step, pick Import from QuickBooks and the wizard opens the import right after it creates the organization. While a run is unfinished, the app keeps a link to it under Settings → This organization → Import from QuickBooks (the item appears only while an import is in progress) and shows a Finish setting up your organization banner on your dashboard with a Continue import button, so you can step away and come back any time.') }}
         </flux:text>
 
         {{-- ───────────── Import vs. opening balances ───────────── --}}
@@ -127,7 +127,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             <li>{{ __('Chart of accounts — optional; add your QuickBooks accounts on top of the seeded chart. Existing codes are skipped and new ones added. In Full transaction history mode, do not skip this if you plan to reconstruct documents.') }}</li>
             <li>{{ __('Control accounts — confirm which accounts act as Accounts Receivable, Accounts Payable, Undeposited Funds, Sales Tax Payable, Employee Reimbursements Payable, Inventory Asset, Cost of Goods Sold, Retained Earnings, and Opening Balance Equity.') }}</li>
             <li>{{ __('Customers and Vendors — import the contact lists.') }}</li>
-            <li>{{ __('Items — Opening balances only, and optional: import products and services with their accounts.') }}</li>
+            <li>{{ __('Items — Opening balances only, and optional: import products and services with their accounts. A QuickBooks item list can keep its own type names. Rows LineLedger has no item for (sales tax items and groups, fixed assets, and anything but a discount with a percentage for its price) are left out and named.') }}</li>
             <li>{{ __('Transaction history — Full transaction history only: replay every transaction as a balanced journal entry, de-duplicated and reconciled for rounding.') }}</li>
             <li>{{ __('Open invoices and Open bills — load the unpaid documents outstanding at the conversion date so you have live AR and AP aging.') }}</li>
             <li>{{ __('Inventory on hand and Fixed assets — Opening balances only: seed stock quantities and costs, and the asset register with cost and accumulated depreciation.') }}</li>
@@ -158,8 +158,11 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             <li>{{ __('On the Transaction history step, choose the Source format — Journal CSV or IIF file.') }}</li>
             <li>{{ __('If you turned on Auto-create accounts and chose Journal CSV, an Account types (optional) box appears. Attach a QuickBooks Account Listing there (Reports → Lists → Account Listing, include inactive, export to CSV) so auto-created accounts are typed from it by number, then name, instead of defaulting to Other Asset. IIF files already carry account types.') }}</li>
             <li>{{ __('Drag every exported file into the drop zone, or click it to choose them — select them all at once and they import together, in date order. Up to 100 MB each.') }}</li>
-            <li>{{ __('Select Preview to check the transaction counts, then Import history. Each historical journal entry posts on its original date. A transaction that is already in the books (from an earlier file or a re-run) is skipped, and a difference of a cent or two within a transaction is absorbed into a Conversion Rounding Variance account so every entry balances. If Reconstruct documents is on, recognised transaction types become real documents.') }}</li>
+            <li>{{ __('Select Preview to check the transaction counts, then Import history. Each historical journal entry posts on its original date. A transaction that is already in the books (from an earlier file or a re-run) is skipped, also when the file now writes its date or amounts another way, and a difference of a cent or two within a transaction is absorbed into a Conversion Rounding Variance account so every entry balances. If Reconstruct documents is on, recognised transaction types become real documents.') }}</li>
         </ol>
+        <flux:text>
+            {{ __('A transaction is recognized by its date, amounts and accounts. Without the Trans # column, transactions that are the same in all of these are counted, so two in the file become two in your books, and files that overlap are matched one for one. If an earlier import read the dates or amounts of a file wrongly, the corrected file does not match it and would add everything a second time. When a file covers history you already imported but few of its transactions are found there, nothing is imported and the step says why. Select Abandon migration first, which removes the imported history, then import the corrected file. If they really are different transactions, tick These are different transactions and import again.') }}
+        </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/migration/gl-bulk-upload.png') }}"
@@ -209,11 +212,11 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             {{ __('Each upload step offers a downloadable CSV template so your file lines up with what the importer expects. Preview never writes anything — it shows row counts and any warnings so you can fix the file and re-upload. The preview table shows up to 200 rows and 100 issues, with a Showing first … of … rows note when there are more.') }}
         </flux:text>
         <flux:text>
-            {{ __('Commit is what actually writes that step to your books, and what happens when the file has errors depends on the step. Trial balance, Inventory on hand, and Fixed assets are all-or-nothing: if any row has an error, nothing is written. Chart of accounts, Customers, Vendors, Items, Open invoices, and Open bills skip only the rows with errors and save every valid row. On every step the toast then reads Import has errors — nothing was saved and the step stays open — but on those six steps the valid rows are already in your books despite what the toast says, and the summary line under the table (created: …) shows how many went in. The exception is an issue that begins Row 0: Import aborted. That commit hit an error it could not skip — an invoice or bill number already in your books, or a date it cannot read, such as 31/12/2025 — and was rolled back whole, so nothing from the file was saved, whatever the created count says.') }}
+            {{ __('Commit is what actually writes that step to your books. It checks the whole file first: if any row has an error, nothing from the file is saved, so fix the rows it lists and commit the file again. An issue that begins Row 0: Import aborted means a row could not be added to your books, for example because its invoice or bill number is already there. Nothing was saved then either.') }}
         </flux:text>
 
-        <x-docs.callout type="warning" heading="{{ __('After a commit with errors, re-commit only the rows that failed') }}">
-            {{ __('Commit once Preview reports no issues and you avoid this entirely. If a commit on Chart of accounts, Customers, Vendors, Items, Open invoices, or Open bills does report errors, fix the rejected rows and commit a file that holds only those rows — not the whole file again. Rows that were already saved are harmless to repeat for accounts (existing codes are skipped), customers and vendors (matched by name and merged), and items with a SKU (skipped), but an item without a SKU is created a second time, and an invoice or bill number that is already in your books makes the whole commit fail with an error.') }}
+        <x-docs.callout type="warning" heading="{{ __('Committing the same rows twice') }}">
+            {{ __('Rows that are already in your books are harmless to repeat for accounts (existing codes are skipped), customers and vendors (matched by name and merged), and items with a SKU (skipped). But an item without a SKU is created a second time, and an invoice or bill number that is already in your books makes the whole commit fail with an error.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Upload the QuickBooks export as-is') }}</flux:heading>
@@ -227,7 +230,15 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             {{ __('Open invoices also accepts QuickBooks’ Open Invoices report as-is, recognised by its Type and Open Balance columns. The app nets each customer’s credits (rows with a negative open balance, such as unapplied payments) against that customer’s invoices, oldest first, so a customer whose invoices and payments cancel out imports nothing; and it creates any customer that is not in your list yet. The template layout, by contrast, needs every customer to exist already — import Customers first.') }}
         </flux:text>
         <flux:text>
-            {{ __('No other upload gets that cleanup. The Items, Open invoices (in the template layout), Open bills, Inventory on hand, Fixed assets, and Trial balance steps read the file exactly as it is, so it has to be UTF-8 without a byte-order mark and laid out exactly like its template. Excel makes that awkward: its “CSV UTF-8 (Comma delimited)” format starts the file with a byte-order mark that hides the first column, and its plain “CSV” on Windows is not UTF-8, so names with accents (Café, Montréal) are not read correctly. Export from Google Sheets (File → Download → Comma-separated values) or from LibreOffice with the Unicode (UTF-8) character set instead. If a byte-order mark does slip in, on most of these steps Preview reports a missing required column, but the first column on Items is the optional SKU, so Preview shows no error — the SKU column is just blank — and every item is imported without its SKU.') }}
+            {{ __('The other uploads need the columns of their template. You can save the file in Excel as “CSV UTF-8 (Comma delimited)” or as plain “CSV”, or export it from Google Sheets or LibreOffice: names with accents (Café, Montréal) are read correctly from each. The columns have to be separated by commas.') }}
+        </flux:text>
+
+        <flux:heading size="md" class="mt-6">{{ __('How numbers and dates are read') }}</flux:heading>
+        <flux:text>
+            {{ __('Amounts and quantities can be written 1,234.56, 1234,56, 1.234,56 or 1 234,56, with a dollar, pound or euro sign, and a negative one as -1,234.56, 1,234.56- or (1,234.56). When a figure such as 1,234 could mean two things, the other figures in the file settle it; if they do not, it is read the English way, as 1234. A cell that is not a number is reported on its row and never read as zero; a lone dash is zero.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Dates are safest written YYYY-MM-DD. A date such as 05/03/2026 follows the other dates in the file: next to 25/03/2026, the day comes first. If no date settles it, one with slashes is read the way your organization’s country writes dates: month first in Canada and the United States, day first in the United Kingdom. One with dashes or points, such as 05-03-2026, is read day first. The preview then warns you, and always writes each date out (Mar 5, 2026) so you can check it; if you import without a preview, it shows you the dates first. A date that does not exist is reported on its row.') }}
         </flux:text>
 
         {{-- ───────────── Finishing ───────────── --}}
@@ -248,7 +259,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
         />
 
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('In Opening balances mode, select Finalize & lock. The step warns you first — Finalize will lock the books — because this sets the organization’s lock date to the conversion date, so no new postings dated on or before it will be accepted.') }}</li>
+            <li>{{ __('In Opening balances mode, select Finalize & lock. The step warns you first — Finalize will lock the books — because this sets the organization’s lock date to the conversion date, so no new postings dated on or before it will be accepted. If the books are already closed through a later date, that lock stays.') }}</li>
             <li>{{ __('In Full transaction history mode, select Finish import. Locking is optional — tick “Lock everything on or before the history start date” only if you want to freeze the imported history; leave it off to keep the books fully open. The lock uses the History start date you entered in Setup, so if you left that blank, nothing is locked.') }}</li>
         </ul>
         <flux:text>
