@@ -339,7 +339,7 @@ class RecurringDocumentGenerator
 
         // No sender to fall back on: nobody is behind a scheduled send.
         $cc = $company->invoiceSettingsOrNew()->email_cc_self
-            ? Recipients::withCopyTo($company->businessEmailFor(null), [], [$email])
+            ? Recipients::withCopiesTo($company->businessEmailsFor(null), [], [$email])
             : [];
 
         DB::afterCommit(function () use ($company, $created, $email, $message, $cc): void {

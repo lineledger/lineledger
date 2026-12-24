@@ -23,6 +23,7 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Support\CompanyPermissions;
 use App\Support\Currency;
+use App\Support\Mail\Recipients;
 use App\Support\Security\IdentityConfirmation;
 use App\Support\Storage\StorageDisks;
 use Flux\Flux;
@@ -151,6 +152,12 @@ new class extends Component
 
     public string $email = '';
 
+    /** The organization's other addresses, separated by commas. */
+    public string $additionalEmails = '';
+
+    /** With the main address, well inside what one message may go to (Recipients::MAX). */
+    private const MAX_ADDITIONAL_EMAILS = 4;
+
     public string $brandName = '';
 
     public string $brandInitials = '';
@@ -234,6 +241,7 @@ new class extends Component
         $this->phone = (string) ($company->phone ?? '');
         $this->website = (string) ($company->website ?? '');
         $this->email = (string) ($company->email ?? '');
+        $this->additionalEmails = implode(', ', $company->additional_emails ?? []);
         $this->documentLogoMaxHeight = (int) ($company->document_logo_max_height ?: 64);
         $this->brandName = (string) ($company->brand_name ?? '');
         $this->brandInitials = (string) ($company->brand_initials ?? '');
@@ -308,6 +316,7 @@ new class extends Component
             'phone' => ['nullable', 'string', 'max:50'],
             'website' => ['nullable', 'string', 'max:255', 'url'],
             'email' => ['nullable', 'email', 'max:255'],
+            'additionalEmails' => ['nullable', 'string', 'max:1000'],
             'brandName' => ['nullable', 'string', 'max:255'],
             'brandInitials' => ['nullable', 'string', 'max:4'],
             'brandTextColor' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
@@ -353,7 +362,17 @@ new class extends Component
             'payrollExperimentalAcknowledged.accepted' => __('Confirm that you understand payroll is experimental before turning it on.'),
         ]);
 
-        $company = DB::transaction(function () use ($validated) {
+        // Any address that is also the main one is dropped, not stored twice.
+        $additionalEmails = array_values(array_filter(
+            Recipients::parse($validated['additionalEmails'] ?? '', 'additionalEmails'),
+            fn (string $address): bool => mb_strtolower($address) !== mb_strtolower(trim((string) ($validated['email'] ?? ''))),
+        ));
+
+        if (count($additionalEmails) > self::MAX_ADDITIONAL_EMAILS) {
+            throw ValidationException::withMessages(['additionalEmails' => __('Enter at most :max additional addresses.', ['max' => self::MAX_ADDITIONAL_EMAILS])]);
+        }
+
+        $company = DB::transaction(function () use ($validated, $additionalEmails) {
             $company = Company::whereKey($this->companyModel->id)->lockForUpdate()->firstOrFail();
 
             $attributes = [
@@ -392,6 +411,7 @@ new class extends Component
                 'phone' => filled($validated['phone'] ?? null) ? $validated['phone'] : null,
                 'website' => filled($validated['website'] ?? null) ? $validated['website'] : null,
                 'email' => filled($validated['email'] ?? null) ? $validated['email'] : null,
+                'additional_emails' => $additionalEmails ?: null,
                 'document_logo_max_height' => (int) ($validated['documentLogoMaxHeight'] ?? 64),
                 'brand_name' => filled($validated['brandName'] ?? null) ? $validated['brandName'] : null,
                 'brand_initials' => filled($validated['brandInitials'] ?? null) ? mb_strtoupper($validated['brandInitials']) : null,
@@ -845,6 +865,7 @@ new class extends Component
 
                             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <flux:input wire:model="email" type="email" :label="__('Email address')" :description="__('Shown on printed documents when the email field is enabled.')" data-test="company-email-input" />
+                                <flux:input wire:model="additionalEmails" :label="__('Additional email addresses')" :description="__('Up to :max more, separated by commas. “CC my business email” copies them too; they aren’t printed on documents.', ['max' => self::MAX_ADDITIONAL_EMAILS])" data-test="company-additional-emails-input" />
                             </div>
 
                             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">

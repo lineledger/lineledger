@@ -99,7 +99,7 @@ final class SendInvoiceReminder
 
         // No sender to fall back on: a scheduled reminder has nobody behind it.
         $cc = $settings->email_cc_self
-            ? Recipients::withCopyTo($company->businessEmailFor(null), [], [$email])
+            ? Recipients::withCopiesTo($company->businessEmailsFor(null), [], [$email])
             : [];
 
         $reminder = new InvoiceReminderNotification(

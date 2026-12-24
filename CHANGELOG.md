@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run is posted. It takes the Print permission on pay runs, and follows the two-factor rule
   for customer email where the installation has one. One migration, adding two columns to pay
   run lines. (#510)
+- **An organization can have several email addresses.** Organization settings has Additional
+  email addresses, up to four beside the main one. CC my business email copies all of them on
+  invoices, estimates and customer statements, and on payment reminders and invoices emailed
+  automatically when it is on by default. An address already on the message isn't copied
+  twice, and only the main address prints on documents. One migration, adding a column to
+  companies. (#510)
 - **GST/HST and QST return (FPZ-500) for Québec.** An organization in Québec has a new
   report under Reports → Sales Tax: Revenu Québec's combined GST/HST and QST return for a
   period, line by line, from your books. It shows the business number (RT) and the QST
