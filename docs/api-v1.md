@@ -6,7 +6,7 @@ drive documents through the general ledger.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
-> machine-readable OpenAPI 3.1 spec (version `1.5.9`), served **unauthenticated** at
+> machine-readable OpenAPI 3.1 spec (version `1.5.10`), served **unauthenticated** at
 > **`GET /api/v1/openapi.json`** (source: `resources/api/openapi.yaml`). It covers
 > every resource in [§3](#3-the-resource-map). Point your client generator at that;
 > read this to understand how the API behaves.
@@ -665,6 +665,11 @@ curl -X POST https://your-host/api/v1/customers \
 on invoice emails. `null` uses the organization's default message from Settings →
 Invoices. Leaving it out of an update keeps the current one. `estimate_email_message`
 is the same for estimate emails.
+
+A contact's `email` signs them in to the customer portal (a customer) or the employee one
+(an employee). For a contact who is both, changing it, or leaving it out of an update, takes
+`customers:write` **and** `employees:write` on the key, whichever endpoint you use; otherwise
+it is a `422` on `email`. Send the saved address back and the rest of the contact updates.
 
 ### 5.3 Invoice → payment, end to end
 
