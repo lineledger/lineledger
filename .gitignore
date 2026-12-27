@@ -30,3 +30,10 @@ CLAUDE.md
 # Passport OAuth signing keys — never commit; generate per-environment with `php artisan passport:keys`
 /storage/oauth-private.key
 /storage/oauth-public.key
+
+# Desktop build output, and the icons it puts in public/ (from desktop/icons)
+/nativephp/
+/desktop/dist/
+/public/icon.png
+/public/icon.ico
+/public/icon.icns

@@ -49,6 +49,7 @@ const UNLIMITED_QUERY_GUARD_REVIEWED = [
     'app/Services/Webhooks/WebhookDeliveries.php, WebhookDelivery without its scope' => [3, 'The deliveries waiting for a worker, which sends each to its own endpoint, a count of them for the log, and those on the queue, counted for the limit every organization shares.'],
     'app/Services/Webhooks/WebhookDeliveries.php, WebhookEndpoint without its scope' => [1, 'The endpoints on hold, left out when choosing whose delivery is next on a shared queue.'],
     'app/Support/Accounting/ControlAccountBalances.php, table journal_entries' => [1, 'Follows the reversals of entries read from the organization\'s own control accounts.'],
+    'app/Support/Desktop/DatabaseCopy.php, raw SQL' => [1, 'Copies the desktop app\'s whole database to a file before an update. Returns no rows.'],
     'app/Support/Sso/JoinableCompanies.php, CompanyJoinDomain' => [1, 'Which organizations accept the person\'s own email domain, before they belong to any.'],
     'resources/views/pages/report-groups/⚡index.blade.php, ReportGroup' => [1, 'The combined reports the signed-in person made, or may see as a member of every organization in them.'],
     'resources/views/pages/settings/⚡currencies.blade.php, ExchangeRate' => [1, 'The organization\'s rates and the shared ones, together in one group.'],

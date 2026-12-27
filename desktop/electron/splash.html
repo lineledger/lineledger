@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>LineLedger</title>
+<style>
+    :root { color-scheme: light dark; --bg: #fafdfe; --text: #1d2f3d; --quiet: #5b6c78; --line: #dbe6ea; --bar: #14a3b8; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #10202b; --text: #eef6f8; --quiet: #a3b6c0; --line: #29404d; --bar: #4dd0e1; } }
+    * { box-sizing: border-box; margin: 0; }
+    body { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px;
+        background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; text-align: center;
+        user-select: none; cursor: default; -webkit-app-region: drag; }
+    img { width: 76px; height: 76px; }
+    h1 { margin-top: 10px; font-size: 20px; font-weight: 600; }
+    .track { width: 220px; height: 4px; margin: 22px 0 16px; border-radius: 2px; background: var(--line); overflow: hidden; }
+    .track i { display: block; width: 35%; height: 100%; border-radius: 2px; background: var(--bar); animation: go 1.5s ease-in-out infinite; }
+    .failed .track { visibility: hidden; }
+    @keyframes go { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+    @media (prefers-reduced-motion: reduce) { .track i { width: 100%; animation: none; opacity: .6; } }
+    #status { font-weight: 500; }
+    #note { min-height: 40px; margin-top: 2px; color: var(--quiet); font-size: 13px; }
+</style>
+</head>
+<body>
+<img src="../icons/icon-mac.svg" alt="">
+<h1>LineLedger</h1>
+<div class="track"><i></i></div>
+<p id="status" role="status"></p>
+<p id="note"></p>
+<script>
+    const french = new URLSearchParams(location.search).get('lang')?.startsWith('fr');
+    const words = french ? {
+        start: ['Démarrage…', ''],
+        prepare: ['Préparation…', ''],
+        books: ['Création de vos livres…', 'Seulement la première fois.'],
+        upgrade: ['Mise à niveau de vos livres…', 'Une copie est faite d’abord. N’éteignez pas l’ordinateur.'],
+        open: ['Ouverture…', ''],
+        failed: ['LineLedger n’a pas pu démarrer.', 'Quittez-le, puis ouvrez-le de nouveau.'],
+        slow: 'Toujours en cours. Cela peut prendre quelques minutes sur un ordinateur plus lent.',
+    } : {
+        start: ['Starting…', ''],
+        prepare: ['Getting ready…', ''],
+        books: ['Setting up your books…', 'Only the first time.'],
+        upgrade: ['Upgrading your books…', 'A copy is made first. Don’t turn off your computer.'],
+        open: ['Opening…', ''],
+        failed: ['LineLedger couldn’t start.', 'Quit it, then open it again.'],
+        slow: 'Still working. This can take a few minutes on a slower computer.',
+    };
+    if (french) document.documentElement.lang = 'fr';
+    let slow;
+    function show(step) {
+        document.getElementById('status').textContent = words[step][0];
+        document.getElementById('note').textContent = words[step][1];
+        document.body.className = step;
+        clearTimeout(slow);
+        if (step !== 'failed') slow = setTimeout(() => (document.getElementById('note').textContent = words[step][1] || words.slow), 20000);
+    }
+    show('start');
+</script>
+</body>
+</html>

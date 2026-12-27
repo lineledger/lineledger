@@ -24,7 +24,9 @@
         <x-sso-button />
 
         @unless ($ssoOnly)
-        <x-passkey-verify />
+        @if (\Laravel\Fortify\Features::canManagePasskeys())
+            <x-passkey-verify />
+        @endif
 
         <form method="POST" action="{{ route('login.store') }}" class="flex flex-col gap-6">
             @csrf
@@ -61,7 +63,9 @@
             </div>
 
             <!-- Remember Me -->
-            <flux:checkbox name="remember" :label="__('Remember me')" :checked="old('remember')" />
+            @unless (\App\Support\Desktop\Desktop::enabled())
+                <flux:checkbox name="remember" :label="__('Remember me')" :checked="old('remember')" />
+            @endunless
 
             <x-turnstile action="login" />
 

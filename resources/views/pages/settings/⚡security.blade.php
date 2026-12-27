@@ -525,6 +525,14 @@ new #[Title('Security settings')] class extends Component {
             </section>
         @endif
 
+        @if (\App\Support\Desktop\Desktop::enabled())
+            <section class="mt-12" data-test="recovery-code-section">
+                <flux:heading>{{ __('Recovery code') }}</flux:heading>
+                <flux:subheading>{{ __('Resets your password if you forget it. If you have lost the code, make a new one now, while you can still log in.') }}</flux:subheading>
+                <flux:button class="mt-4" :href="route('desktop.recovery-code')">{{ __('Make a new recovery code') }}</flux:button>
+            </section>
+        @endif
+
         {{-- @chisel-2fa --}}
         @if ($canManageTwoFactor)
             <section id="two-factor" class="mt-12 scroll-mt-6">

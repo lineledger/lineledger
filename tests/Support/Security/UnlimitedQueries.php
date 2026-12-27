@@ -41,7 +41,7 @@ final class UnlimitedQueries
 {
     /** Tables that hold the platform's records, not an organization's. */
     private const PLATFORM_TABLES = [
-        'cache', 'cache_locks', 'companies', 'failed_jobs', 'job_batches', 'jobs', 'legal_acceptances', 'login_devices',
+        'cache', 'cache_locks', 'companies', 'desktop_recovery_codes', 'failed_jobs', 'job_batches', 'jobs', 'legal_acceptances', 'login_devices',
         'migrations', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_clients', 'oauth_device_codes', 'oauth_refresh_tokens',
         'passkeys', 'password_reset_tokens', 'sessions', 'site_settings', 'sso_sessions', 'support_tickets',
         'support_ticket_messages', 'two_factor_remembered_devices', 'user_identities', 'users',

@@ -179,7 +179,13 @@ return [
     |
     */
 
-    'features' => [
+    // The desktop edition signs in with an email address and a password, and
+    // nothing else. A lost password there is reset with a recovery code
+    // (routes/desktop.php), because it has no mail server to send a link.
+    'features' => config('desktop.enabled') ? [
+        Features::registration(),
+        Features::emailVerification(),
+    ] : [
         Features::registration(),
         Features::resetPasswords(),
         Features::emailVerification(),

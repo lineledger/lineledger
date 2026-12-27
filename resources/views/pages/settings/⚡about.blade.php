@@ -2,6 +2,7 @@
 
 use App\Services\Updates\ReleaseChecker;
 use App\Support\AppVersion;
+use App\Support\Desktop\Desktop;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -66,6 +67,7 @@ new #[Title('About')] class extends Component {
 
         return [
             'LineLedger' => AppVersion::current().' ('.AppVersion::channel().')',
+            ...(Desktop::enabled() && config('desktop.version') ? ['Desktop' => config('desktop.version')] : []),
             'PHP' => PHP_VERSION,
             $database->getDriverTitle() => $database->getServerVersion(),
         ];
@@ -97,7 +99,9 @@ new #[Title('About')] class extends Component {
 }; ?>
 
 @php
-    $checksForUpdates = app(ReleaseChecker::class)->enabled();
+    // The desktop app has its own updater, and its own feed to compare with.
+    $desktop = Desktop::enabled();
+    $checksForUpdates = ! $desktop && app(ReleaseChecker::class)->enabled();
     $releases = $this->releases;
     $update = $this->update;
     $channel = AppVersion::channel();
@@ -136,6 +140,11 @@ new #[Title('About')] class extends Component {
                                 @endif
                             @endif
                         </dd>
+
+                        @if ($desktop && config('desktop.version'))
+                            <dt class="text-muted-foreground">{{ __('Desktop build') }}</dt>
+                            <dd data-test="about-desktop-build">{{ config('desktop.version') }}</dd>
+                        @endif
 
                         <dt class="text-muted-foreground">{{ __('Released') }}</dt>
                         <dd>{{ CarbonImmutable::parse(config('version.released'))->isoFormat('LL') }}</dd>
@@ -196,7 +205,11 @@ new #[Title('About')] class extends Component {
                 </div>
             @endif
 
-            @if ($this->isSiteAdmin())
+            @if ($desktop)
+                <livewire:pages::desktop.updates />
+            @endif
+
+            @if ($this->isSiteAdmin() && ! $desktop)
                 <div class="flex flex-col items-stretch gap-3" x-data="{ setup: @js($this->setup()) }" data-test="about-how-to-update">
                     <flux:heading size="sm" level="2">{{ __('How to update') }}</flux:heading>
                     <flux:text size="sm">{{ __('Updates run on the server, not from this page. Read the upgrade guide first, then follow the steps for your setup.') }}</flux:text>
@@ -234,7 +247,9 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
                         <flux:icon.arrow-up-right class="ml-0.5 inline size-3.5" />
                     </flux:link>
                 </div>
+            @endif
 
+            @if ($this->isSiteAdmin())
                 <div
                     class="space-y-3"
                     data-test="about-system-details"
