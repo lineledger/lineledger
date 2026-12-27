@@ -1,0 +1,69 @@
+name: desktop
+
+# The Windows installer, built and then used on a clean Windows machine. The Mac app is
+# built on a Mac with desktop/build/build.sh. Nothing is published from here.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/desktop-windows
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sodium, zip
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Build
+        run: desktop/build/build.sh win x64
+
+      - name: Install it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/dist/*-setup.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Recurse -Filter 'lineledger*.exe' -ErrorAction SilentlyContinue | Where-Object Name -notlike 'Uninstall*' | Select-Object -First 1
+          if (-not $exe) { throw 'The installer left no LineLedger.exe' }
+          "LINELEDGER_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append
+          $exe.FullName
+
+      - name: Use it
+        run: |
+          npm install --no-save --no-package-lock playwright-core@1.66.1
+          node desktop/build/check.mjs "$LINELEDGER_EXE" "$RUNNER_TEMP/check/data"
+
+      - name: Logs
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/check/data/storage/logs/*.log | cut -c1-600 || true
+
+      - name: Keep the installer
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows
+          path: |
+            desktop/dist/*-setup.exe
+            desktop/dist/*-setup.exe.blockmap
+            ${{ runner.temp }}/check/*.png
+          retention-days: 14

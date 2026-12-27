@@ -30,7 +30,7 @@ if [ -z "${UPLOAD_TO:-}" ]; then
     UPLOAD_TO=r2:lineledger-desktop
 fi
 
-(cd "$dist" && shasum -a 256 "LineLedger-$version-"*.dmg > "LineLedger-$version-SHA256SUMS.txt")
+(cd "$dist" && shasum -a 256 $(ls "LineLedger-$version-"*.dmg "LineLedger-$version-"*.exe 2>/dev/null) > "LineLedger-$version-SHA256SUMS.txt")
 
 # A published version never changes: a different file under the same name is refused.
 rclone copy "$dist" "$UPLOAD_TO" --max-depth 1 --include "LineLedger-$version-*" --immutable --progress ${dry[@]+"${dry[@]}"}

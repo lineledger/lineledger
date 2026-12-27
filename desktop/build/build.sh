@@ -24,7 +24,7 @@ native=$(php -r 'echo json_decode(file_get_contents("composer.json"), true)["req
 git ls-files -z --cached --others --exclude-standard -- \
     ':!tests' ':!docs' ':!docker' ':!.github' ':!phpstan*' ':!phpunit.xml' |
     while IFS= read -r -d '' file; do [ -e "$file" ] && printf '%s\0' "$file"; done |
-    rsync -a --from0 --files-from=- ./ "$work/"
+    tar -cf - --null -T - | tar -xf - -C "$work"
 
 cd "$work"
 cp desktop/app.env .env
