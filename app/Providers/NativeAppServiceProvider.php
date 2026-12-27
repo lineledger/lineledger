@@ -30,6 +30,16 @@ class NativeAppServiceProvider implements ProvidesPhpIni
             return;
         }
 
+        // An older version put back over a newer one doesn't know what the newer one stores.
+        if ($this->booksAreAhead()) {
+            Alert::new()->type('error')->buttons([__('Quit')])
+                ->detail(__('Install the newest LineLedger, then open it again. Your books haven’t been changed.'))
+                ->show(__('A newer version of LineLedger has used these books, so this one won’t open them.'));
+            App::quit();
+
+            return;
+        }
+
         // Closed means signed out, however it closed: a quit, a crash, or the
         // window alone while the app stayed in the Dock. Minimized doesn't.
         if (! $this->isOpen()) {
@@ -55,6 +65,15 @@ class NativeAppServiceProvider implements ProvidesPhpIni
 
         return ! $migrator->repositoryExists()
             || array_diff(array_keys($files), $migrator->getRepository()->getRan()) !== [];
+    }
+
+    /** Judged by the newest one only: a migration we have since dropped is no newer version. */
+    private function booksAreAhead(): bool
+    {
+        $migrator = app('migrator');
+        $files = array_keys($migrator->getMigrationFiles([...$migrator->paths(), database_path('migrations')]));
+
+        return max([...$migrator->getRepository()->getRan(), '']) > max($files);
     }
 
     private function isOpen(): bool

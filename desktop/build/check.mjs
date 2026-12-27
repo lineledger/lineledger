@@ -6,7 +6,7 @@
 // Signs up, sets up an organization, makes a backup, quits, and opens the app again as
 // if it were a new version, which copies the books and asks for the password.
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright-core';
@@ -21,6 +21,7 @@ const phrase = randomBytes(12).toString('hex') + 'Aa1!';
 const port = 9333;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let page;
+let steps = '';
 let child;
 
 async function until(what, test, seconds = 90) {
@@ -41,8 +42,23 @@ async function until(what, test, seconds = 90) {
 async function open() {
     child = spawn(exe, [`--user-data-dir=${data}`, `--remote-debugging-port=${port}`], { stdio: 'inherit' });
     const browser = await until('the app to start', () => chromium.connectOverCDP(`http://127.0.0.1:${port}`), 120);
+    const seen = [];
+    const splash = await until('the splash screen', () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes('splash.html')), 30);
+    await splash.screenshot({ path: join(dirname(data), 'check-splash.png') }).catch(() => {});
+    const watch = setInterval(async () => {
+        const text = await splash.locator('#status').innerText({ timeout: 300 }).catch(() => '');
+        if (text && seen.at(-1) !== text) seen.push(text);
+    }, 200);
+    // Clicking the icon again must not start a second one.
+    const again = spawn(exe, [`--user-data-dir=${data}`], { stdio: 'ignore' });
+    const code = await Promise.race([new Promise((r) => again.once('exit', r)), sleep(15000).then(() => 'still running')]);
+    if (code !== 0) throw new Error(`A second LineLedger started: ${code}`);
     page = await until('its window', () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('http')), 120);
     page.setDefaultTimeout(60000);
+    await until('the splash screen to go', () => splash.isClosed(), 30);
+    clearInterval(watch);
+    steps = seen.join(' ');
+    console.log(`ok   splash: ${steps}`);
     await page.waitForLoadState();
     return browser;
 }
@@ -62,7 +78,8 @@ const done = (what) => console.log(`ok   ${what}`);
 mkdirSync(data, { recursive: true });
 try {
     let browser = await open();
-    done('opens');
+    if (!/Setting up/.test(steps)) throw new Error(`The splash screen left out the first set-up: ${steps}`);
+    done('opens, once');
 
     const origin = new URL(page.url()).origin;
     await page.goto(`${origin}/register`);
@@ -114,8 +131,9 @@ try {
 
     // As a new version finds the books: one migration short.
     sql("DROP TABLE desktop_recovery_codes; DELETE FROM migrations WHERE migration LIKE '%desktop_recovery_codes%'; SELECT 1");
-    rmSync(join(data, 'nativephp.json'));
+    writeFileSync(join(data, 'nativephp.json'), JSON.stringify({ migrated_version: '0.0.0' }));
     browser = await open();
+    if (!/Upgrading/.test(steps)) throw new Error(`The splash screen left out the upgrade: ${steps}`);
     const copies = readdirSync(join(data, 'before-update'));
     if (copies.length !== 1 || statSync(join(data, 'before-update', copies[0])).size < 100000) throw new Error(`Bad copies: ${copies}`);
     if (sql('PRAGMA integrity_check') !== 'ok' || sql('SELECT count(*) FROM companies') !== '1') throw new Error('The books are not whole');

@@ -284,6 +284,20 @@ it('copies the books before a new version upgrades them', function () {
     expect(File::glob("{$this->folder}/before-update/*.sqlite"))->toHaveCount(1);
 });
 
+it('does not open books a newer version has used', function (string $ran, bool $opens) {
+    config(['nativephp-internal.api_url' => 'http://native.test/api/']);
+    DB::table('migrations')->insert(['migration' => $ran, 'batch' => 99]);
+    Http::fake(['native.test/api/window/all' => Http::response([]), 'native.test/*' => Http::response(['result' => 0])]);
+
+    (new NativeAppServiceProvider)->boot();
+
+    $sent = fn (string $path) => Http::recorded(fn ($request) => str_ends_with($request->url(), $path))->isNotEmpty();
+    expect($sent('window/open'))->toBe($opens)->and($sent('app/quit'))->toBe(! $opens)->and($sent('alert/message'))->toBe(! $opens);
+})->with([
+    'from a newer version' => ['2999_01_01_000000_add_something_new', false],
+    'one we have since dropped' => ['2020_01_01_000000_dropped_since', true],
+]);
+
 it('upgrades nothing when the books cannot be copied, and does not open them', function () {
     ($this->newVersion)();
     File::put("{$this->folder}/before-update", 'in the way');

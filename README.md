@@ -156,15 +156,15 @@ software in an app window, with its books in a file on your disk.
 - Email isn't set up, and sending it from the app hasn't been tested.
 - The SQLite inside it has a known bug that can, rarely, damage a database. Back up often.
 
-**Install it.** Version 1.6.0-alpha.1:
+**Install it.** Version 1.6.0-alpha.2:
 
 | | Download | The first time you open it |
 | --- | --- | --- |
-| Mac (Apple silicon) | [LineLedger-1.6.0-alpha.1-arm64.dmg](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.1-arm64.dmg) | Drag it to Applications and open it. macOS blocks it: go to System Settings → Privacy & Security and choose **Open Anyway** |
-| Windows (64-bit) | [LineLedger-1.6.0-alpha.1-setup.exe](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.1-setup.exe) | Run it. If Windows says it protected your PC, choose **More info**, then **Run anyway** |
+| Mac (Apple silicon) | [LineLedger-1.6.0-alpha.2-arm64.dmg](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-arm64.dmg) | Drag it to Applications and open it. macOS blocks it: go to System Settings → Privacy & Security and choose **Open Anyway** |
+| Windows (64-bit) | [LineLedger-1.6.0-alpha.2-setup.exe](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-setup.exe) | Run it. If Windows says it protected your PC, choose **More info**, then **Run anyway** |
 
 Check a download against the
-[SHA-256 checksums](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.1-SHA256SUMS.txt)
+[SHA-256 checksums](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-SHA256SUMS.txt)
 before you get past a warning.
 
 **Use it.** Register an email address and a password; the account exists only on this computer.
@@ -178,6 +178,9 @@ with it: without that, encrypted details such as Social Insurance Numbers can't 
 Settings → About shows the folder.
 
 **Update it.** Quit LineLedger, download the new version and install it over the old one.
+It asks before it replaces the old one, and your books stay where they are. The name under
+the icon shows which version you have. Don't go back to an older version: it can't open
+books a newer one has upgraded.
 If the new version changes the database, it first saves a
 copy of your books in the folder's `before-update`, and changes nothing if it can't.
 

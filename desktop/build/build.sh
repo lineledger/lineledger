@@ -34,6 +34,7 @@ cp desktop/nativephp.php config/nativephp.php
 composer remove --dev nativephp/desktop --no-update --no-interaction
 composer require "nativephp/desktop:$native" --no-install --no-scripts --no-interaction
 composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+php desktop/electron/patch.php
 
 if [ "$os" = mac ] && [ -z "${NATIVEPHP_APPLE_ID:-}" ]; then
     # Unsigned, a downloaded app is "damaged" and can't be opened at all.
