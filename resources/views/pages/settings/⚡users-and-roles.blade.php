@@ -772,7 +772,8 @@ new #[Title('Users and roles')] class extends Component {
     <flux:modal name="delete-role" class="max-w-md">
         <div class="space-y-6">
             <flux:heading size="lg">{{ __('Delete this role?') }}</flux:heading>
-            <flux:select wire:model="reassignRoleId" :label="__('Move people who hold only this role to')" :placeholder="__('Choose a role…')">
+            <flux:select wire:model="reassignRoleId" :label="__('Move people who hold only this role to')">
+                <flux:select.option value="">{{ __('Choose a role…') }}</flux:select.option>
                 @foreach ($this->roles->where('id', '!=', $deletingRoleId) as $role)
                     <flux:select.option :value="$role->id">{{ $role->displayName() }}</flux:select.option>
                 @endforeach
