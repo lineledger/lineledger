@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-28
+
+**Highlights.** Setting up another organization by copying one you have works again.
+Dependencies are updated, five of them for security advisories. No migrations, no new
+`app:upgrade` step and no new settings. See `UPGRADING.md`.
+
+### Security
+
+- **Five libraries updated for advisories** published from 2026-12-26 to 2026-12-28. Lock
+  file only.
+  - `egulias/email-validator` 4.0.7 (from 4.0.5): two rated high, SMTP command injection
+    through a crafted address (GHSA-gqww-hx7q-rvqm) and slow checking of long domains
+    (GHSA-8fc8-4g95-gg3h).
+  - `masterminds/html5` 2.15.1 (from 2.13.0): one rated high, slow parsing of deeply nested
+    HTML (GHSA-c8mh-53w2-xfxq), and two rated medium (GHSA-87m3-7x6p-7883,
+    GHSA-qx53-78cf-2vg2).
+  - `league/commonmark` 2.12.0 (from 2.11.1): one rated medium (GHSA-5gh6-chcf-gvwv).
+  - `nesbot/carbon` 3.17.0 (from 3.15.2): one rated medium (GHSA-5cvh-686p-h46c) and one low
+    (GHSA-3hfg-7jjg-93f8).
+  - `nette/utils` 4.1.7 (from 4.1.6): one rated low (GHSA-hccp-p4jh-xqp3).
+
+### Changed
+
+- **Other dependencies updated.** Laravel 13.49, the Stripe library 24, which moves requests
+  to Stripe's API version `2026-12-16.endive`, Resend 1.23, `firebase/php-jwt` 7.3.1,
+  `@laravel/passkeys` 0.4.2, Vite 8.4.6 and `laravel-vite-plugin` 3.2.2, with what they need.
+  For development: Boost 2.11.2, Pao 1.1.7 and Collision 8.10.
+
+### Fixed
+
+- **Copying another organization's accounts when setting up a new one.** The list showed the
+  first organization as if it were chosen when nothing was, so Continue answered "The source
+  company id field is required", and with only one organization to copy from there was no way
+  past it. The list now starts on "Choose an organization". Refunding a sale with no customer
+  and deleting a role had the same problem with their lists (#536).
+
 ## [1.6.0] - 2026-12-24
 
 **Highlights.** Payroll for 2027 (Canada only, experimental), pay statements by email,
@@ -5329,7 +5365,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/lineledger/lineledger/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/lineledger/lineledger/compare/v1.5.10...v1.6.0
 [1.5.10]: https://github.com/lineledger/lineledger/compare/v1.5.9...v1.5.10
 [1.5.9]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.5.9
