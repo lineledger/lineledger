@@ -982,6 +982,34 @@ test('copy mode requires a source organization before advancing past step 3', fu
         ->assertSet('step', 3);
 });
 
+test('the copy source list starts on an empty option that can be chosen', function () {
+    $source = sourceCompanyWithCustomChart($this->user);
+
+    $page = Livewire::test('pages::welcome.setup-wizard')
+        ->set('companyName', 'Copy Co')
+        ->set('country', 'CA')
+        ->set('region', 'BC')
+        ->set('step', 3)
+        ->set('chartMode', 'copy');
+
+    // A disabled one makes the browser show the first organization while nothing is saved (#536).
+    preg_match('/<select[^>]*wizard-source-company.*?<\/select>/s', $page->html(), $select);
+    preg_match('/<option[^>]*value=""[^>]*>/', $select[0] ?? '', $empty);
+
+    expect($empty)->toHaveCount(1)
+        ->and($empty[0])->not->toContain('disabled');
+
+    $page->set('sourceCompanyId', (string) $source->id)
+        ->set('sourceCompanyId', '')
+        ->call('next')
+        ->assertHasErrors(['sourceCompanyId' => 'required'])
+        ->assertSee('The organization to copy from field is required.')
+        ->set('sourceCompanyId', (string) $source->id)
+        ->call('next')
+        ->assertHasNoErrors()
+        ->assertSet('step', 4);
+});
+
 test('copy mode rejects a source company the user is not a member of', function () {
     // A company the acting user has no membership in.
     $foreign = Company::factory()->create();
