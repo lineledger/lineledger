@@ -416,7 +416,7 @@ it('prints that sales receipt with the same line amounts and totals', function (
     $receipt = $receipt->fresh()->load('contact', 'paymentMethod', 'depositToAccount', 'lines.taxCode');
     $html = view('pdf.sales-receipts.receipt', ['company' => $this->company, 'receipt' => $receipt, 'settings' => $this->company->invoiceSettingsOrNew()])->render();
 
-    expect(salesBaselinePrinted($html, 'lines'))->toBe('Description | Qty | Unit Price | Tax | Amount | Mug | 2 | 14.99 | GST | 33.58 | Poster | 3 | 9.99 | GST | 28.32 | | | | — | 61.90 | | | -15% | GST | -8.97 | Shipping | 1 | 12.50 | GST | 14.38 | Gift card redeemed | 1 | -10.00 | — | -10.00 |')
+    expect(salesBaselinePrinted($html, 'lines'))->toBe('Description | Qty | Unit Price | Tax | Amount | Mug | 2 | 14.99 | GST | 33.58 | Poster | 3 | 9.99 less 3.00 disc | GST | 28.32 | | | | — | 61.90 | | | -15% | GST | -8.97 | Shipping | 1 | 12.50 | GST | 14.38 | Gift card redeemed | 1 | -10.00 | — | -10.00 |')
         ->and(salesBaselinePrinted($html, 'totals'))->toBe('Subtotal | 50.91 | Tax | 6.40 | Total Paid | $57.31 |');
 });
 
