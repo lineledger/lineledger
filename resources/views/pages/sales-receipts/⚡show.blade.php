@@ -383,7 +383,12 @@ new #[Title('Sales receipt')] class extends Component {
                         <td class="px-4 py-2">{{ $line->description }}</td>
                         <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->displayName() }}@endif</td>
                         <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => number_format($c / 100, 2)) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">
+                            {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => number_format($c / 100, 2)) }}
+                            @if ($line->line_discount_cents)
+                                <div class="text-xs text-muted-foreground">{{ __('less :amt disc', ['amt' => number_format($line->line_discount_cents / 100, 2)]) }}</div>
+                            @endif
+                        </td>
                         <td class="px-4 py-2 text-muted-foreground">
                             {{ $line->taxCode?->label() ?? '—' }}
                             @if ($line->secondaryTaxCode)
