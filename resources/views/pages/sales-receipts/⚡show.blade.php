@@ -501,7 +501,8 @@ new #[Title('Sales receipt')] class extends Component {
             </div>
 
             @if ($receipt->contact_id === null && $showRefundModal)
-                <flux:select wire:model="refundContactId" :label="__('Customer')" :placeholder="__('Choose the customer to refund')" data-test="refund-customer-select">
+                <flux:select wire:model="refundContactId" :label="__('Customer')" data-test="refund-customer-select">
+                    <flux:select.option value="">{{ __('Choose the customer to refund') }}</flux:select.option>
                     @foreach ($this->refundCustomers as $opt)
                         <flux:select.option :value="$opt->id">{{ $opt->display_name }}</flux:select.option>
                     @endforeach

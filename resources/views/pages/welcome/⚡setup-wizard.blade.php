@@ -773,13 +773,16 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
     }
 
     /**
-     * The property is named after the model; people read "organization".
+     * The properties are named after the model; people read "organization".
      *
      * @return array<string, string>
      */
     protected function validationAttributes(): array
     {
-        return ['companyName' => __('organization name')];
+        return [
+            'companyName' => __('organization name'),
+            'sourceCompanyId' => __('organization to copy from'),
+        ];
     }
 
     protected function rulesForStep(int $step): array
@@ -1339,7 +1342,9 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                                 </flux:callout.text>
                             </flux:callout>
                         @else
-                            <flux:select wire:model.live="sourceCompanyId" :label="__('Copy accounts from')" :placeholder="__('Choose an organization')" data-test="wizard-source-company">
+                            <flux:select wire:model.live="sourceCompanyId" :label="__('Copy accounts from')" data-test="wizard-source-company">
+                                {{-- An enabled empty option, not flux:select's placeholder: that one is disabled, so the browser shows the first real option while nothing is saved (#536). --}}
+                                <flux:select.option value="">{{ __('Choose an organization') }}</flux:select.option>
                                 @foreach ($this->sourceCompanies as $sourceCompany)
                                     <flux:select.option value="{{ $sourceCompany->id }}">{{ $sourceCompany->name }}</flux:select.option>
                                 @endforeach
