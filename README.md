@@ -154,15 +154,15 @@ software in an app window, with its books in a file on your disk.
 - Email isn't set up, and sending it from the app hasn't been tested.
 - The SQLite inside it has a known bug that can, rarely, damage a database. Back up often.
 
-**Install it.** Version 1.6.0-alpha.2:
+**Install it.** Version 1.6.2-alpha.1:
 
 | | Download | The first time you open it |
 | --- | --- | --- |
-| Mac (Apple silicon) | [LineLedger-1.6.0-alpha.2-arm64.dmg](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-arm64.dmg) | Drag it to Applications and open it. macOS blocks it: go to System Settings → Privacy & Security and choose **Open Anyway** |
-| Windows (64-bit) | [LineLedger-1.6.0-alpha.2-setup.exe](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-setup.exe) | Run it. If Windows says it protected your PC, choose **More info**, then **Run anyway** |
+| Mac (Apple silicon) | [LineLedger-1.6.2-alpha.1-arm64.dmg](https://downloads.lineledger.ca/LineLedger-1.6.2-alpha.1-arm64.dmg) | Drag it to Applications and open it. macOS blocks it: go to System Settings → Privacy & Security and choose **Open Anyway** |
+| Windows (64-bit) | [LineLedger-1.6.2-alpha.1-setup.exe](https://downloads.lineledger.ca/LineLedger-1.6.2-alpha.1-setup.exe) | Run it. If Windows says it protected your PC, choose **More info**, then **Run anyway** |
 
 Check a download against the
-[SHA-256 checksums](https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-SHA256SUMS.txt)
+[SHA-256 checksums](https://downloads.lineledger.ca/LineLedger-1.6.2-alpha.1-SHA256SUMS.txt)
 before you get past a warning.
 
 **Use it.** Register an email address and a password; the account exists only on this computer.

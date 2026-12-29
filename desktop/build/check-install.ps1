@@ -1,4 +1,4 @@
-# Installs the first public version, then this build over it as a person would: cancel
+# Installs the last public version, then this build over it as a person would: cancel
 # when it asks, then agree. The books' folder and the shortcuts are checked after.
 $ErrorActionPreference = 'Stop'
 $setup = (Get-ChildItem desktop/dist/*-setup.exe).FullName
@@ -42,12 +42,12 @@ function Answer($button, $shot) {
     $p
 }
 
-Invoke-WebRequest https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.1-setup.exe -OutFile "$env:RUNNER_TEMP\first.exe"
-Start-Process "$env:RUNNER_TEMP\first.exe" -ArgumentList '/S' -Wait
-if ((Installed) -ne '1.6.0-alpha.1') { throw "Expected alpha.1, found $(Installed)" }
+Invoke-WebRequest https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-setup.exe -OutFile "$env:RUNNER_TEMP\last.exe"
+Start-Process "$env:RUNNER_TEMP\last.exe" -ArgumentList '/S' -Wait
+if ((Installed) -ne '1.6.0-alpha.2') { throw "Expected alpha.2, found $(Installed)" }
 
 (Answer 2 'install-cancel').WaitForExit(30000) | Out-Null
-if ((Installed) -ne '1.6.0-alpha.1') { throw 'Cancel changed the installed version' }
+if ((Installed) -ne '1.6.0-alpha.2') { throw 'Cancel changed the installed version' }
 Write-Host 'ok   cancel leaves the old version'
 
 Answer 1 'install-replace' | Out-Null
