@@ -8,7 +8,7 @@ those requests in one call.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
-> machine-readable OpenAPI 3.2 spec (version `1.6.1`), served **unauthenticated** at
+> machine-readable OpenAPI 3.2 spec (version `1.6.2`), served **unauthenticated** at
 > **`GET /api/v1/openapi.json`** (source: `resources/api/openapi.yaml`). It covers
 > every resource in [§3](#3-the-resource-map). Point your client generator at that;
 > read this to understand how the API behaves.
@@ -891,7 +891,7 @@ curl -s https://your-host/api/v1/me -H "Authorization: Bearer $KEY"
       "sales-tax": false
     },
     "application": {
-      "version": "1.6.1",
+      "version": "1.6.2",
       "openapi_url": "https://ledger.example.com/api/v1/openapi.json"
     }
   }
