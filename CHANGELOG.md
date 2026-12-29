@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-28
+
+**Highlights. Upgrade now: this fixes a critical security hole that is in every earlier
+release.** No migrations, no new `app:upgrade` step and no new settings. See `UPGRADING.md`.
+
+### Security
+
+- **Livewire 4.4.14** (from 4.4.13), for GHSA-cj62-77f8-5j8p, rated critical. Someone who could
+  reach a page that lists records in pages could run their own code on the server, read the
+  database and take `APP_KEY`. On a server with open registration, that is anyone who signs up.
+  Every LineLedger release before this one is affected. Lock file only.
+
 ## [1.6.2] - 2026-12-28
 
 **Highlights.** Sales receipts and bills show each line's discount, on the page and in the
@@ -5377,7 +5389,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.2...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.3...HEAD
+[1.6.3]: https://github.com/lineledger/lineledger/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/lineledger/lineledger/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/lineledger/lineledger/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/lineledger/lineledger/compare/v1.5.10...v1.6.0
