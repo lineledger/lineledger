@@ -21,7 +21,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.1` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.2` is one exact
   release; `1.6` follows the newest 1.6.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -36,7 +36,7 @@ newest first.
   `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.5.9
   adds `payroll:backfill-accounts`; 1.5.10 adds none; 1.6.0 replaces that one with
   `accounts:mark-system-roles`, which covers it, and adds `contacts:recompute-balances`; 1.6.1
-  adds none).
+  and 1.6.2 add none).
   Each backfill is idempotent, so a second run changes nothing. Read what
   `accounts:mark-system-roles` prints: it names any account that pay runs were posted to
   only because it had one of payroll's numbers. `--dry-run` runs the same steps without
@@ -60,6 +60,54 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.6.1 → 1.6.2
+
+Released 2026-12-28. Sales receipts and bills now show each line's discount under its unit
+price, on the page and in the PDF. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and the dependencies are the same as in 1.6.1. `docker-compose.yml`, `backup.sh`
+and `restore.sh` are unchanged. **No migrations, no new `app:upgrade` step, and no new
+settings.** Coming from 1.6.0, read 1.6.0 → 1.6.1 below too.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.6.2` in the filenames.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.6.2 (or stay on 1.6, which moves to 1.6.2 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.6.1 `docker-compose.yml` is the 1.6.2 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.6.2 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.6.2.
+
+### Forge / bare metal
+
+Deploy `v1.6.2` with the unchanged deploy script, then run `php artisan app:upgrade --verify`
+and `php artisan queue:restart`.
+
+### Check it worked
+
+The footer of every page shows `v1.6.2`, and `integrity:check` reports no issues.
+
+### Rolling back
+
+There is no schema change, so you can deploy 1.6.1 again (`LINELEDGER_VERSION=1.6.1`, or
+`v1.6.1`) without a restore.
 
 ## 1.6.0 → 1.6.1
 
