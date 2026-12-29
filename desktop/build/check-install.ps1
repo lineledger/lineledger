@@ -42,12 +42,12 @@ function Answer($button, $shot) {
     $p
 }
 
-Invoke-WebRequest https://downloads.lineledger.ca/LineLedger-1.6.0-alpha.2-setup.exe -OutFile "$env:RUNNER_TEMP\last.exe"
+Invoke-WebRequest https://downloads.lineledger.ca/LineLedger-1.6.2-alpha.1-setup.exe -OutFile "$env:RUNNER_TEMP\last.exe"
 Start-Process "$env:RUNNER_TEMP\last.exe" -ArgumentList '/S' -Wait
-if ((Installed) -ne '1.6.0-alpha.2') { throw "Expected alpha.2, found $(Installed)" }
+if ((Installed) -ne '1.6.2-alpha.1') { throw "Expected 1.6.2-alpha.1, found $(Installed)" }
 
 (Answer 2 'install-cancel').WaitForExit(30000) | Out-Null
-if ((Installed) -ne '1.6.0-alpha.2') { throw 'Cancel changed the installed version' }
+if ((Installed) -ne '1.6.2-alpha.1') { throw 'Cancel changed the installed version' }
 Write-Host 'ok   cancel leaves the old version'
 
 Answer 1 'install-replace' | Out-Null
