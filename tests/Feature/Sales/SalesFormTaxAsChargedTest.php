@@ -27,6 +27,7 @@ use App\Services\Reporting\InvoicePdfRenderer;
 use App\Support\Tax\LineTaxBreakdown;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Livewire;
+use Smalot\PdfParser\Parser;
 
 /*
  * The invoice, sales receipt and credit memo forms, and the pages and prints
@@ -814,6 +815,24 @@ it('says on the show page that prices include tax and which tax is as charged', 
     'sales receipt' => ['sales receipt', 'pages::sales-receipts.show', 'receipt'],
     'credit memo' => ['credit memo', 'pages::credit-memos.show', 'credit_memo'],
 ]);
+
+it('shows the amount of fixed and percentage line discounts on the sales receipt page and PDF', function () {
+    $receipt = shopDocument('sales receipt', [
+        ['description' => 'Kettle', 'quantity' => '3', 'unit_price_cents' => 1999, 'line_discount_cents' => 1234],
+        ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'line_discount_pct' => '10'],
+        ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 1499],
+    ]);
+
+    $page = Livewire::test('pages::sales-receipts.show', ['company' => $this->company, 'receipt' => $receipt])->html();
+    $pdf = $this->get(route('sales-receipts.print', ['company' => $this->company->slug, 'receipt' => $receipt->id]))->assertOk();
+
+    foreach ([strip_tags($page), (new Parser)->parseContent($pdf->getContent())->getText()] as $content) {
+        $text = preg_replace('/\s+/', ' ', $content);
+        expect($text)->toContain('19.99 less 12.34 disc')
+            ->toContain('9.99 less 3.00 disc')
+            ->not->toContain('less 0.00 disc');
+    }
+});
 
 it('prints a tax-inclusive invoice with gross prices and amounts, in each layout', function (InvoiceLayout $layout) {
     $style = FormStyle::create(['name' => $layout->label(), 'layout' => $layout, 'is_default' => true, 'is_active' => true]);
