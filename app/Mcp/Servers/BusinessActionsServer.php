@@ -26,7 +26,7 @@ class BusinessActionsServer extends Server
     /**
      * The MCP server's version.
      */
-    protected string $version = '1.6.2';
+    protected string $version = '1.6.3';
 
     /**
      * The MCP server's instructions for the LLM.

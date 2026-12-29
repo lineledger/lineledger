@@ -21,7 +21,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.2` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.3` is one exact
   release; `1.6` follows the newest 1.6.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -36,7 +36,7 @@ newest first.
   `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.5.9
   adds `payroll:backfill-accounts`; 1.5.10 adds none; 1.6.0 replaces that one with
   `accounts:mark-system-roles`, which covers it, and adds `contacts:recompute-balances`; 1.6.1
-  and 1.6.2 add none).
+  through 1.6.3 add none).
   Each backfill is idempotent, so a second run changes nothing. Read what
   `accounts:mark-system-roles` prints: it names any account that pay runs were posted to
   only because it had one of payroll's numbers. `--dry-run` runs the same steps without
@@ -60,6 +60,70 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.6.2 → 1.6.3
+
+Released 2026-12-28. **A critical security fix. Upgrade now, from any earlier version.**
+Livewire 4.3.2 to 4.4.13, which every earlier LineLedger release uses, let someone who could
+reach a page that lists records in pages run their own code on the server
+([GHSA-cj62-77f8-5j8p](https://github.com/livewire/livewire/security/advisories/GHSA-cj62-77f8-5j8p)).
+
+PHP `^8.5` and every other dependency are the same as in 1.6.2. `docker-compose.yml`,
+`backup.sh` and `restore.sh` are unchanged. **No migrations, no new `app:upgrade` step, and no
+new settings.** Coming from an earlier release, read the sections below too.
+
+### If you can't upgrade right away
+
+There is no setting that closes the hole. Until you upgrade, turn off new registrations in
+the site admin settings, and take the server offline or limit who can reach it if you can.
+Existing users can still reach the affected pages.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.6.3` in the filenames.
+
+### Docker
+
+The 1.6.3 image appears about 75 minutes after the release.
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.6.3 (or stay on 1.6, which moves to 1.6.3 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.6.2 `docker-compose.yml` is the 1.6.3 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.6.3 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.6.3.
+
+### Forge / bare metal
+
+Deploy `v1.6.3` with the unchanged deploy script, then run `php artisan app:upgrade --verify`
+and `php artisan queue:restart`.
+
+### Check it worked
+
+The footer of every page shows `v1.6.3`, and `integrity:check` reports no issues.
+
+### If you think someone got in first
+
+Upgrade, then change the credentials the server holds: the database, mail, Stripe, storage and
+any other service in `.env` or the site admin settings. The advisory says to change `APP_KEY`
+too. **Don't just replace it:** it encrypts stored details such as Social Insurance Numbers,
+which can't be read without it. Put the old key in `APP_PREVIOUS_KEYS` so they still can be.
+
+### Rolling back
+
+Don't: 1.6.2 has the security hole.
 
 ## 1.6.1 → 1.6.2
 
