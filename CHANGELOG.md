@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-28
+
+**Highlights.** Sales receipts and bills show each line's discount, on the page and in the
+PDF. No migrations, no new `app:upgrade` step and no new settings. See `UPGRADING.md`.
+
 ### Fixed
 
 - **Line discounts now show on sales receipts and bills.** The page and the PDF gave the
   original unit price and the discounted amount with nothing to explain the difference. They
   now show the discount under the unit price, as invoices do. Amounts, totals and tax are
-  unchanged. Thanks to remnate for the sales receipt fix. (#535, #538)
+  unchanged. Thanks to remnate for the sales receipt fix. (#535, #538, #542)
 
 ## [1.6.1] - 2026-12-28
 
@@ -5372,7 +5377,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/lineledger/lineledger/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/lineledger/lineledger/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/lineledger/lineledger/compare/v1.5.10...v1.6.0
 [1.5.10]: https://github.com/lineledger/lineledger/compare/v1.5.9...v1.5.10
