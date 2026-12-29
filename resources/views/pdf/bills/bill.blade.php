@@ -148,7 +148,12 @@
                     @if ($settings->show_tax_column)
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}</td>
+                    <td class="num">
+                        {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
+                        @if ($line->line_discount_cents)
+                            <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
+                        @endif
+                    </td>
                     <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
                 </tr>
             @endforeach

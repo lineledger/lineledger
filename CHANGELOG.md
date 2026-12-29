@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Line discounts now show on sales receipts and bills.** The page and the PDF gave the
+  original unit price and the discounted amount with nothing to explain the difference. They
+  now show the discount under the unit price, as invoices do. Amounts, totals and tax are
+  unchanged. Thanks to remnate for the sales receipt fix. (#535, #538)
+
 ## [1.6.1] - 2026-12-28
 
 **Highlights.** Setting up another organization by copying one you have works again.
