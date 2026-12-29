@@ -299,7 +299,12 @@ new #[Title('Bill')] class extends Component {
                         </td>
                         <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}</td>
                         <td class="px-4 py-2 text-right">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">
+                            {{ number_format($line->unit_price_cents / 100, 2) }}
+                            @if ($line->line_discount_cents)
+                                <div class="text-xs text-muted-foreground">{{ __('less :amt disc', ['amt' => number_format($line->line_discount_cents / 100, 2)]) }}</div>
+                            @endif
+                        </td>
                         <td class="px-4 py-2 text-muted-foreground">
                             {{ optional($line->taxCode)->label() }}
                             @if ($line->secondaryTaxCode)
