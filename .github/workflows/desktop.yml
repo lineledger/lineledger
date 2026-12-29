@@ -2,6 +2,10 @@ name: desktop
 
 # The Windows installer, built and then used on a clean Windows machine. The Mac app is
 # built on a Mac with desktop/build/build.sh. Nothing is published from here.
+#
+# Azure Artifact Signing signs it as Local Foundry, Inc. GitHub proves which repository and
+# environment this is, so there is no password to keep. Only the branches the
+# desktop-signing environment allows can sign.
 on:
   workflow_dispatch:
   push:
@@ -14,6 +18,10 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    environment: desktop-signing
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 60
     defaults:
       run:
@@ -35,12 +43,33 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Log in to Azure
+        uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The login itself lasts minutes, less than the build takes to reach the signing. The
+      # token it is swapped for here lasts about an hour, and signing picks that up.
+      - name: Get the signing token
+        run: az account get-access-token --resource https://codesigning.azure.net --query expiresOn -o tsv
+
       - name: Build
         run: desktop/build/build.sh win x64
+        env:
+          NATIVEPHP_AZURE_ENDPOINT: https://eus.codesigning.azure.net
+          NATIVEPHP_AZURE_CODE_SIGNING_ACCOUNT_NAME: LocalFoundry
+          NATIVEPHP_AZURE_CERTIFICATE_PROFILE_NAME: lineledger
+          NATIVEPHP_AZURE_PUBLISHER_NAME: Local Foundry, Inc.
 
       - name: Install it over the last public version
         shell: pwsh
         run: desktop/build/check-install.ps1
+
+      - name: Check who signed it
+        shell: pwsh
+        run: desktop/build/check-signature.ps1
 
       - name: Use it
         run: |

@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   email address and a password only, asks again each time it opens, and resets a lost
   password with a recovery code. When a new version changes the database, it copies the
   books first and changes nothing if it can't. A splash screen says what it is doing while
-  it starts. For Macs with Apple silicon, and for Windows. To install it, see "Desktop app
-  (alpha)" in the README. Servers are unaffected: the
-  Docker image leaves it out, and it adds no migration there. (#511)
+  it starts. For Macs with Apple silicon, and for Windows, where it is signed by Local
+  Foundry, Inc. To install it, see "Desktop app (alpha)" in the README. Servers are
+  unaffected: the Docker image leaves it out, and it adds no migration there. (#511)
 
 ## [1.6.2] - 2026-12-28
 
