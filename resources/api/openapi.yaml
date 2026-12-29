@@ -1,7 +1,7 @@
 openapi: 3.2.1
 info:
   title: LineLedger REST API
-  version: "1.6.2"
+  version: "1.6.3"
   description: >
     Programmatic access to a single organization's accounting data over REST.
 
@@ -3423,7 +3423,7 @@ webhooks:
         - { name: LineLedger-Event, in: header, required: true, schema: { type: string }, description: 'The event type, the same as `type` in the body.', example: invoices.updated }
         - { name: LineLedger-Delivery, in: header, required: true, schema: { type: string }, description: 'The delivery id. The same on every retry of this delivery.', example: '5127' }
         - { name: LineLedger-Signature, in: header, required: true, schema: { type: string, pattern: '^t=\d+,v1=[0-9a-f]{64}$' }, description: '`t=<unix time>,v1=<hex HMAC-SHA256 of "<t>.<raw body>" with the endpoint secret>`.', example: 't=1797699791,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd' }
-        - { name: User-Agent, in: header, required: true, schema: { type: string }, description: '`LineLedger/<version> (webhooks)`.', example: 'LineLedger/1.6.2 (webhooks)' }
+        - { name: User-Agent, in: header, required: true, schema: { type: string }, description: '`LineLedger/<version> (webhooks)`.', example: 'LineLedger/1.6.3 (webhooks)' }
       requestBody:
         required: true
         content:
@@ -8750,7 +8750,7 @@ components:
             ap-aging: false
             sales-tax: false
           application:
-            version: 1.6.2
+            version: 1.6.3
             openapi_url: https://ledger.example.com/api/v1/openapi.json
     DeletionCollectionResponse:
       summary: An invoice deleted with its journal entry
