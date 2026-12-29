@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Purchasing\SaveBill;
 use App\Enums\AccountSubtype;
 use App\Enums\BillType;
 use App\Enums\CompanyRole;
@@ -13,6 +14,8 @@ use App\Models\User;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\BillPoster;
 use Carbon\CarbonImmutable;
+use Livewire\Livewire;
+use Smalot\PdfParser\Parser;
 
 beforeEach(function () {
     $this->user = User::factory()->create();
@@ -134,6 +137,35 @@ it('renders a reimbursement with its own title', function () {
     ])->render();
 
     expect($html)->toContain('REIMBURSEMENT')->toContain('Pay To');
+});
+
+it('shows the amount of fixed and percentage line discounts on the bill page and PDF', function () {
+    $vendor = Contact::create(['display_name' => 'Acme Supplies Ltd', 'is_vendor' => true]);
+    $line = ['account_id' => $this->expense->id, 'tax_code_id' => null];
+
+    $bill = app(SaveBill::class)->handle([
+        'contact_id' => $vendor->id,
+        'bill_date' => '2026-05-24',
+        'lines' => [
+            [...$line, 'description' => 'Hinges', 'quantity' => '3', 'unit_price_cents' => 1999, 'line_discount_cents' => 1234],
+            [...$line, 'description' => 'Handles', 'quantity' => '3', 'unit_price_cents' => 999, 'line_discount_pct' => '10'],
+            [...$line, 'description' => 'Screws', 'quantity' => '1', 'unit_price_cents' => 1499],
+            // The discount is the bill's own, like the unit price, not the business share of it.
+            [...$line, 'description' => 'Internet', 'quantity' => '2', 'unit_price_cents' => 5000, 'line_discount_pct' => '10', 'business_use_percent' => '60'],
+        ],
+    ]);
+
+    $page = Livewire::test('pages::bills.show', ['company' => $this->company, 'bill' => $bill])->html();
+    $pdf = $this->get(route('bills.print', ['company' => $this->company->slug, 'bill' => $bill->id]))->assertOk();
+
+    foreach ([strip_tags($page), (new Parser)->parseContent($pdf->getContent())->getText()] as $content) {
+        $text = preg_replace('/\s+/', ' ', $content);
+
+        expect($text)->toContain('19.99 less 12.34 disc')
+            ->toContain('9.99 less 3.00 disc')
+            ->toContain('50.00 less 10.00 disc')
+            ->and(substr_count($text, ' disc '))->toBe(3);
+    }
 });
 
 it('returns the bill payment as an inline PDF', function () {
