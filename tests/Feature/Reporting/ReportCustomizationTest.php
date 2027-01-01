@@ -4,7 +4,10 @@ use App\Models\Company;
 use Livewire\Livewire;
 
 beforeEach(function () {
-    // Fiscal year starting in January; "today" is pinned by the harness to 2026.
+    // The presets count from today, so last fiscal year is 2025.
+    $this->travelTo('2026-07-15 12:00:00');
+
+    // Fiscal year starting in January.
     $this->company = Company::factory()->create(['fiscal_year_start_month' => 1]);
     app()->instance('current_company', $this->company);
 });

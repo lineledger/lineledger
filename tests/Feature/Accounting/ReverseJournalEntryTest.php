@@ -15,6 +15,9 @@ use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
 beforeEach(function () {
+    // The dates below are in 2026, which has to be the current fiscal year.
+    $this->travelTo('2026-07-15 12:00:00');
+
     $this->company = Company::factory()->create();
     app()->instance('current_company', $this->company);
 });
