@@ -52,6 +52,11 @@ enum ApiResource: string
     case PaymentTerms = 'payment-terms';
     case PaymentMethods = 'payment-methods';
 
+    // What a line can be tracked under (read only)
+    case Classes = 'classes';
+    case Locations = 'locations';
+    case Funds = 'funds';
+
     // Granted by name only
     case WebhookEndpoints = 'webhook-endpoints';
 
@@ -82,7 +87,7 @@ enum ApiResource: string
             self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories => 'accounting',
             self::Items, self::StockAdjustments => 'inventory',
             self::TaxCodes, self::TaxAgencies, self::TaxReturns, self::TaxReturnPayments => 'tax',
-            self::PaymentTerms, self::PaymentMethods => 'settings',
+            self::PaymentTerms, self::PaymentMethods, self::Classes, self::Locations, self::Funds => 'settings',
             self::WebhookEndpoints, self::Reports => null,
         };
     }
@@ -119,17 +124,21 @@ enum ApiResource: string
             self::TaxReturnPayments => __('Tax return payments'),
             self::PaymentTerms => __('Payment terms'),
             self::PaymentMethods => __('Payment methods'),
+            self::Classes => __('Classes'),
+            self::Locations => __('Locations'),
+            self::Funds => __('Funds'),
             self::WebhookEndpoints => __('Webhook endpoints'),
             self::Reports => __('Reports'),
         };
     }
 
     /**
-     * Whether the resource can only be read (reports): it has no write scope.
+     * Whether the resource can only be read: it has no write scope. Reports, and
+     * the classes, locations and funds people keep in the web app.
      */
     public function isReadOnly(): bool
     {
-        return $this === self::Reports;
+        return in_array($this, [self::Reports, self::Classes, self::Locations, self::Funds], true);
     }
 
     /**

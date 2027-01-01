@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Change the description that is posted. The bank's own is kept beside it.
   - The date and amount stay the bank's, so the entry agrees with the statement; Split
     divides an amount.
+- **The API lists classes, locations and funds**: `GET /classes`, `/locations` and `/funds`.
+  Lines have long taken their ids, but the only way to learn one was to copy it out of the
+  web app. Read only. A key with `settings:read` has them. (#548)
 
 ### Fixed
 

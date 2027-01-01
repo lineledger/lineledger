@@ -182,6 +182,25 @@ final class ListConfig
             'sortable' => ['name', 'id'],
             'default_sort' => ['name', 'asc'],
         ],
+        // What a line can be tracked under: read only, no single-record route.
+        'classes' => [
+            'search' => ['name'],
+            'filters' => ['is_active' => ListFilter::Boolean],
+            'sortable' => ['name', 'id'],
+            'default_sort' => ['name', 'asc'],
+        ],
+        'locations' => [
+            'search' => ['name'],
+            'filters' => ['is_active' => ListFilter::Boolean],
+            'sortable' => ['name', 'id'],
+            'default_sort' => ['name', 'asc'],
+        ],
+        'funds' => [
+            'search' => ['name'],
+            'filters' => ['is_active' => ListFilter::Boolean],
+            'sortable' => ['name', 'id'],
+            'default_sort' => ['name', 'asc'],
+        ],
         'webhook-endpoints' => [
             'status' => WebhookEndpointStatus::class,
             'search' => ['url', 'description'],
