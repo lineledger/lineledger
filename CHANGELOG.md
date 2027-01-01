@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Two libraries updated for advisories** published from 2026-12-29 to 2026-12-31, all rated
+  medium. Lock file only.
+  - `openspout/openspout` 5.21.0 (from 5.16.2): three. A crafted spreadsheet, such as one
+    uploaded as a bank statement, could use up the server's memory or processing time
+    (GHSA-pq3h-25qj-3r5g, GHSA-7g7f-p94m-g5hm, GHSA-2fvc-2hc6-3v92).
+  - `spomky-labs/cbor-php` 3.5.2 (from 3.5.0), which the passkey library uses: one, where
+    crafted data could do the same (GHSA-g5f9-xc77-6mhq).
+
 ## [1.6.3] - 2026-12-28
 
 **Highlights. Upgrade now: this fixes a critical security hole that is in every earlier
