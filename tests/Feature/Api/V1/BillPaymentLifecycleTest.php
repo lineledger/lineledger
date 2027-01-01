@@ -192,6 +192,30 @@ it('takes a bill payment from a bank or credit card, as documented', function ()
         ->assertStatus(201);
 });
 
+it('pays a bill from an account switched on with Use to pay expenses', function () {
+    app()->instance('current_company', $this->company);
+    $loan = expensePaidFromAccount('2890', 'Shareholder loan', AccountSubtype::LongTermLiability, forExpenses: true);
+    $off = expensePaidFromAccount('2893', 'Bank loan', AccountSubtype::LongTermLiability);
+    app()->forgetInstance('current_company');
+
+    $id = $this->postJson('/api/v1/bill-payments', billPaymentPayload(['paid_from_account_id' => $loan->id]), billPaymentAuthHeader())
+        ->assertStatus(201)
+        ->assertJsonPath('data.paid_from_account_id', $loan->id)
+        ->json('data.id');
+
+    $payment = BillPayment::withoutGlobalScopes()->findOrFail($id);
+    $lines = $payment->journalEntry->lines()->get();
+
+    // Payable down, the loan up: the business now owes the owner instead of the vendor.
+    expect($lines->sum('debit_cents'))->toBe((int) $payment->amount_cents)
+        ->and($lines->firstWhere('account_id', $loan->id)->credit_cents)->toBe((int) $payment->amount_cents)
+        ->and($loan->fresh()->balance_cents)->toBe((int) $payment->amount_cents);
+
+    $this->postJson('/api/v1/bill-payments', billPaymentPayload(['paid_from_account_id' => $off->id]), billPaymentAuthHeader())
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('paid_from_account_id');
+});
+
 it('refuses a bill payment from any other account', function (AccountSubtype $subtype) {
     app()->instance('current_company', $this->company);
     $account = expensePaidFromAccount('1890', 'Not a payment account', $subtype);

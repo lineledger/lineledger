@@ -28,16 +28,13 @@ those requests in one call.
 > **Connecting an AI assistant instead?** Assistants use the MCP servers, not this
 > API: see **Documentation → AI assistants (MCP)** in the app (`/docs/mcp`).
 
-## What's new in 1.7.0 for integrators
+## What's new in 1.6.4 for integrators
 
 - **List classes, locations and funds**: `GET /classes`, `GET /locations` and `GET /funds`
   give the ids that `class_id`, `location_id` and `fund_id` take, so nobody has to copy them
   out of the web app. They are read only, filter by `is_active` and search by `name`. A key
   with `settings:read` has them; for a narrower key, add `classes:read`, `locations:read` or
   `funds:read`. The person who made the key needs View on *Classes, locations and funds*.
-
-## What's new in 1.6.4 for integrators
-
 - **Journal entry lines take and return `class_id`, `location_id` and `fund_id`**, and
   **cheque lines `class_id` and `location_id`**. The web app always saved these, but the API
   ignored them: a tag you sent was dropped with no error, and updating an entry or a cheque
@@ -45,6 +42,9 @@ those requests in one call.
   now, and an id that isn't one of your organization's is a `422`. As with every line field,
   an update replaces the lines, so send each tag back as you read it: a line sent without one
   has none.
+- **A bill can be paid from any account that can pay an expense.** A bill payment's
+  `paid_from_account_id` now also takes an account switched on with *Use to pay expenses*,
+  such as a Shareholder Loan when an owner paid the bill personally. It used to be a `422`.
 
 ## What's new in 1.6.0 for integrators
 
@@ -759,8 +759,8 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 Every read endpoint requires `{resource}:read`; every write and every action
 endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
 the key must also be allowed to manage API keys in the organization. `reports` is
-read-only: there is no `reports:write`. Neither do `classes`, `locations` and `funds` have a
-`:write`.
+read-only: there is no `reports:write`. `classes`, `locations` and `funds` have no `:write`
+either.
 
 A resource's `:write` covers its actions, and some actions write more than that
 resource. **A key with `sales-receipts:write` can refund**: `POST

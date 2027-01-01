@@ -11,6 +11,7 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\PaymentMethod;
+use App\Rules\BillPaymentSource;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentCurrencyGuard;
 use App\Support\Money;
@@ -145,7 +146,7 @@ new #[Title('Pay bills')] class extends Component
 
         $validated = $this->validate([
             'payment_date' => ['required', 'date'],
-            'paid_from_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'paid_from_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId), new BillPaymentSource],
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
             'memo' => ['nullable', 'string'],
         ]);
@@ -221,7 +222,7 @@ new #[Title('Pay bills')] class extends Component
     {
         return Account::query()
             ->where(function ($q) {
-                $q->where(fn ($inner) => $inner->whereIn('subtype', [AccountSubtype::Bank->value, AccountSubtype::CreditCard->value])->where('is_active', true));
+                $q->where(fn ($inner) => $inner->billPaymentSources()->where('is_active', true));
 
                 if ($this->paid_from_account_id) {
                     $q->orWhere('id', $this->paid_from_account_id);
