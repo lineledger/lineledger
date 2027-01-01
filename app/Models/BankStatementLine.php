@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\Banking\ResolvePossibleMatch;
+use App\Actions\Banking\SaveStatementLineDraft;
 use App\Concerns\BelongsToCompany;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\StatementSuggestionSource;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * One normalized transaction parsed from a statement file. {@see $amount_cents}
@@ -22,6 +24,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property StatementSuggestionSource|null $suggestion_source
  * @property int|null $suggested_account_id
  * @property int|null $suggested_contact_id
+ * @property int|null $suggested_class_id
+ * @property string|null $memo
+ * @property Carbon|null $drafted_at
  * @property int|null $suggested_bill_id
  * @property array<int, array{bill_id: int, amount_cents: int}>|null $suggested_bill_allocations
  * @property array<int, array{invoice_id: int, amount_cents: int}>|null $suggested_invoice_allocations
@@ -36,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'txn_date',
     'amount_cents',
     'description',
+    'memo',
     'check_number',
     'reference',
     'external_id',
@@ -50,12 +56,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'created_journal_entry_id',
     'suggested_account_id',
     'suggested_contact_id',
+    'suggested_class_id',
     'suggested_bill_id',
     'suggested_bill_allocations',
     'suggested_invoice_allocations',
     'suggested_tax_code_id',
     'suggested_secondary_tax_code_id',
     'suggestion_source',
+    'drafted_at',
 ])]
 class BankStatementLine extends Model
 {
@@ -213,6 +221,46 @@ class BankStatementLine extends Model
     }
 
     /**
+     * What to write on the entry: the description someone gave the line, or
+     * else the bank's own. The bank's is kept apart, because bank rules,
+     * repeats and history all go by it. Null when there is neither.
+     */
+    public function bookDescription(): ?string
+    {
+        $text = trim((string) $this->memo);
+        $text = $text !== '' ? $text : trim((string) $this->description);
+
+        return $text !== '' ? $text : null;
+    }
+
+    /** Whether it says what to record: a category, or the bills or invoices it pays. */
+    public function saysWhatToRecord(): bool
+    {
+        return $this->suggested_account_id !== null
+            || $this->suggested_bill_id !== null
+            || $this->suggestedBillAllocations() !== []
+            || $this->suggestedInvoiceAllocations() !== [];
+    }
+
+    /**
+     * Saved by a person to finish later ({@see SaveStatementLineDraft}). Not in
+     * the ledger, and not a suggestion: only that person's confirming it, or
+     * accepting it in For Review, posts it.
+     */
+    public function isDraft(): bool
+    {
+        return $this->drafted_at !== null && $this->match_status === StatementLineMatchStatus::Unmatched;
+    }
+
+    /**
+     * @param  Builder<BankStatementLine>  $query
+     */
+    public function scopeDrafts(Builder $query): void
+    {
+        $query->whereNotNull('drafted_at')->where('match_status', StatementLineMatchStatus::Unmatched->value);
+    }
+
+    /**
      * A pre-filled category / bill / invoice the user has not yet confirmed. Suggestions
      * are suggest-only: the line stays Unmatched until the user confirms it
      * (match_status = Created), and the committer never posts it before then.
@@ -220,10 +268,8 @@ class BankStatementLine extends Model
     public function hasUnconfirmedSuggestion(): bool
     {
         return $this->match_status === StatementLineMatchStatus::Unmatched
-            && ($this->suggested_account_id !== null
-                || $this->suggested_bill_id !== null
-                || $this->suggestedBillAllocations() !== []
-                || $this->suggestedInvoiceAllocations() !== []);
+            && ! $this->isDraft()
+            && $this->saysWhatToRecord();
     }
 
     /**
@@ -232,6 +278,7 @@ class BankStatementLine extends Model
     public function scopeUnconfirmedSuggestions(Builder $query): void
     {
         $query->where('match_status', StatementLineMatchStatus::Unmatched->value)
+            ->whereNull('drafted_at')
             ->where(fn (Builder $q) => $q->whereNotNull('suggested_account_id')
                 ->orWhereNotNull('suggested_bill_id')
                 ->orWhereNotNull('suggested_bill_allocations')
@@ -299,6 +346,7 @@ class BankStatementLine extends Model
             'match_status' => StatementLineMatchStatus::class,
             'match_confidence' => 'integer',
             'suggestion_source' => StatementSuggestionSource::class,
+            'drafted_at' => 'datetime',
             'suggested_bill_allocations' => 'array',
             'suggested_invoice_allocations' => 'array',
             'rejected_journal_entry_ids' => 'array',

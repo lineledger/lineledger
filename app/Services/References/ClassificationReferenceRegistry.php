@@ -18,6 +18,8 @@ final class ClassificationReferenceRegistry
     public static function columns(): array
     {
         return [
+            // What someone chose for a bank line; the entry it became has its own.
+            ['table' => 'bank_statement_lines', 'column' => 'suggested_class_id'],
             ['table' => 'bill_lines', 'column' => 'class_id'],
             ['table' => 'budgets', 'column' => 'class_id'],
             ['table' => 'cheque_lines', 'column' => 'class_id'],

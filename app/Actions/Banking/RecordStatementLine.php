@@ -19,6 +19,7 @@ use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\Import\OpenInvoiceMatcher;
 use App\Services\Banking\StatementLineCategoryGuard;
+use App\Services\Banking\StatementLineClasses;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\ExpensePoster;
@@ -39,6 +40,11 @@ use Illuminate\Support\Facades\DB;
  *                                    left over stays on the customer's account as credit
  *   inflow  + contact             → the plain journal entry, contact on the contra leg
  *   otherwise                     → the plain journal entry (unchanged behaviour)
+ *
+ * The class goes on the category's side: the expense line, or the journal
+ * entry's contra leg. A bill or invoice being paid carries its own, so there it
+ * is left out. What is written on the entry is the line's own description when
+ * someone gave it one ({@see BankStatementLine::bookDescription()}).
  *
  * The category is checked first, whichever path follows: it must be an account
  * of the line's own organization, and not an AR / AP / Undeposited Funds control
@@ -76,6 +82,7 @@ final class RecordStatementLine
         private readonly OpenInvoiceMatcher $invoices,
         private readonly StatementLineCategoryGuard $categories,
         private readonly StatementLineCurrencyGuard $currencyGuard,
+        private readonly StatementLineClasses $classes,
         private readonly KnownTransactions $known,
     ) {}
 
@@ -94,8 +101,9 @@ final class RecordStatementLine
         ?int $secondaryTaxCodeId = null,
         ?array $billAllocations = null,
         ?array $invoiceAllocations = null,
+        ?int $classId = null,
     ): JournalEntry {
-        return DB::transaction(function () use ($line, $accountId, $contactId, $billId, $rememberVendorDefault, $taxCodeId, $secondaryTaxCodeId, $billAllocations, $invoiceAllocations): JournalEntry {
+        return DB::transaction(function () use ($line, $accountId, $contactId, $billId, $rememberVendorDefault, $taxCodeId, $secondaryTaxCodeId, $billAllocations, $invoiceAllocations, $classId): JournalEntry {
             // Somebody else may have added it since it was read.
             $this->known->lock($line);
 
@@ -142,19 +150,22 @@ final class RecordStatementLine
                 ? $this->resolveTaxCodes($line, $taxCodeId, $secondaryTaxCodeId)
                 : [null, null];
 
+            // A bill or an invoice already carries its class.
+            $classId = $paysBills || $paysInvoices ? null : $this->classes->resolve($line, $classId);
+
             if ($contact !== null && $paysInvoices) {
                 $entry = $this->recordCustomerPayment($line, $account, $contact, $invoiceAllocations);
             } elseif ($line->isOutflow() && $contact !== null && $paysBills) {
                 $entry = $this->recordBillPayment($line, $account, $contact, $allocations === null ? $billId : null, $allocations);
                 [$primaryTax, $secondaryTax] = [null, null]; // a bill already carries its tax
             } elseif ($line->isOutflow() && ($contact !== null || $primaryTax !== null)) {
-                $entry = $this->recordExpense($line, $account, $contact, $this->requireCategory($account, $accountId), $primaryTax, $secondaryTax);
+                $entry = $this->recordExpense($line, $account, $contact, $this->requireCategory($account, $accountId), $primaryTax, $secondaryTax, $classId);
 
                 if ($rememberVendorDefault && $contact !== null) {
                     $this->rememberVendorDefaults($contact, (int) $accountId, $primaryTax, $secondaryTax);
                 }
             } else {
-                $entry = $this->journalEntry->handle($line, $this->requireCategory($account, $accountId), $contact?->id);
+                $entry = $this->journalEntry->handle($line, $this->requireCategory($account, $accountId), $contact?->id, $classId);
             }
 
             $bankLine = $entry->lines()
@@ -165,6 +176,7 @@ final class RecordStatementLine
             $line->forceFill([
                 'suggested_account_id' => $paysInvoices ? null : ($accountId ?? $line->suggested_account_id),
                 'suggested_contact_id' => $contact?->id,
+                'suggested_class_id' => $classId,
                 'suggested_bill_id' => $allocations === null ? $billId : null,
                 'suggested_bill_allocations' => $allocations,
                 'suggested_invoice_allocations' => $paysInvoices ? $invoiceAllocations : null,
@@ -174,6 +186,7 @@ final class RecordStatementLine
                 'created_journal_entry_id' => $entry->id,
                 'matched_journal_line_id' => $bankLine->id,
                 'match_status' => StatementLineMatchStatus::Created->value,
+                'drafted_at' => null,
             ])->save();
 
             return $entry;
@@ -187,6 +200,7 @@ final class RecordStatementLine
         int $accountId,
         ?TaxCode $primaryTax,
         ?TaxCode $secondaryTax,
+        ?int $classId,
     ): JournalEntry {
         $memo = $this->memo($line);
 
@@ -204,6 +218,7 @@ final class RecordStatementLine
                 'tax_code_id' => $primaryTax?->id,
                 'secondary_tax_code_id' => $secondaryTax?->id,
                 'amount_includes_tax' => $primaryTax !== null,
+                'class_id' => $classId,
             ]],
         ]);
 
@@ -394,9 +409,7 @@ final class RecordStatementLine
 
     private function memo(BankStatementLine $line): string
     {
-        $description = trim((string) $line->description);
-
-        return $description !== '' ? $description : __('Bank statement import');
+        return $line->bookDescription() ?? __('Bank statement import');
     }
 
     private function reference(BankStatementLine $line): ?string

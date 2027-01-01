@@ -36,6 +36,7 @@ class BankRuleEngine
         $lines = $import->lines()
             ->where('match_status', StatementLineMatchStatus::Unmatched->value)
             ->whereNull('suggested_account_id')
+            ->whereNull('drafted_at') // someone is deciding that one
             ->get();
 
         foreach ($lines as $line) {

@@ -10,6 +10,7 @@ use App\Models\Contact;
 use App\Models\TaxCode;
 use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\StatementLineCategoryGuard;
+use App\Services\Banking\StatementLineClasses;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\ExpensePoster;
@@ -27,9 +28,9 @@ use Illuminate\Support\Facades\DB;
  * expense lines carry no contact), or the default contact on each deposit line
  * (a line's own contact_id still wins). Split parts may carry purchase tax
  * codes; the part's amount is then the tax-inclusive gross, exactly as a
- * single-line Add. Each part's account must be the line's own organization's,
- * and not an AR / AP / Undeposited Funds control account
- * ({@see StatementLineCategoryGuard}).
+ * single-line Add. Each part may be tracked under a class of its own. Each
+ * part's account must be the line's own organization's, and not an AR / AP /
+ * Undeposited Funds control account ({@see StatementLineCategoryGuard}).
  *
  * On a foreign-currency account the Deposit / Expense takes the account's
  * currency, so its posters book home cents at the transaction date's rate with
@@ -45,11 +46,12 @@ final class SplitStatementLine
         private readonly ExpensePoster $expensePoster,
         private readonly StatementLineCategoryGuard $categories,
         private readonly StatementLineCurrencyGuard $currencyGuard,
+        private readonly StatementLineClasses $classes,
         private readonly KnownTransactions $known,
     ) {}
 
     /**
-     * @param  array<int, array{account_id: int, contact_id?: int|null, amount_cents: int, description?: string|null, tax_code_id?: int|null, secondary_tax_code_id?: int|null}>  $splits
+     * @param  array<int, array{account_id: int, contact_id?: int|null, amount_cents: int, description?: string|null, tax_code_id?: int|null, secondary_tax_code_id?: int|null, class_id?: int|null}>  $splits
      */
     public function handle(BankStatementLine $line, array $splits, ?int $payeeContactId = null): void
     {
@@ -82,9 +84,10 @@ final class SplitStatementLine
             $this->currencyGuard->assertCategoriesFit($account, array_map(fn (array $s): int => (int) $s['account_id'], $splits));
 
             $date = CarbonImmutable::parse($line->txn_date)->toDateString();
-            $memo = ($line->description !== null && $line->description !== '') ? $line->description : null;
+            $memo = $line->bookDescription();
             $payee = $payeeContactId !== null ? $this->resolvePayee($line, $payeeContactId) : null;
             $taxCodes = $this->resolveTaxCodes($line, $splits);
+            $splits = array_map(fn (array $s): array => [...$s, 'class_id' => $this->classes->resolve($line, isset($s['class_id']) ? (int) $s['class_id'] : null)], $splits);
 
             if ((int) $line->amount_cents >= 0) {
                 $deposit = $this->saveDeposit->handle([
@@ -97,6 +100,7 @@ final class SplitStatementLine
                         'contact_id' => $s['contact_id'] ?? $payee?->id,
                         'amount_cents' => (int) $s['amount_cents'],
                         'description' => $s['description'] ?? $memo,
+                        'class_id' => $s['class_id'],
                     ], $splits),
                 ]);
                 $entry = $this->depositPoster->post($deposit);
@@ -114,6 +118,7 @@ final class SplitStatementLine
                         'tax_code_id' => $taxCodes[(int) ($s['tax_code_id'] ?? 0)] ?? null,
                         'secondary_tax_code_id' => $taxCodes[(int) ($s['secondary_tax_code_id'] ?? 0)] ?? null,
                         'amount_includes_tax' => isset($taxCodes[(int) ($s['tax_code_id'] ?? 0)]),
+                        'class_id' => $s['class_id'],
                     ], $splits),
                 ]);
                 $entry = $this->expensePoster->post($expense);
@@ -126,6 +131,7 @@ final class SplitStatementLine
                 'created_journal_entry_id' => $entry->id,
                 'matched_journal_line_id' => $bankLine->id,
                 'match_status' => StatementLineMatchStatus::Created->value,
+                'drafted_at' => null,
             ])->save();
         });
     }
