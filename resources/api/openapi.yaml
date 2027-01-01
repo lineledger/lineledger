@@ -170,7 +170,7 @@ tags:
   - name: Tax
     description: Tax codes, agencies, returns and return payments.
   - name: Settings
-    description: Payment terms and payment methods.
+    description: Payment terms, payment methods, and the classes, locations and funds a line can be tracked under.
   - name: Webhooks
     description: 'Being told when a record changes: the endpoints LineLedger calls, their signing secrets and their delivery log.'
 
@@ -2959,6 +2959,73 @@ paths:
         '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentMethod, tags: [Settings], summary: "Delete an unused payment method (409 while a payment or contact names it — deactivate instead)" }
 
+  /classes:
+    get:
+      operationId: listClasses
+      tags: [Settings]
+      summary: List classes
+      description: "The classes a line can be tracked under: the ids `class_id` takes. Read only: they are kept under Settings → Lists in the web app, and the list answers whether or not the organization has classes switched on. A deleted one is not in GET /deletions; it is gone from this list. Searches: name. Default order: name ascending."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortClasses' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/ClassCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /locations:
+    get:
+      operationId: listLocations
+      tags: [Settings]
+      summary: List locations
+      description: "The locations a line can be tracked under: the ids `location_id` takes. Read only: they are kept under Settings → Lists in the web app, and the list answers whether or not the organization has locations switched on. A deleted one is not in GET /deletions; it is gone from this list. Searches: name. Default order: name ascending."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortLocations' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/LocationCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /funds:
+    get:
+      operationId: listFunds
+      tags: [Settings]
+      summary: List funds
+      description: "The funds a line can be tracked under: the ids `fund_id` takes. The default fund, where a line with no fund of its own belongs, has `is_default`. Read only: they are kept under Settings → Lists in the web app, and the list answers whether or not the organization has funds switched on. A deleted one is not in GET /deletions; it is gone from this list. Searches: name. Default order: name ascending."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortFunds' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/FundCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
   /webhook-endpoints:
     get:
       operationId: listWebhookEndpoints
@@ -3537,6 +3604,9 @@ components:
     sortTaxAgencies: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortPaymentTerms: { name: sort, in: query, schema: { type: string, enum: [name, days, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortPaymentMethods: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    sortClasses: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    sortLocations: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    sortFunds: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortWebhookEndpoints: { name: sort, in: query, schema: { type: string, enum: [created_at, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusWebhookEndpoints: { name: status, in: query, schema: { type: string, enum: [active, paused, disabled] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortTaxReturns: { name: sort, in: query, schema: { type: string, enum: [period_end, period_start, tax_return_no, net_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
@@ -3813,8 +3883,8 @@ components:
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
-        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
-        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. GET /classes lists them." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. GET /locations lists them." }
     CreditMemoLineInput:
       type: object
       description: >
@@ -3846,8 +3916,8 @@ components:
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
         tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero (a credit memo made in the web app from a discounted invoice can hold the tax that invoice charged on such a line, and keeps it when it is updated). It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
         secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
-        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
-        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. GET /classes lists them." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. GET /locations lists them." }
     InvoiceLineInput:
       type: object
       description: >
@@ -3886,8 +3956,8 @@ components:
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
         tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
         secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
-        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
-        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. GET /classes lists them." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. GET /locations lists them." }
     SalesReceiptLineInput:
       type: object
       description: >
@@ -3918,8 +3988,8 @@ components:
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
         tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
         secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
-        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
-        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. GET /classes lists them." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. GET /locations lists them." }
         fund_id: { type: [integer, "null"], description: "One of the organization's funds. The line's income, and the cost of a tracked item on it, posts to it." }
 
     # ---- Contacts -------------------------------------------------------
@@ -4405,8 +4475,8 @@ components:
         line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422." }
         tax_override_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The tax for tax_code_id exactly as the vendor's bill shows it, used in place of the amount LineLedger would work out from the rate. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one); 0 with no tax code is taken as nothing stated and reads back null. The line itself may be 0.00, for a bill of tax alone. With business_use_percent, send the whole bill's tax: the line books its share." }
         secondary_tax_override_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The tax for secondary_tax_code_id, on the same terms as tax_override_cents." }
-        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
-        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. GET /classes lists them." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. GET /locations lists them." }
     BillInput:
       type: object
       required: [contact_id, bill_date, lines]
@@ -4521,7 +4591,7 @@ components:
         tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         secondary_tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. amount_cents is the receipt's; the line books only this share of it and of each tax. Expense accounts only (422 otherwise). Null, omitted or 100 books the whole line." }
-        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. No endpoint lists classes yet: use an id read from a line that already has one." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. GET /classes lists them." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does, and no endpoint lists locations yet either." }
     Cheque:
       type: object
@@ -4870,7 +4940,7 @@ components:
               memo: { type: [string, "null"], maxLength: 1000 }
               contact_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"], description: "Tags the line for the sales-tax return." }
-              class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. No endpoint lists classes yet: use an id read from a line that already has one." }
+              class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. GET /classes lists them." }
               location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does, and no endpoint lists locations yet either." }
               fund_id: { type: [integer, "null"], description: "One of the organization's funds, for the line to post to. Works as class_id does, and no endpoint lists funds yet either." }
               currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "Optional. Must be the line account's own currency (or the home currency on a home-currency line)." }
@@ -5408,6 +5478,32 @@ components:
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+    Class:
+      type: object
+      properties:
+        id: { type: integer, description: The value a line's class_id takes. }
+        name: { type: string }
+        is_active: { type: boolean }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC). What updated_since filters on. }
+    Location:
+      type: object
+      properties:
+        id: { type: integer, description: The value a line's location_id takes. }
+        name: { type: string }
+        is_active: { type: boolean }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC). What updated_since filters on. }
+    Fund:
+      type: object
+      properties:
+        id: { type: integer, description: The value a line's fund_id takes. }
+        name: { type: string }
+        fund_type: { type: string, enum: [general, restricted, endowment] }
+        is_default: { type: boolean, description: The organization's General Fund. }
+        is_active: { type: boolean }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC). What updated_since filters on. }
     PaymentMethodInput:
       type: object
       required: [name]
@@ -8096,6 +8192,118 @@ components:
           per_page: 25
           to: 1
           total: 1
+    ClassCollectionResponse:
+      summary: One page of classes
+      value:
+        data:
+          - id: 4
+            name: Project A
+            is_active: true
+            created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
+          - id: 5
+            name: Project B
+            is_active: true
+            created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/classes?page=1
+          last: https://ledger.example.com/api/v1/classes?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/classes?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/classes
+          per_page: 25
+          to: 2
+          total: 2
+    LocationCollectionResponse:
+      summary: One page of locations
+      value:
+        data:
+          - id: 2
+            name: Vancouver
+            is_active: true
+            created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/locations?page=1
+          last: https://ledger.example.com/api/v1/locations?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/locations?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/locations
+          per_page: 25
+          to: 1
+          total: 1
+    FundCollectionResponse:
+      summary: One page of funds
+      value:
+        data:
+          - id: 1
+            name: General Fund
+            fund_type: general
+            is_default: true
+            is_active: true
+            created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/funds?page=1
+          last: https://ledger.example.com/api/v1/funds?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/funds?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/funds
+          per_page: 25
+          to: 1
+          total: 1
     PaymentMethodResponse:
       summary: A payment method
       value:
@@ -8770,6 +8978,9 @@ components:
             tax-return-payments: { read: false, create: false, update: false, delete: false }
             payment-terms: { read: false, create: false, update: false, delete: false }
             payment-methods: { read: false, create: false, update: false, delete: false }
+            classes: { read: false, create: false, update: false, delete: false }
+            locations: { read: false, create: false, update: false, delete: false }
+            funds: { read: false, create: false, update: false, delete: false }
             webhook-endpoints: { read: false, create: false, update: false, delete: false }
             reports: { read: true, create: false, update: false, delete: false }
           report_access:
@@ -9232,6 +9443,9 @@ components:
     PaymentTermCollection: { description: "A paginated list of payment terms.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentTerm' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermCollectionResponse' } } } } }
     PaymentMethod: { description: "A payment method.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
     PaymentMethodCollection: { description: "A paginated list of payment methods.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentMethod' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodCollectionResponse' } } } } }
+    ClassCollection: { description: "A paginated list of classes.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Class' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ClassCollectionResponse' } } } } }
+    LocationCollection: { description: "A paginated list of locations.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Location' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/LocationCollectionResponse' } } } } }
+    FundCollection: { description: "A paginated list of funds.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Fund' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/FundCollectionResponse' } } } } }
     WebhookEndpoint: { description: "A webhook endpoint, without its signing secret.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookEndpoint' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointResponse' } } } } }
     WebhookEndpointWithSecret: { description: "A webhook endpoint with its signing secret: shown here and never again.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookEndpoint' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointWithSecretResponse' } } } } }
     WebhookEndpointCollection: { description: "A paginated list of webhook endpoints.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/WebhookEndpoint' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointCollectionResponse' } } } } }

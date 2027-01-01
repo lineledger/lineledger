@@ -87,7 +87,7 @@ final class ConnectScopes
     {
         $activities = $resource === ApiResource::Reports
             ? self::REPORT_ACTIVITIES
-            : [ApiRoutePermissionMap::RESOURCES[$resource->value]];
+            : [ApiRoutePermissionMap::RESOURCES[$resource->value] ?? ApiRoutePermissionMap::READ_ONLY_LISTS[$resource->value]];
 
         $actions = $write
             ? [PermissionAction::Create, PermissionAction::Modify, PermissionAction::Delete]

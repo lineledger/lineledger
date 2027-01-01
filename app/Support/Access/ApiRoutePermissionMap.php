@@ -53,6 +53,19 @@ final class ApiRoutePermissionMap
     ];
 
     /**
+     * Lists the API only reads → activity. Their records have no version, no
+     * metadata and no events, so they stand apart from RESOURCES, where every
+     * record has all three.
+     *
+     * @var array<string, Activity>
+     */
+    public const array READ_ONLY_LISTS = [
+        'classes' => Activity::TrackingLists,
+        'locations' => Activity::TrackingLists,
+        'funds' => Activity::TrackingLists,
+    ];
+
+    /**
      * What the route needs, or null for a route this map doesn't cover.
      *
      * @return list<list<Requirement>>|null
@@ -130,6 +143,10 @@ final class ApiRoutePermissionMap
                 [new Requirement(Activity::CreditMemos, PermissionAction::Create)],
                 [new Requirement(Activity::Receipts, PermissionAction::Create)],
             ];
+        }
+
+        if (count($parts) === 2 && isset(self::READ_ONLY_LISTS[$parts[0]])) {
+            return $parts[1] === 'index' ? [[new Requirement(self::READ_ONLY_LISTS[$parts[0]], PermissionAction::View)]] : null;
         }
 
         if (count($parts) !== 2 || ! isset(self::RESOURCES[$parts[0]])) {
