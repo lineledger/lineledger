@@ -597,6 +597,7 @@ final class RowTransformer
             'created_journal_entry_id' => 'journal_entries',
             'suggested_account_id' => 'accounts',
             'suggested_contact_id' => 'contacts',
+            'suggested_class_id' => 'classifications',
             'suggested_bill_id' => 'bills',
             'suggested_tax_code_id' => 'tax_codes',
             'suggested_secondary_tax_code_id' => 'tax_codes',

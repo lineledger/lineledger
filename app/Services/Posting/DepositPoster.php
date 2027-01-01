@@ -464,7 +464,7 @@ class DepositPoster
         $totalForeign = (int) $deposit->amount_cents;
         $bankHome = Currency::toHomeCents($totalForeign, $rate);
 
-        /** @var list<array{account_id: int, foreign: int, home: int, memo: ?string, contact_id: ?int}> $legs */
+        /** @var list<array{account_id: int, foreign: int, home: int, memo: ?string, contact_id: ?int, class_id: ?int, location_id: ?int, fund_id: ?int}> $legs */
         $legs = [];
 
         foreach ($deposit->lines as $line) {
@@ -487,6 +487,9 @@ class DepositPoster
                 'home' => Currency::toHomeCents($foreign, $rate),
                 'memo' => $line->description,
                 'contact_id' => $line->contact_id,
+                'class_id' => $line->class_id,
+                'location_id' => $line->location_id,
+                'fund_id' => $line->fund_id,
             ];
         }
 
@@ -515,6 +518,9 @@ class DepositPoster
                 'credit_cents' => max($home, 0),
                 'memo' => $leg['memo'],
                 'contact_id' => $leg['contact_id'],
+                'class_id' => $leg['class_id'],
+                'location_id' => $leg['location_id'],
+                'fund_id' => $leg['fund_id'],
                 'line_order' => $order++,
                 ...Currency::lineMemo($currency, $rate, max(-$foreign, 0), max($foreign, 0)),
             ]);
