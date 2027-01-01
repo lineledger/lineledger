@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until someone chooses one, so an unpaid invoice from last year stays in view. The choice
   lasts until the person signs out or a new fiscal year begins. It only changes what is
   shown: no record is closed, moved or archived, and reports are unaffected.
+- **The API lists classes, locations and funds**: `GET /classes`, `/locations` and `/funds`.
+  Lines have long taken their ids, but the only way to learn one was to copy it out of the
+  web app. Read only. A key with `settings:read` has them. (#548)
 
 ### Fixed
 

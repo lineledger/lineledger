@@ -28,6 +28,14 @@ those requests in one call.
 > **Connecting an AI assistant instead?** Assistants use the MCP servers, not this
 > API: see **Documentation → AI assistants (MCP)** in the app (`/docs/mcp`).
 
+## What's new in 1.7.0 for integrators
+
+- **List classes, locations and funds**: `GET /classes`, `GET /locations` and `GET /funds`
+  give the ids that `class_id`, `location_id` and `fund_id` take, so nobody has to copy them
+  out of the web app. They are read only, filter by `is_active` and search by `name`. A key
+  with `settings:read` has them; for a narrower key, add `classes:read`, `locations:read` or
+  `funds:read`. The person who made the key needs View on *Classes, locations and funds*.
+
 ## What's new in 1.6.4 for integrators
 
 - **Journal entry lines take and return `class_id`, `location_id` and `fund_id`**, and
@@ -751,7 +759,8 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 Every read endpoint requires `{resource}:read`; every write and every action
 endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
 the key must also be allowed to manage API keys in the organization. `reports` is
-read-only: there is no `reports:write`.
+read-only: there is no `reports:write`. Neither do `classes`, `locations` and `funds` have a
+`:write`.
 
 A resource's `:write` covers its actions, and some actions write more than that
 resource. **A key with `sales-receipts:write` can refund**: `POST
@@ -1227,7 +1236,7 @@ list in more than one row takes the filters of each.
 | every numbered document, `assets` included | its own number, under the name the record returns it: `invoice_no`, `order_no`, `receipt_no`, `sales_receipt_no`, `credit_memo_no`, `bill_no`, `payment_no`, `cheque_no`, `deposit_no`, `transfer_no`, `entry_no`, `asset_no`, `adjustment_no`, `tax_return_no` ([§2.2](#22-document-numbers) says which list has which) |
 | `receipts`, `sales-receipts`, `bill-payments`, `tax-return-payments` | `reference` |
 | `bills` | `vendor_reference` |
-| `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
+| `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `classes`, `locations`, `funds`, `assets`, `asset-categories` | `is_active` |
 
 ```http
 GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
@@ -2076,6 +2085,7 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
+| `settings` | `classes`, `locations`, `funds` | read only: the list, and nothing else |
 | by name only | `webhook-endpoints` | `ping`, `rotate` |
 
 **`receipts` and `sales-receipts` are different things.** A receipt is a customer's
@@ -2091,6 +2101,11 @@ carries: the organization it is for and what it can do ([§1.3](#13-check-a-key)
 of its own route. Any key may call those three.
 **`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
 log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
+
+`classes`, `locations` and `funds` have only their list: no single record, no writes, no
+`row_version` or `metadata`, and no webhook events. `updated_since` works on them, but one
+that is deleted is not in `GET /deletions`, so read the whole list again to notice it. An
+unused one can be deleted in the web app; one that lines use can only be made inactive.
 
 `webhook-endpoints` differs from the other resources in four ways: `PATCH` is a true
 partial update (send only what changes), it is never locked for editing, so it never
@@ -2479,7 +2494,7 @@ one you leave out of a line is cleared.
 | `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. On its own, on an invoice, sales receipt or credit memo, it is a fixed amount off the line (see below). |
 | `tax_override_cents`, `secondary_tax_override_cents` | invoices, sales receipts, credit memos | The tax for the line's first and second tax code as it was charged, in place of the computed amount. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | `service_date` | all four | When the work or goods on the line were provided. |
-| `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
+| `class_id`, `location_id` | all four | The class and location the line is tracked under. `GET /classes` and `GET /locations` list them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
 | `fund_id` | sales receipts | The fund the line's income, and the cost of a tracked item on it, posts to. |
 
@@ -4646,7 +4661,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 | `contact_id` | `contacts` | `/api/v1/customers`, `/vendors`, `/employees`, or the web UI. The MCP `contacts-directory-tool` reports the id as `API id`. |
 | `sales_rep_id` | `contacts` | `/api/v1/employees`, or the **Employees** page in the web UI — edit an employee and read **Contact ID (API)**. Only a contact with `is_employee` qualifies; a customer id here is a validation error. |
 | `sales_receipt_id`, `customer_receipt_id` (deposit lines) | `sales_receipts`, `customer_receipts` | `/api/v1/sales-receipts` and `/api/v1/receipts`. |
-| `class_id`, `location_id`, `fund_id` | `classifications`, `locations`, `funds` | **Settings → Lists** in the web UI. No endpoint lists them yet: read the id from a line that already carries one. |
+| `class_id`, `location_id`, `fund_id` | `classifications`, `locations`, `funds` | `/api/v1/classes`, `/api/v1/locations` and `/api/v1/funds`, or **Settings → Lists** in the web UI. |
 
 All of these are scoped per organization; an ID is only valid for the
 organization that owns the API key making the call.

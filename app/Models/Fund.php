@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
  * A fund — a transaction-tagging dimension for the ASNPO restricted fund method.
  * Mirrors {@see Classification}/{@see Location} plus a restriction type and the
  * per-company default "General Fund" catch-all.
+ *
+ * @property FundType $fund_type
  */
 #[Fillable(['company_id', 'name', 'fund_type', 'is_default', 'is_active'])]
 class Fund extends Model
