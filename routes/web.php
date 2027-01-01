@@ -580,7 +580,8 @@ Route::prefix('{company}')
         Route::livewire('settings/currencies', 'pages::settings.currencies')->name('settings.currencies');
         Route::livewire('settings/backup-and-export', 'pages::settings.backup-and-export')->name('settings.backup-and-export');
         Route::get('settings/backup-and-export/{backup}/download', CompanyBackupDownloadController::class)
-            ->middleware('signed')
+            // The path alone is signed: see downloadUrl() on the backup page.
+            ->middleware('signed:relative')
             ->name('settings.backup.download');
 
         // Per-company settings (lists)

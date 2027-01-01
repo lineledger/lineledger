@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   location or fund came out wrong. Both now take and return them, and an id that isn't the
   organization's is a `422`. An update still replaces the lines, so send each tag back as
   you read it. (#552, #548)
+- **Backup downloads work behind a reverse proxy LineLedger doesn't trust.** The link gave a
+  "403 Invalid signature", because it was signed for `https://` and checked as `http://`. It
+  no longer depends on either. Set `TRUSTED_PROXIES` all the same: email verification links
+  and visitors' IP addresses still need it. (#553)
 
 ## [1.6.3] - 2026-12-28
 
