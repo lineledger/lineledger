@@ -142,7 +142,7 @@ new #[Title('Bank rules')] class extends Component {
     {
         return Account::query()
             ->where(function ($q) {
-                $q->where(fn ($inner) => $inner->selectableForItemAccount()->where('is_active', true));
+                $q->where(fn ($inner) => $inner->statementLineCategories()->where('is_active', true));
                 if ($this->f_action_account_id) {
                     $q->orWhere('id', $this->f_action_account_id);
                 }

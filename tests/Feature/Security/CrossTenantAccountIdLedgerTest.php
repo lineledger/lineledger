@@ -35,6 +35,9 @@ use Livewire\Livewire;
  */
 
 beforeEach(function () {
+    // The dates below are in 2026, which has to be the current fiscal year.
+    $this->travelTo('2026-07-15 12:00:00');
+
     // The other organization is created while nothing is bound, so its seeded
     // chart keeps its own company_id.
     app()->forgetInstance('current_company');

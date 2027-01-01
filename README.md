@@ -1159,8 +1159,7 @@ strong one, and the account's two-factor authentication still applies.
 The email arrives, but its link opens a **403** page saying the signature is invalid.
 Behind a reverse proxy, this almost always means LineLedger doesn't trust the proxy. It
 then sees plain HTTP, while the link was signed for the `https://` address in `APP_URL`.
-File uploads fail for the same reason. Set `TRUSTED_PROXIES`, and have the proxy send
-`X-Forwarded-Proto` and the original `Host`:
+Set `TRUSTED_PROXIES`, and have the proxy send `X-Forwarded-Proto` and the original `Host`:
 [HTTPS / reverse proxy](#https--reverse-proxy) has a complete example. The same link
 works once that is fixed, unless it is more than an hour old; then request a new one.
 
@@ -1404,8 +1403,8 @@ Three ways to serve it, from most to least common:
    must send `X-Forwarded-Proto` and pass the original `Host` header through
    (nginx: `proxy_set_header Host $host;`, Apache: `ProxyPreserveHost On`);
    `X-Forwarded-Host` is ignored. Without the proxy trusted, the app can't tell
-   the request was HTTPS: signed links (email verification, file uploads) fail
-   and every visitor shows up with the proxy's IP.
+   the request was HTTPS: email verification links fail and every visitor shows
+   up with the proxy's IP.
 2. **Direct exposure with automatic HTTPS**: set `SERVER_NAME=books.example.com`
    in `.env` and uncomment the 80/443 ports on the `app` service — FrankenPHP's
    built-in Caddy obtains and renews certificates automatically (persisted in
@@ -1923,11 +1922,10 @@ release branch), so a deploy always lands on a version you chose. After the depl
   then `php artisan config:cache`. Behind a proxy, also check that it passes the
   original `Host` header through rather than its own upstream name.
 - **Every visitor has the same IP in Admin → Security, HSTS is missing, or email
-  verification links and file uploads fail behind a proxy** — the app doesn't
-  trust the proxy, so it sees the proxy's address and plain HTTP. Set
-  `TRUSTED_PROXIES` to the proxy's address (Cloudflare's ranges for a
-  Cloudflare-proxied domain). For Docker, see the example under
-  [HTTPS / reverse proxy](#https--reverse-proxy).
+  verification links fail behind a proxy** — the app doesn't trust the proxy, so
+  it sees the proxy's address and plain HTTP. Set `TRUSTED_PROXIES` to the
+  proxy's address (Cloudflare's ranges for a Cloudflare-proxied domain). For
+  Docker, see the example under [HTTPS / reverse proxy](#https--reverse-proxy).
 - **MCP OAuth connect fails with a 500 on the authorize or token step** and the log
   shows `Key path ".../storage/oauth-private.key" does not exist or is not
   readable` — Passport keys weren't generated. Run `php artisan passport:keys` once

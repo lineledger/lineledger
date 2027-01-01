@@ -55,7 +55,7 @@ class WarnOfUntrustedProxy
         // default channel writes to a file inside the container.
         Log::stack(array_values(array_unique([(string) config('logging.default'), 'stderr'])))->warning(
             "Ignored X-Forwarded-Proto: https from {$peer}, which is not in TRUSTED_PROXIES. "
-            .'The app sees plain HTTP, so signed links (email verification, file uploads) fail. '
+            .'The app sees plain HTTP, so email verification links fail. '
             ."If {$peer} is your reverse proxy, add it to TRUSTED_PROXIES (README: HTTPS / reverse proxy).",
         );
     }

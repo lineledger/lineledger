@@ -87,6 +87,7 @@ it('redirects to a presigned URL for a backup on object storage', function () {
         'settings.backup.download',
         now()->addHour(),
         ['company' => $this->company, 'backup' => $backup->id],
+        absolute: false,
     ))->assertRedirect();
 });
 
@@ -111,6 +112,7 @@ it('does not mint a presigned URL for a request that fails authorization', funct
         'settings.backup.download',
         now()->addHour(),
         ['company' => $this->company, 'backup' => $backup->id],
+        absolute: false,
     ))->assertForbidden();
 });
 

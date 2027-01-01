@@ -4499,6 +4499,8 @@ components:
         secondary_tax_cents: { type: integer }
         business_use_percent: { type: [string, "null"], description: "Mixed-use expense: the business share this line books, e.g. \"60.00\". Null when the whole line is business. amount_cents and the tax amounts are then that share of the receipt's figures." }
         full_amount_cents: { type: [integer, "null"], description: "With business_use_percent: the receipt's pre-tax amount, before the share. Null otherwise." }
+        class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+        location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
     ChequeLineInput:
       type: object
       description: >
@@ -4519,6 +4521,8 @@ components:
         tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         secondary_tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. amount_cents is the receipt's; the line books only this share of it and of each tax. Expense accounts only (422 otherwise). Null, omitted or 100 books the whole line." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does, and no endpoint lists locations yet either." }
     Cheque:
       type: object
       properties:
@@ -4829,6 +4833,9 @@ components:
               account_id: { type: integer }
               contact_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+              location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
+              fund_id: { type: [integer, "null"], description: "The fund the line posts to, when the organization uses funds." }
               debit_cents: { type: integer }
               credit_cents: { type: integer }
               memo: { type: [string, "null"] }
@@ -4863,6 +4870,9 @@ components:
               memo: { type: [string, "null"], maxLength: 1000 }
               contact_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"], description: "Tags the line for the sales-tax return." }
+              class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. No endpoint lists classes yet: use an id read from a line that already has one." }
+              location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does, and no endpoint lists locations yet either." }
+              fund_id: { type: [integer, "null"], description: "One of the organization's funds, for the line to post to. Works as class_id does, and no endpoint lists funds yet either." }
               currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "Optional. Must be the line account's own currency (or the home currency on a home-currency line)." }
               fx_rate: { type: [string, number, "null"], description: "Home units per 1 foreign unit, above zero, at most 8 decimal places." }
               foreign_debit_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The debit in the account's currency, in that currency's cents." }
@@ -6962,6 +6972,8 @@ components:
               secondary_tax_code_id: null
               tax_cents: 0
               secondary_tax_cents: 0
+              class_id: null
+              location_id: null
           row_version: 1
           created_at: '2026-05-20T15:04:05+00:00'
           updated_at: '2026-05-20T15:04:05+00:00'
@@ -7003,6 +7015,8 @@ components:
                 secondary_tax_code_id: null
                 tax_cents: 0
                 secondary_tax_cents: 0
+                class_id: null
+                location_id: null
             row_version: 1
             created_at: '2026-05-20T15:04:05+00:00'
             updated_at: '2026-05-20T15:04:05+00:00'
@@ -7345,6 +7359,9 @@ components:
               account_id: 34
               contact_id: null
               tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
               debit_cents: 12000
               credit_cents: 0
               memo: null
@@ -7356,6 +7373,9 @@ components:
               account_id: 11
               contact_id: null
               tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
               debit_cents: 600
               credit_cents: 0
               memo: Sales tax reversal
@@ -7367,6 +7387,9 @@ components:
               account_id: 3
               contact_id: 2
               tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
               debit_cents: 0
               credit_cents: 12600
               memo: AR — Acme Studios
@@ -7398,6 +7421,9 @@ components:
                 account_id: 34
                 contact_id: null
                 tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
                 debit_cents: 12000
                 credit_cents: 0
                 memo: null
@@ -7409,6 +7435,9 @@ components:
                 account_id: 11
                 contact_id: null
                 tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
                 debit_cents: 600
                 credit_cents: 0
                 memo: Sales tax reversal
@@ -7420,6 +7449,9 @@ components:
                 account_id: 3
                 contact_id: 2
                 tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
                 debit_cents: 0
                 credit_cents: 12600
                 memo: AR — Acme Studios

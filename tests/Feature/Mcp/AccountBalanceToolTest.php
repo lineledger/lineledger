@@ -18,6 +18,9 @@ use Tests\Support\Mcp\StatementOfAccountFixture;
  */
 
 it('AccountBalance: reports balance and recent ledger activity for a matched account', function () {
+    // The entries below are dated for a current fiscal year of 2026.
+    $this->travelTo('2026-07-15 12:00:00');
+
     $company = Company::factory()->create();
     bindMcpTenant($company);
 

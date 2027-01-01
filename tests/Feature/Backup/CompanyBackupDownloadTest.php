@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\URL;
  * streams a whole company's GL out of the system. These tests pin:
  *
  *  - happy path (Owner with signed URL gets the ZIP),
- *  - signed-middleware enforcement (unsigned + time-expired),
+ *  - signed-middleware enforcement (unsigned, time-expired, another backup's),
+ *  - the link works behind a proxy that isn't in TRUSTED_PROXIES (#553),
  *  - role gate (Admin member is forbidden — backups include API keys, member
  *    emails, and the full GL, so only Owner downloads),
  *  - the cross-tenant IDOR vector documented in the project's
@@ -52,6 +53,7 @@ function backupUrl(Company $company, CompanyBackup $backup, CarbonImmutable|Carb
         'settings.backup.download',
         $expires ?? now()->addHour(),
         ['company' => $company, 'backup' => $backup->id],
+        absolute: false,
     );
 }
 
@@ -92,6 +94,41 @@ it('rejects an expired signed URL with 403', function () {
     }
 });
 
+it('rejects a signature made for another backup', function () {
+    $this->actingAs($this->owner);
+
+    $other = CompanyBackup::factory()->for($this->company)->create([
+        'requested_by_user_id' => $this->owner->id,
+        'status' => CompanyBackupStatus::Ready,
+        'file_path' => $this->filePath,
+    ]);
+
+    $this->get(str_replace("/{$this->backup->id}/download", "/{$other->id}/download", backupUrl($this->company, $this->backup)))
+        ->assertForbidden();
+});
+
+it('downloads from the page\'s own link, whether or not the proxy in front is trusted (#553)', function (array $proxies) {
+    // A production install on https:// behind a proxy: the app builds its links on
+    // https://, and the proxy forwards the request as plain HTTP.
+    config(['app.url' => 'https://books.example.com', 'trustedproxy.proxies' => $proxies]);
+    URL::forceScheme('https');
+
+    $visit = fn (string $url) => $this->actingAs($this->owner)
+        ->withServerVariables(['REMOTE_ADDR' => '172.18.0.1'])
+        ->get(str_replace('https://', 'http://', $url), ['X-Forwarded-Proto' => 'https']);
+
+    $page = $visit(route('settings.backup-and-export', ['company' => $this->company]))->assertOk();
+
+    expect(preg_match('#href="([^"]+/download\?[^"]+)"#', $page->getContent(), $link))->toBe(1);
+    $href = html_entity_decode($link[1]);
+    expect($href)->toStartWith('https://');
+
+    $visit($href)->assertOk()->assertHeader('content-type', 'application/zip');
+})->with([
+    'not trusted' => [[]],
+    'trusted' => [['172.16.0.0/12']],
+]);
+
 it('forbids a non-owner member of the same company', function () {
     $admin = User::factory()->create(['email_verified_at' => now()]);
     $this->company->members()->attach($admin, ['role' => CompanyRole::Admin->value]);
@@ -118,6 +155,7 @@ it('returns 404 when a user from another company tries to download via that othe
         'settings.backup.download',
         now()->addHour(),
         ['company' => $otherCompany, 'backup' => $this->backup->id],
+        absolute: false,
     );
 
     $this->get($url)->assertNotFound();

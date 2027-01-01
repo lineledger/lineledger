@@ -428,3 +428,25 @@ it('applies only the rows that changed when the browser sends the whole category
         ->and($other->fresh()->match_status)->toBe(StatementLineMatchStatus::Created)
         ->and($suggested->fresh()->match_status)->not->toBe(StatementLineMatchStatus::Created);
 });
+
+it('offers equity on the import, remembers it, and never makes it a vendor\'s default (#554)', function () {
+    $equity = Account::query()->where('code', '3200')->firstOrFail();
+    $vendor = Contact::factory()->vendor()->create(['display_name' => 'Rogers']);
+    wizardSeedHistory('PRE-AUTHORIZED PAYMENT, L SOCIO DIGITAL FEE/FRA REF 8812', $equity->id);
+
+    $component = importWizardWith(WIZARD_SOCIO_CSV);
+    $line = wizardImportedLine();
+
+    expect($line->suggested_account_id)->toBe($equity->id)
+        ->and(collect($component->instance()->categoryOptions)->pluck('value'))->toContain($equity->id);
+
+    $component
+        ->set("lineCategory.{$line->id}", $equity->id)
+        ->call('selectLineContact', $line->id, $vendor->id)
+        ->assertDontSee("Will use as Rogers's default account")
+        ->call('commitImport')
+        ->assertRedirect();
+
+    expect($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Created)
+        ->and($vendor->fresh()->default_expense_account_id)->toBeNull();
+});
