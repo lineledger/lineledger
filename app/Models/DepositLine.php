@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * @property int|null $class_id
  * @property int|null $location_id
+ * @property int|null $fund_id
  */
 #[Fillable([
     'deposit_id', 'customer_receipt_id', 'sales_receipt_id', 'account_id', 'contact_id',

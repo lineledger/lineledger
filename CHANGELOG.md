@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A deposit's class and location now reach the ledger.** Both were saved on the deposit's
+  lines but left off its journal entry, so reports by class or location didn't count them.
+  Deposits posted before this release are not changed; edit and save one to add them (#554).
 - **The Cheques page's page links after a search.** They led to an error, because they pointed
   at the address the page uses for its updates.
 - **The API keeps the class, location and fund on journal entry lines, and the class and
