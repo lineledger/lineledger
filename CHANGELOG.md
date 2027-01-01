@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A deposit's class and location now reach the ledger.** Both were saved on the deposit's
+  lines but left off its journal entry, so reports by class or location didn't count them.
+  Deposits posted before this release are not changed; edit and save one to add them (#554).
 - **The API keeps the class, location and fund on journal entry lines, and the class and
   location on cheque lines.** It ignored them: a tag sent was dropped with no error, and
   updating an entry or a cheque tagged in the web app cleared its tags, so reports by class,
