@@ -28,6 +28,16 @@ those requests in one call.
 > **Connecting an AI assistant instead?** Assistants use the MCP servers, not this
 > API: see **Documentation → AI assistants (MCP)** in the app (`/docs/mcp`).
 
+## What's new in 1.6.4 for integrators
+
+- **Journal entry lines take and return `class_id`, `location_id` and `fund_id`**, and
+  **cheque lines `class_id` and `location_id`**. The web app always saved these, but the API
+  ignored them: a tag you sent was dropped with no error, and updating an entry or a cheque
+  tagged in the web app cleared its tags. If you already send these fields, they take effect
+  now, and an id that isn't one of your organization's is a `422`. As with every line field,
+  an update replaces the lines, so send each tag back as you read it: a line sent without one
+  has none.
+
 ## What's new in 1.6.0 for integrators
 
 **The WooCommerce integration is in beta.** That means using the additions below together
@@ -2692,6 +2702,9 @@ Four more cheque rules, enforced by the same code path the web form uses:
   the cheque's `amount_cents` includes no tax for that line. Nothing warns you — read
   the response back if you rely on the tax.
 - **`cheque_no` is required and may repeat.** See [§2.2](#22-document-numbers).
+
+A cheque line also takes `class_id` and `location_id`, the class and location it is tracked
+under, and returns both (since 1.6.4).
 
 ### Business use (mixed-use expenses)
 

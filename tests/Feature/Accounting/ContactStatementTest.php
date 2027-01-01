@@ -28,6 +28,9 @@ use App\Support\Reporting\StatementColumns;
 use Carbon\CarbonImmutable;
 
 beforeEach(function () {
+    // The dates below are in 2026, which has to be the current fiscal year.
+    $this->travelTo('2026-07-15 12:00:00');
+
     $this->company = Company::factory()->create();
     $this->user = User::factory()->create();
     $this->company->members()->attach($this->user, ['role' => CompanyRole::Owner->value]);

@@ -153,6 +153,9 @@ it('prevents editing accounts from a different company', function () {
 });
 
 it('shows income accounts at their current-fiscal-year balance, not lifetime', function () {
+    // The entries below are dated for a current fiscal year of 2026.
+    $this->travelTo('2026-07-15 12:00:00');
+
     $company = Company::factory()->create(['fiscal_year_start_month' => 1]);
 
     app()->instance('current_company', $company);

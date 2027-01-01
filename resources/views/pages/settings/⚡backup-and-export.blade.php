@@ -129,14 +129,20 @@ new #[Title('Backup & Export')] class extends Component {
 
     /**
      * Generate a 1-hour signed download URL for a Ready backup.
+     *
+     * The signature covers the path and not the scheme or host. Links are built
+     * on https:// in production, but behind a proxy missing from TRUSTED_PROXIES
+     * the request reads as http://, and a signature over the whole address then
+     * fails with a 403 (#553). The download still needs a signed-in owner.
      */
     public function downloadUrl(CompanyBackup $backup): string
     {
-        return URL::temporarySignedRoute(
+        return URL::to(URL::temporarySignedRoute(
             'settings.backup.download',
             now()->addHour(),
             ['company' => $this->company, 'backup' => $backup->id],
-        );
+            absolute: false,
+        ));
     }
 
     /**

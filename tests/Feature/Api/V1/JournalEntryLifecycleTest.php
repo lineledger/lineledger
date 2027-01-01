@@ -4,11 +4,14 @@ use App\Actions\Accounting\ReverseJournalEntry;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\BankReconciliation;
+use App\Models\Classification;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Deposit;
+use App\Models\Fund;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Models\Location;
 use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
 
@@ -250,4 +253,63 @@ it('forbids writes with an accounting:read key', function () {
 
     $this->getJson('/api/v1/journal-entries', ['Authorization' => "Bearer {$ro}"])->assertStatus(200);
     $this->postJson('/api/v1/journal-entries', journalPayload(), ['Authorization' => "Bearer {$ro}"])->assertStatus(403);
+});
+
+/**
+ * A class, location and fund of a company's, as the fields a line carries.
+ *
+ * @return array{class_id: int, location_id: int, fund_id: int}
+ */
+function journalLineTags(Company $company): array
+{
+    app()->instance('current_company', $company);
+
+    $tags = [
+        'class_id' => Classification::create(['name' => 'Project A', 'is_active' => true])->id,
+        'location_id' => Location::create(['name' => 'Head office', 'is_active' => true])->id,
+        'fund_id' => Fund::create(['name' => 'Building fund', 'is_active' => true])->id,
+    ];
+
+    app()->forgetInstance('current_company');
+
+    return $tags;
+}
+
+it('keeps a line\'s class, location and fund, and returns them (#552)', function (bool $post) {
+    $tags = journalLineTags($this->company);
+    $payload = journalPayload(['post' => $post]);
+    $payload['lines'][0] += $tags;
+
+    $created = $this->postJson('/api/v1/journal-entries', $payload, $this->h)->assertStatus(201);
+
+    expect($created->json('data.lines.0'))->toMatchArray($tags)
+        ->and($created->json('data.lines.1'))->toMatchArray(['class_id' => null, 'location_id' => null, 'fund_id' => null])
+        ->and(JournalLine::query()->findOrFail($created->json('data.lines.0.id'))->only(array_keys($tags)))->toBe($tags);
+})->with(['a draft' => false, 'a posted entry' => true]);
+
+it('keeps the tags of an entry made in the web app when it is read and sent back (#552)', function () {
+    $tags = journalLineTags($this->company);
+    $id = $this->postJson('/api/v1/journal-entries', journalPayload(), $this->h)->json('data.id');
+    JournalLine::query()->where('journal_entry_id', $id)->where('debit_cents', '>', 0)->update($tags);
+
+    $read = $this->getJson("/api/v1/journal-entries/{$id}", $this->h)->assertOk()->json('data');
+
+    $this->patchJson("/api/v1/journal-entries/{$id}", ['memo' => 'Only the memo changed'] + $read, $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.memo', 'Only the memo changed')
+        ->assertJsonPath('data.status', 'posted');
+
+    expect(JournalLine::query()->where('journal_entry_id', $id)->where('debit_cents', '>', 0)->sole()->only(array_keys($tags)))->toBe($tags);
+});
+
+it('refuses another organization\'s class, location and fund on a line (#552)', function () {
+    $foreign = journalLineTags(Company::factory()->create());
+    $id = $this->postJson('/api/v1/journal-entries', journalPayload(), $this->h)->json('data.id');
+
+    $payload = journalPayload();
+    $payload['lines'][0] += $foreign;
+    $fields = ['lines.0.class_id', 'lines.0.location_id', 'lines.0.fund_id'];
+
+    $this->postJson('/api/v1/journal-entries', $payload, $this->h)->assertStatus(422)->assertJsonValidationErrors($fields);
+    $this->patchJson("/api/v1/journal-entries/{$id}", $payload, $this->h)->assertStatus(422)->assertJsonValidationErrors($fields);
 });

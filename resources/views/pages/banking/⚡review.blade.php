@@ -437,7 +437,9 @@ new #[Title('For Review')] class extends Component {
                 $this->lineHint[$lineId] = __("Pre-filled from :name's default account.", ['name' => $contact->display_name]);
                 $accountPrefilled = true;
             }
-        } elseif ($line->isOutflow() && $contact->default_expense_account_id === null) {
+        } elseif ($line->isOutflow() && $contact->default_expense_account_id === null
+            // An equity account can be picked here but never becomes a vendor's default.
+            && Account::query()->selectableForItemAccount()->whereKey($category)->exists()) {
             $this->lineHint[$lineId] = __("Will use as :name's default account.", ['name' => $contact->display_name]);
         }
 
@@ -626,7 +628,7 @@ new #[Title('For Review')] class extends Component {
     public function categoryOptions(): array
     {
         return Account::query()
-            ->selectableForItemAccount()
+            ->statementLineCategories()
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name'])

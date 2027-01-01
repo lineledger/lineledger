@@ -12,6 +12,7 @@ use App\Models\BankStatementLine;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\User;
+use App\Services\Banking\Import\BankRuleEngine;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -82,4 +83,31 @@ it('opens a rule created from the import for editing with its vendor and match t
         ->assertSet('f_action_contact_id', $vendor->id)
         ->assertSet('f_match_type', 'merchant_key')
         ->assertSet('f_match_pattern', 'pre authorized payment l socio digital fee fra');
+});
+
+it('offers an equity account, saves the rule and applies it to the next statement (#554)', function () {
+    $equity = Account::query()->where('code', '3200')->firstOrFail();
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+
+    Livewire::test('pages::banking.rules', ['company' => $this->company])
+        ->call('openCreate')
+        ->assertSee($equity->name)
+        ->set('f_name', 'Owner draw')
+        ->set('f_match_pattern', 'E-TRANSFER OWNER')
+        ->set('f_action_account_id', $equity->id)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $import = BankStatementImport::factory()->create(['account_id' => $bank->id]);
+    $line = BankStatementLine::factory()->create([
+        'bank_statement_import_id' => $import->id,
+        'account_id' => $bank->id,
+        'txn_date' => '2026-06-10',
+        'amount_cents' => -100000,
+        'description' => 'E-TRANSFER OWNER 4471',
+        'match_status' => StatementLineMatchStatus::Unmatched->value,
+    ]);
+
+    expect(app(BankRuleEngine::class)->apply($import))->toBe(1)
+        ->and($line->fresh()->suggested_account_id)->toBe($equity->id);
 });

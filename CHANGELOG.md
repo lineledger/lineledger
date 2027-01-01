@@ -32,6 +32,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The Cheques page's page links after a search.** They led to an error, because they pointed
   at the address the page uses for its updates.
+- **The API keeps the class, location and fund on journal entry lines, and the class and
+  location on cheque lines.** It ignored them: a tag sent was dropped with no error, and
+  updating an entry or a cheque tagged in the web app cleared its tags, so reports by class,
+  location or fund came out wrong. Both now take and return them, and an id that isn't the
+  organization's is a `422`. An update still replaces the lines, so send each tag back as
+  you read it. (#552, #548)
+- **Backup downloads work behind a reverse proxy LineLedger doesn't trust.** The link gave a
+  "403 Invalid signature", because it was signed for `https://` and checked as `http://`. It
+  no longer depends on either. Set `TRUSTED_PROXIES` all the same: email verification links
+  and visitors' IP addresses still need it. (#553)
+- **Bank transactions can be categorized to equity accounts** on the statement import, in
+  For Review (splits and bulk Categorize included) and in bank rules: an owner's
+  contribution or draw, or money received for shares. Only the lists left them out. A
+  payee filed to an equity account is suggested there next time. (#554)
+
+### Security
+
+- **Two libraries updated for advisories** published from 2026-12-29 to 2026-12-31, all rated
+  medium. Lock file only.
+  - `openspout/openspout` 5.21.0 (from 5.16.2): three. A crafted spreadsheet, such as one
+    uploaded as a bank statement, could use up the server's memory or processing time
+    (GHSA-pq3h-25qj-3r5g, GHSA-7g7f-p94m-g5hm, GHSA-2fvc-2hc6-3v92).
+  - `spomky-labs/cbor-php` 3.5.2 (from 3.5.0), which the passkey library uses: one, where
+    crafted data could do the same (GHSA-g5f9-xc77-6mhq).
 
 ## [1.6.3] - 2026-12-28
 

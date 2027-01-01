@@ -62,6 +62,8 @@ class ChequeResource extends JsonResource
                 // Mixed-use expense: the share booked, and the receipt's amount it came from.
                 'business_use_percent' => $line->business_use_percent,
                 'full_amount_cents' => $line->full_amount_cents !== null ? (int) $line->full_amount_cents : null,
+                'class_id' => $line->class_id,
+                'location_id' => $line->location_id,
             ])->all(),
             ...$this->versionFields(),
         ];

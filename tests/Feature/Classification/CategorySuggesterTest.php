@@ -243,3 +243,17 @@ it('drops a suggested tax code that is inactive or sales-only', function () {
         ->and($this->suggester->fromContact($this->company->id, $b->id)->taxCodeId)->toBeNull()
         ->and($this->suggester->fromContact($this->company->id, $c->id)->taxCodeId)->toBe($this->gst->id);
 });
+
+it('suggests equity from history to the bank feed only, never a control account (#554)', function () {
+    $equity = Account::query()->where('code', '3200')->firstOrFail();
+    $payable = Account::query()->where('subtype', AccountSubtype::AccountsPayable->value)->firstOrFail();
+    createdLine($this->bank, 'E-TRANSFER OWNER', $equity->id, now()->subDays(5)->toDateString());
+    createdLine($this->bank, 'OLD SUPPLIER', $payable->id, now()->subDays(5)->toDateString());
+    $seen = ['E-TRANSFER OWNER', 'OLD SUPPLIER'];
+
+    $feed = $this->suggester->forDescriptions($this->company->id, $seen, $this->bank->id, forBankFeed: true);
+
+    expect(array_map(fn (CategorySuggestion $suggestion): int => $suggestion->accountId, array_values($feed)))->toBe([$equity->id])
+        // The receipt inbox reads the same history, and its account list has no equity.
+        ->and($this->suggester->forDescriptions($this->company->id, $seen, $this->bank->id))->toBe([]);
+});

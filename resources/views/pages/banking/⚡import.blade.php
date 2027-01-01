@@ -242,7 +242,7 @@ new #[Title('Import statement')] class extends Component {
     public function categoryOptions(): array
     {
         return Account::query()
-            ->selectableForItemAccount()
+            ->statementLineCategories()
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name'])
@@ -1144,7 +1144,9 @@ new #[Title('Import statement')] class extends Component {
 
         $contact ??= Contact::query()->find($contactId);
 
-        if ($contact === null || $contact->default_expense_account_id !== null) {
+        // An equity account can be picked here but never becomes a vendor's default.
+        if ($contact === null || $contact->default_expense_account_id !== null
+            || ! Account::query()->selectableForItemAccount()->whereKey($accountId)->exists()) {
             unset($this->lineHint[$line->id]);
 
             return;

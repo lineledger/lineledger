@@ -23,6 +23,9 @@ use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
 beforeEach(function () {
+    // Mid-year, so the dates counted back from today stay in one fiscal year.
+    $this->travelTo('2026-07-15 12:00:00');
+
     $this->company = Company::factory()->create();
     app()->instance('current_company', $this->company);
 
