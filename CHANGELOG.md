@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   For Review (splits and bulk Categorize included) and in bank rules: an owner's
   contribution or draw, or money received for shares. Only the lists left them out. A
   payee filed to an equity account is suggested there next time. (#554)
+- **A bill can be paid from an account switched on with Use to pay expenses**, such as a
+  Shareholder Loan when an owner paid it personally, or petty cash. Expenses could, but the
+  bill payment form, Pay bills and the API took only a bank or credit card, and the API
+  answered `422`. Pay bills also checks the account now, as the other two do. (#546)
 
 ## [1.6.3] - 2026-12-28
 
