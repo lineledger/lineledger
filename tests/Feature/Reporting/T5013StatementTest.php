@@ -11,6 +11,9 @@ use App\Models\User;
 use Livewire\Livewire;
 
 beforeEach(function () {
+    // The dates below are in 2026, which has to be the current fiscal year.
+    $this->travelTo('2026-07-15 12:00:00');
+
     $this->company = Company::factory()->create([
         'fiscal_year_start_month' => 1,
         'organization_type' => OrganizationType::Partnership->value,
