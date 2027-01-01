@@ -237,6 +237,7 @@ it('builds dashboard snapshots and skips empty ones', function () {
     expect($cf['cash_flow']['type'])->toBe('grouped-bar')
         ->and($cf['cash_flow']['datasets'][0]['data'])->toBe([1000.0])
         ->and($cf['cash_flow']['datasets'][1]['data'])->toBe([400.0]);
+    expect(ReportChartBuilder::dashboardCashFlow([['label' => 'Jan', 'inflow' => 0, 'outflow' => 0]], $ctx))->toBe([]);
 
     expect(ReportChartBuilder::plSnapshot(150000, 90000, 60000, $ctx)['pl']['datasets'][0]['data'])->toBe([1500.0, 900.0, 600.0]);
     expect(ReportChartBuilder::plSnapshot(0, 0, 0, $ctx))->toBe([]);

@@ -34,8 +34,8 @@
     $openInit = $collapsible ? ($open ? 'true' : 'false') : 'true';
     $keySlug = \Illuminate\Support\Str::slug($title ?: $heading) ?: 'chart';
     // Re-key the feeder whenever ANY volatile input changes so its x-init re-runs
-    // setCharts(). 'empty' keeps the key stable when there is nothing to chart.
-    $feedHash = $charts ? substr(md5(json_encode([$charts, $period, $title])), 0, 12) : 'empty';
+    // setCharts(), the period of an empty chart included: it shows in the heading.
+    $feedHash = substr(md5(json_encode([$charts, $period, $title])), 0, 12);
 @endphp
 
 <div

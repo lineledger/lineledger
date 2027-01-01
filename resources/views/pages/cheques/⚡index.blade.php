@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\FiltersByFiscalYear;
 use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\PayrollCheque;
@@ -13,8 +14,12 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Title('Cheques')] class extends Component {
+    use FiltersByFiscalYear;
+    use WithPagination;
+
     public Company $company;
 
     #[Url(as: 'q')]
@@ -23,6 +28,7 @@ new #[Title('Cheques')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+        $this->initFiscalYear();
     }
 
     /**
@@ -47,6 +53,7 @@ new #[Title('Cheques')] class extends Component {
         $expense = Cheque::query()
             ->with('bankAccount', 'payee')
             ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::cheques()))
+            ->tap($this->inFiscalYear('cheque_date'))
             ->get()
             ->map(fn ($c) => [
                 'sort_key' => $c->cheque_date->toDateString().'_'.str_pad((string) $c->id, 10, '0', STR_PAD_LEFT),
@@ -70,6 +77,7 @@ new #[Title('Cheques')] class extends Component {
             ? PayrollCheque::query()
                 ->with('bankAccount', 'payRun:id,run_no')
                 ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::payrollCheques()))
+                ->tap($this->inFiscalYear('cheque_date'))
                 ->get()
                 ->map(fn ($c) => [
                     'sort_key' => $c->cheque_date->toDateString().'_'.str_pad((string) $c->id, 10, '0', STR_PAD_LEFT),
@@ -92,7 +100,7 @@ new #[Title('Cheques')] class extends Component {
         $merged = $expense->concat($payroll)->sortByDesc('sort_key')->values();
 
         $perPage = 25;
-        $page = max(1, (int) request()->get('page', 1));
+        $page = $this->getPage();
 
         return new LengthAwarePaginator(
             $merged->forPage($page, $perPage),
@@ -123,8 +131,9 @@ new #[Title('Cheques')] class extends Component {
         @endreaches
     </div>
 
-    <div class="mb-4">
-        <flux:input wire:model.live.debounce.300ms="search" :placeholder="__('Search :label or payee…', ['label' => $j->chequeLabel('number')])" icon="magnifying-glass" class="max-w-md" />
+    <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <flux:input wire:model.live.debounce.300ms="search" :placeholder="__('Search :label or payee…', ['label' => $j->chequeLabel('number')])" icon="magnifying-glass" class="sm:max-w-md" />
+        <x-fiscal-year.select :years="$this->fiscalYears" />
     </div>
 
     {{-- Mobile: stacked cards --}}
@@ -155,7 +164,7 @@ new #[Title('Cheques')] class extends Component {
                 </div>
             </a>
         @empty
-            <flux:text class="block py-8 text-center text-muted-foreground">{{ __('No :plural yet.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</flux:text>
+            <flux:text class="block py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No :plural yet.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</x-fiscal-year.empty></flux:text>
         @endforelse
     </div>
 
@@ -222,7 +231,7 @@ new #[Title('Cheques')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="{{ $this->showsPayroll ? 8 : 7 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No :plural yet.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</td></tr>
+                    <tr><td colspan="{{ $this->showsPayroll ? 8 : 7 }}" class="px-4 py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No :plural yet.', ['plural' => mb_strtolower($j->cheque('plural'))]) }}</x-fiscal-year.empty></td></tr>
                 @endforelse
             </tbody>
         </table>

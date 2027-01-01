@@ -2,6 +2,7 @@
 
 use App\Enums\BillStatus;
 use App\Enums\PurchaseOrderStatus;
+use App\Livewire\Concerns\FiltersByFiscalYear;
 use App\Models\Company;
 use App\Models\PurchaseOrder;
 use App\Support\Search\DocumentSearchFields;
@@ -13,6 +14,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Purchase Orders')] class extends Component {
+    use FiltersByFiscalYear;
     use WithPagination;
     public Company $company;
 
@@ -25,6 +27,7 @@ new #[Title('Purchase Orders')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+        $this->initFiscalYear();
     }
 
     #[Computed]
@@ -34,6 +37,7 @@ new #[Title('Purchase Orders')] class extends Component {
             ->with(['contact', 'lines.billLines.bill'])
             ->when($this->statusFilter !== 'all', fn ($q) => $this->applyStatusFilter($q, $this->statusFilter))
             ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::purchaseOrders()))
+            ->tap($this->inFiscalYear('po_date'))
             ->orderByDesc('po_date')
             ->orderByDesc('id')
             ->paginate(25);
@@ -84,6 +88,7 @@ new #[Title('Purchase Orders')] class extends Component {
             <flux:select.option value="closed">{{ __('Closed') }}</flux:select.option>
             <flux:select.option value="cancelled">{{ __('Cancelled') }}</flux:select.option>
         </flux:select>
+        <x-fiscal-year.select :years="$this->fiscalYears" />
     </div>
 
     {{-- Mobile: stacked cards --}}
@@ -104,7 +109,7 @@ new #[Title('Purchase Orders')] class extends Component {
                 </div>
             </a>
         @empty
-            <flux:text class="block py-8 text-center text-muted-foreground">{{ __('No purchase orders yet.') }}</flux:text>
+            <flux:text class="block py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No purchase orders yet.') }}</x-fiscal-year.empty></flux:text>
         @endforelse
     </div>
 
@@ -134,7 +139,7 @@ new #[Title('Purchase Orders')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ __('No purchase orders yet.') }}</td></tr>
+                    <tr><td colspan="6" class="px-4 py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No purchase orders yet.') }}</x-fiscal-year.empty></td></tr>
                 @endforelse
             </tbody>
         </table>

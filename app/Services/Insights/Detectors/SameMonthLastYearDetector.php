@@ -16,7 +16,7 @@ use Carbon\CarbonImmutable;
  * Month-to-date revenue versus the same days of the same month last year —
  * the season-aware sibling of the dashboard's month-over-month KPI. Uses
  * the same same-days-elapsed span technique as the dashboard's
- * netIncomeMtd(), so a mid-month read never compares 10 days against 31.
+ * netIncome(), so a mid-month read never compares 10 days against 31.
  */
 final class SameMonthLastYearDetector implements InsightDetector
 {
@@ -52,7 +52,7 @@ final class SameMonthLastYearDetector implements InsightDetector
         $monthStart = $today->startOfMonth();
         $mtd = $this->incomeTotal($company, $monthStart, $today);
 
-        // Same-days-elapsed prior span, mirroring the dashboard's netIncomeMtd().
+        // Same-days-elapsed prior span, mirroring the dashboard's netIncome().
         $daysElapsed = $monthStart->diffInDays($today);
         $priorStart = $monthStart->subYear();
         $priorEnd = $priorStart->addDays($daysElapsed);

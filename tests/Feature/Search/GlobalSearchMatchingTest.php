@@ -246,7 +246,7 @@ it('links a group with more rows than it shows to its list page, filtered the sa
     $results = app(GlobalSearch::class)->lookup('fortis');
 
     expect($results->groups['cheques'])->toHaveCount(5)
-        ->and($results->viewAll['cheques'])->toBe(route('cheques.index', ['q' => 'fortis']))
+        ->and($results->viewAll['cheques'])->toBe(route('cheques.index', ['q' => 'fortis', 'fy' => 'all']))
         ->and($results->viewAll)->not->toHaveKey('invoices');
 });
 

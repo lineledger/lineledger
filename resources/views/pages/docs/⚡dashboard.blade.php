@@ -20,6 +20,19 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             caption="{{ __('The Dashboard for Demo Company Inc. The Daily insight and Upcoming deadlines cards sit above the four summary cards — Cash on hand, Accounts receivable, Accounts payable, and Net income (MTD) — with the charts and Recent transactions below. Deadlines and Insights sit just under Dashboard in the sidebar.') }}"
         />
 
+        {{-- ───────────────────────── Fiscal year ───────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Choosing a fiscal year') }}</flux:heading>
+        <flux:text>
+            {{ __('The Dashboard opens on the current fiscal year, which follows your organization’s fiscal year start month. On the first day of a new year it starts fresh by itself: Recent transactions, Cash flow, and Income & expenses begin again. What you have in the bank, what customers owe you, and what you owe vendors carry over, because those are balances. Use the fiscal year list at the top right to look at another year. It only changes what you see: nothing is closed, moved, or archived.') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li><strong>{{ __('An earlier year') }}</strong> — {{ __('the balances as they stood on its last day, net income for the whole year with the change versus the year before, and twelve months of cash flow. The cards open their reports on the same dates. Each year with a posted entry is listed.') }}</li>
+            <li><strong>{{ __('All years') }}</strong> — {{ __('today’s figures, the latest documents whatever their year, the last six months of cash flow, and income and expenses for all dates.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('The same list is on the pages that list your documents, such as Invoices, Bills, Expenses, Cheques, and Deposits. Those pages show all years until you choose one, so an unpaid invoice from last year stays in view. Your choice applies to the Dashboard and all of these pages until you sign out or a new fiscal year begins, and it is yours alone. Reports, the Journal, and the bank registers keep their own dates.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Summary cards ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The four summary cards') }}</flux:heading>
         <flux:text>
@@ -139,14 +152,14 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             {{ __('Below the cards, the Dashboard draws a few charts straight from your posted books so you can read the trend without opening a report. They are always expanded — there is nothing to set up.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li><strong>{{ __('Cash flow') }}</strong> — {{ __('the last six months as grouped bars, money in beside money out for each month. Each journal entry’s cash lines are netted first, so a transfer between two of your own accounts — Undeposited Funds to the bank on a deposit, say — does not inflate both bars.') }}</li>
+            <li><strong>{{ __('Cash flow') }}</strong> — {{ __('the fiscal year so far as grouped bars, money in beside money out for each month. Each journal entry’s cash lines are netted first, so a transfer between two of your own accounts — Undeposited Funds to the bank on a deposit, say — does not inflate both bars.') }}</li>
             <li><strong>{{ __('Income & expenses') }}</strong> — {{ __('your fiscal year to date with income, expenses, and the resulting net income side by side. It appears once there is activity in the year.') }}</li>
             <li><strong>{{ __('Cash, receivables & payables') }}</strong> — {{ __('today’s cash on hand, what customers owe you, and what you owe vendors — the same three figures as the cards — so your liquidity is one glance away.') }}</li>
         </ul>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/dashboard/charts.png') }}"
-            alt="{{ __('The Dashboard Cash flow chart showing six months of money-in and money-out bars with PNG, PDF, and Print buttons') }}"
+            alt="{{ __('The Dashboard Cash flow chart showing money-in and money-out bars for each month with PNG, PDF, and Print buttons') }}"
             caption="{{ __('The Cash flow chart on the Dashboard for Demo Company Inc. The Income & expenses and Cash, receivables & payables charts sit beneath it, each with the same PNG, PDF, and Print buttons.') }}"
         />
 
@@ -157,7 +170,7 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
         {{-- ───────────────────────── Recent transactions ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Recent transactions') }}</flux:heading>
         <flux:text>
-            {{ __('At the bottom, a single feed lists the eight latest documents across the whole business — invoices, bills (including employee reimbursements), cheques, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from.') }}
+            {{ __('At the bottom, a single feed lists the eight latest documents of the fiscal year across the whole business — invoices, bills (including employee reimbursements), cheques, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from.') }}
         </flux:text>
 
         {{-- ───────────────────────── Setup helpers ───────────────────────── --}}

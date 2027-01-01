@@ -19,6 +19,7 @@ use App\Services\Deadlines\Suggestions\SuggestedDeadline;
 use App\Support\Access\CurrentViewer;
 use App\Support\Deadlines\DeadlineDates;
 use App\Support\Money;
+use App\Support\Reporting\FiscalYear;
 use App\Support\Reporting\ReportDatePresets;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -322,11 +323,7 @@ new #[Title('Deadlines')] class extends Component {
     #[Computed]
     public function fiscalLabel(): string
     {
-        [$start, $end] = $this->fiscalRange();
-
-        return $start->year === $end->year
-            ? (string) $start->year
-            : DeadlineDates::monthYear($start).' – '.DeadlineDates::monthYear($end);
+        return (new FiscalYear($this->fiscalRange()[0]->year, $this->fiscalStartMonth()))->label();
     }
 
     /**

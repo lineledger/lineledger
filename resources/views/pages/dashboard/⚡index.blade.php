@@ -15,6 +15,7 @@ use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
 use App\Enums\ScheduledWork;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\FiltersByFiscalYear;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
@@ -26,13 +27,15 @@ use App\Models\Deposit;
 use App\Models\Invoice;
 use App\Models\JournalLine;
 use App\Services\Reporting\FinancialMetrics;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Access\CurrentViewer;
 use App\Support\Accounting\HomeCurrency;
+use App\Support\Deadlines\DeadlineDates;
 use App\Support\Reporting\ChartContext;
 use App\Support\Reporting\DateBounds;
+use App\Support\Reporting\FiscalYear;
 use App\Support\Reporting\ReportChartBuilder;
-use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\StatementLabels;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -41,6 +44,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Dashboard')] class extends Component {
+    use FiltersByFiscalYear;
     use HasReportChart;
 
     public Company $company;
@@ -48,6 +52,22 @@ new #[Title('Dashboard')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+        $this->initFiscalYear(FiscalYear::current($company)->key());
+    }
+
+    /** The chosen year once it is over; null on the current year and on all years. */
+    #[Computed]
+    public function pastFiscalYear(): ?FiscalYear
+    {
+        $year = $this->selectedFiscalYear;
+
+        return $year !== null && $year->key() !== FiscalYear::current($this->company)->key() ? $year : null;
+    }
+
+    /** The day the balances are given for: today, or the last day of a past fiscal year. */
+    private function asOf(): CarbonImmutable
+    {
+        return $this->pastFiscalYear?->end ?? $this->company->currentDateTime();
     }
 
     /**
@@ -97,8 +117,8 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * Sum of every bank / undeposited-funds account balance as of today,
-     * with the percentage change versus 30 days ago.
+     * Sum of every bank / undeposited-funds account balance as of today, or the
+     * end of a past fiscal year, with the percentage change versus 30 days before.
      *
      * @return array{cents: int, changePct: ?float}
      */
@@ -106,7 +126,7 @@ new #[Title('Dashboard')] class extends Component {
     public function cashOnHand(): array
     {
         $calc = app(ReportCalculator::class);
-        $today = $this->company->currentDateTime();
+        $today = $this->asOf();
         $prior = $today->subDays(30);
 
         $accounts = Account::query()
@@ -125,9 +145,10 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * Receivable balance as of today, taken from the AR control account so it
-     * reconciles with the AR Aging report and the general ledger (future-dated
-     * invoices are not yet receivable). Count is the open invoices behind it.
+     * Receivable balance as of today, or the end of a past fiscal year, taken from
+     * the AR control account so it reconciles with the AR Aging report and the
+     * general ledger (future-dated invoices are not yet receivable). Count is the
+     * open invoices behind it, as they stood that day.
      *
      * @return array{cents: int, count: int}
      */
@@ -135,14 +156,15 @@ new #[Title('Dashboard')] class extends Component {
     public function accountsReceivable(): array
     {
         $calc = app(ReportCalculator::class);
-        $today = $this->company->currentDateTime();
+        $today = $this->asOf();
 
         $cents = (int) Account::query()
             ->where('subtype', AccountSubtype::AccountsReceivable->value)
             ->get()
             ->sum(fn (Account $a) => $calc->balanceAsOf($a, $today));
 
-        $count = Invoice::query()
+        // An invoice's status and paid amount are today's, so a past day needs the history.
+        $count = $this->pastFiscalYear !== null ? count(app(OpenDocumentHistory::class)->open($this->company, 'ar', $today)) : Invoice::query()
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
             ->where('invoice_date', '<=', $today)
             ->whereRaw('total_cents - amount_paid_cents > 0')
@@ -152,23 +174,24 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * Payable balance as of today from the AP control account (matches AP Aging
-     * and the GL), plus how many open bills fall due within 7 days.
+     * Payable balance as of today, or the end of a past fiscal year, from the AP
+     * control account (matches AP Aging and the GL), plus how many open bills fall
+     * due within 7 days (null for a past year, where that says nothing).
      *
-     * @return array{cents: int, dueThisWeek: int}
+     * @return array{cents: int, dueThisWeek: ?int}
      */
     #[Computed]
     public function accountsPayable(): array
     {
         $calc = app(ReportCalculator::class);
-        $today = $this->company->currentDateTime();
+        $today = $this->asOf();
 
         $cents = (int) Account::query()
             ->where('subtype', AccountSubtype::AccountsPayable->value)
             ->get()
             ->sum(fn (Account $a) => $calc->balanceAsOf($a, $today));
 
-        $dueThisWeek = Bill::query()
+        $dueThisWeek = $this->pastFiscalYear !== null ? null : Bill::query()
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
             ->where('bill_date', '<=', $today)
             ->whereRaw('total_cents - amount_paid_cents > 0')
@@ -180,24 +203,28 @@ new #[Title('Dashboard')] class extends Component {
 
     /**
      * Month-to-date net income (income − expense) with the change versus the
-     * equivalent span of the prior month.
+     * equivalent span of the prior month; for a past fiscal year, the whole year's
+     * with the change versus the year before it.
      *
      * @return array{cents: int, changePct: ?float}
      */
     #[Computed]
-    public function netIncomeMtd(): array
+    public function netIncome(): array
     {
+        if (($year = $this->pastFiscalYear) !== null) {
+            [$start, $end] = [$year->start, $year->end];
+            [$priorStart, $priorEnd] = [$start->subYear(), $start->subDay()];
+        } else {
+            $end = $this->company->currentDateTime();
+            $start = $end->startOfMonth();
+            $priorStart = $start->subMonthNoOverflow();
+            $priorEnd = $priorStart->addDays($start->diffInDays($end));
+        }
+
         $calc = app(ReportCalculator::class);
 
-        $now = $this->company->currentDateTime();
-        $start = $now->startOfMonth();
-
-        $current = $calc->totalForType($this->company, AccountType::Income, $start, $now)
-            - $calc->totalForType($this->company, AccountType::Expense, $start, $now);
-
-        $daysElapsed = $start->diffInDays($now);
-        $priorStart = $start->subMonthNoOverflow();
-        $priorEnd = $priorStart->addDays($daysElapsed);
+        $current = $calc->totalForType($this->company, AccountType::Income, $start, $end)
+            - $calc->totalForType($this->company, AccountType::Expense, $start, $end);
 
         $prior = $calc->totalForType($this->company, AccountType::Income, $priorStart, $priorEnd)
             - $calc->totalForType($this->company, AccountType::Expense, $priorStart, $priorEnd);
@@ -206,7 +233,8 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * Actual cash movement for the last six calendar months, oldest first.
+     * Actual cash movement by calendar month, oldest first: the fiscal year so far,
+     * all twelve months of a past one, or the last six months on all years.
      * Derived from posted journal lines hitting cash accounts so it stays
      * consistent with "Cash on hand": debits to cash are inflow, credits outflow.
      * This captures deposits, opening balances, receipts, payments and cheques.
@@ -217,11 +245,9 @@ new #[Title('Dashboard')] class extends Component {
     public function cashFlow(): array
     {
         $accountIds = $this->cashAccountIds();
-        $now = $this->company->currentDateTime();
         $rows = [];
 
-        for ($i = 5; $i >= 0; $i--) {
-            $monthStart = $now->startOfMonth()->subMonths($i);
+        foreach ($this->cashFlowMonths() as $monthStart) {
             $monthEnd = $monthStart->endOfMonth();
 
             // Net each entry's cash lines so transfers between cash accounts
@@ -260,6 +286,36 @@ new #[Title('Dashboard')] class extends Component {
         return $rows;
     }
 
+    /** @return list<CarbonImmutable> the first day of each month the cash flow chart shows */
+    private function cashFlowMonths(): array
+    {
+        $last = $this->asOf()->startOfMonth();
+        $first = $this->selectedFiscalYear?->start ?? $last->subMonths(5);
+
+        // Whole months on the calendar: $last may be in another timezone than $first.
+        $count = ($last->year - $first->year) * 12 + $last->month - $first->month + 1;
+
+        return array_map(fn (int $i): CarbonImmutable => $first->addMonths($i), range(0, $count - 1));
+    }
+
+    /** What the cash flow and income charts cover, in words. */
+    public function chartPeriod(string $onAllYears): string
+    {
+        return match (true) {
+            $this->pastFiscalYear !== null => __('Fiscal year :label', ['label' => $this->pastFiscalYear->label()]),
+            $this->selectedFiscalYear !== null => __('Fiscal year to date'),
+            default => $onAllYears,
+        };
+    }
+
+    /** "As of today", or the last day of a past fiscal year. */
+    public function asOfLabel(): string
+    {
+        return $this->pastFiscalYear === null
+            ? __('As of today')
+            : __('As of :date', ['date' => DeadlineDates::medium($this->pastFiscalYear->end)]);
+    }
+
     /** Chart context for the dashboard (single period, home currency). */
     private function dashboardChartContext(): ChartContext
     {
@@ -270,7 +326,7 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * The six-month cash-flow series as a Chart.js grouped bar.
+     * The cash-flow series as a Chart.js grouped bar.
      *
      * @return array<string, array<string, mixed>>
      */
@@ -281,8 +337,9 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * Fiscal year-to-date income / expenses / net income snapshot. Reuses the
-     * same grouped totals the "Net income (MTD)" KPI card already relies on.
+     * Income / expenses / net income for the fiscal year to date, a whole past
+     * year, or all dates up to today. Reuses the same grouped totals the net
+     * income KPI card already relies on.
      *
      * @return array<string, array<string, mixed>>
      */
@@ -290,23 +347,18 @@ new #[Title('Dashboard')] class extends Component {
     public function plSnapshotChart(): array
     {
         $calc = app(ReportCalculator::class);
-        $now = $this->company->currentDateTime();
-        $range = ReportDatePresets::resolve(
-            'this_fiscal_year_to_date',
-            (int) ($this->company->fiscal_year_start_month ?? 1),
-            $now,
-        );
-        [$start, $end] = $range ?? [$now->startOfYear(), $now];
+        $end = $this->asOf();
+        $start = $this->selectedFiscalYear?->start ?? CarbonImmutable::create(1970, 1, 1);
 
         $income = $calc->totalForType($this->company, AccountType::Income, $start, $end);
         $expense = $calc->totalForType($this->company, AccountType::Expense, $start, $end);
 
-        return ReportChartBuilder::plSnapshot($income, $expense, $income - $expense, $this->dashboardChartContext());
+        return ReportChartBuilder::plSnapshot($income, $expense, $income - $expense, $this->dashboardChartContext(), $this->chartPeriod(__('All years')));
     }
 
     /**
-     * Cash / receivable / payable position as of today, built from figures the
-     * KPI cards already compute (no extra queries).
+     * Cash / receivable / payable position on the same day as the KPI cards, built
+     * from figures they already compute (no extra queries).
      *
      * @return array<string, array<string, mixed>>
      */
@@ -318,6 +370,7 @@ new #[Title('Dashboard')] class extends Component {
             $this->accountsReceivable['cents'],
             $this->accountsPayable['cents'],
             $this->dashboardChartContext(),
+            $this->asOfLabel(),
         );
     }
 
@@ -343,7 +396,7 @@ new #[Title('Dashboard')] class extends Component {
 
     /**
      * Unified, most-recent feed across invoices, bills, cheques, payments and
-     * receipts. Inflows are positive in spirit; the sign is derived from `direction`.
+     * receipts, within the chosen fiscal year. Inflows are positive in spirit; the sign is derived from `direction`.
      * Amounts are home-currency cents, like every other figure on the dashboard.
      *
      * @return array<int, array{label: string, date: CarbonImmutable, cents: int, direction: 'in'|'out'}>
@@ -358,6 +411,7 @@ new #[Title('Dashboard')] class extends Component {
         $invoices = ! $permissions->canView(Activity::Invoices) ? $none() : Invoice::query()
             ->whereNotIn('status', [InvoiceStatus::Draft->value, InvoiceStatus::Void->value])
             ->with('contact')
+            ->tap($this->inFiscalYear('invoice_date'))
             ->latest('invoice_date')->limit($limit)->get()
             ->map(fn (Invoice $i) => [
                 'label' => trim(__('Invoice').' '.$i->invoice_no.' — '.($i->contact?->display_name ?? __('Customer'))),
@@ -372,6 +426,7 @@ new #[Title('Dashboard')] class extends Component {
             ->when(! $permissions->canView(Activity::Bills), fn ($query) => $query->where('bill_type', '!=', BillType::Vendor->value))
             ->when(! $permissions->canView(Activity::Reimbursements), fn ($query) => $query->where('bill_type', '!=', BillType::Reimbursement->value))
             ->with('contact')
+            ->tap($this->inFiscalYear('bill_date'))
             ->latest('bill_date')->limit($limit)->get()
             ->map(fn (Bill $b) => [
                 'label' => trim(__('Bill').' '.$b->bill_no.' — '.($b->contact?->display_name ?? __('Vendor'))),
@@ -386,6 +441,7 @@ new #[Title('Dashboard')] class extends Component {
         $cheques = ! $permissions->canView(Activity::Cheques) ? $none() : Cheque::query()
             ->where('status', ChequeStatus::Posted->value)
             ->with(['payee', 'bankAccount'])
+            ->tap($this->inFiscalYear('cheque_date'))
             ->latest('cheque_date')->limit($limit)->get()
             ->map(fn (Cheque $c) => [
                 'label' => trim(__('Cheque').' '.$c->cheque_no.' — '.($c->payee?->display_name ?? $c->payee_name ?? '')),
@@ -398,6 +454,7 @@ new #[Title('Dashboard')] class extends Component {
         $payments = ! $permissions->canView(Activity::BillPayments) ? $none() : BillPayment::query()
             ->where('status', BillPaymentStatus::Posted->value)
             ->with('contact')
+            ->tap($this->inFiscalYear('payment_date'))
             ->latest('payment_date')->limit($limit)->get()
             ->map(fn (BillPayment $p) => [
                 'label' => trim(__('Payment').' '.$p->payment_no.' — '.($p->contact?->display_name ?? __('Vendor'))),
@@ -410,6 +467,7 @@ new #[Title('Dashboard')] class extends Component {
         $receipts = ! $permissions->canView(Activity::Receipts) ? $none() : CustomerReceipt::query()
             ->where('status', ReceiptStatus::Posted->value)
             ->with('contact')
+            ->tap($this->inFiscalYear('receipt_date'))
             ->latest('receipt_date')->limit($limit)->get()
             ->map(fn (CustomerReceipt $r) => [
                 'label' => trim(__('Receipt').' '.$r->receipt_no.' — '.($r->contact?->display_name ?? __('Customer'))),
@@ -422,6 +480,7 @@ new #[Title('Dashboard')] class extends Component {
         $deposits = ! $permissions->canView(Activity::Deposits) ? $none() : Deposit::query()
             ->where('status', DepositStatus::Posted->value)
             ->with('bankAccount')
+            ->tap($this->inFiscalYear('deposit_date'))
             ->latest('deposit_date')->limit($limit)->get()
             ->map(fn (Deposit $d) => [
                 'label' => trim(__('Deposit').' '.$d->deposit_no.($d->memo ? ' — '.$d->memo : '')),
@@ -476,9 +535,12 @@ new #[Title('Dashboard')] class extends Component {
 
 <section class="w-full">
     {{-- Header --}}
-    <div class="mb-5">
-        <p class="text-sm text-muted-foreground">{{ $company->name }} · {{ __('Financial overview') }}</p>
-        <flux:heading size="xl" level="1">{{ __('Dashboard') }}</flux:heading>
+    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+            <p class="text-sm text-muted-foreground">{{ $company->name }} · {{ __('Financial overview') }}</p>
+            <flux:heading size="xl" level="1">{{ __('Dashboard') }}</flux:heading>
+        </div>
+        <x-fiscal-year.select :years="$this->fiscalYears" />
     </div>
 
     {{-- Resume the QuickBooks import if it was left unfinished --}}
@@ -532,11 +594,20 @@ new #[Title('Dashboard')] class extends Component {
     <livewire:upcoming-deadlines />
 
     {{-- KPI cards --}}
-    @php $cardClass = 'block rounded-lg bg-muted p-4 transition hover:bg-secondary'; @endphp
+    @php
+        $cardClass = 'block rounded-lg bg-muted p-4 transition hover:bg-secondary';
+        $pastYear = $this->pastFiscalYear;
+        // A past year's cards open their reports on that year's dates.
+        $asOfQuery = $pastYear ? ['as_of' => $pastYear->end->toDateString()] : [];
+        $periodQuery = $pastYear ? ['start' => $pastYear->start->toDateString(), 'end' => $pastYear->end->toDateString()] : [];
+    @endphp
+    @if ($pastYear)
+        <p class="mb-2 text-sm text-muted-foreground" data-test="dashboard-as-of">{{ __('Fiscal year :label', ['label' => $pastYear->label()]) }} · {{ $this->asOfLabel() }}</p>
+    @endif
     <div class="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         @if ($this->sees['cash'])
         {{-- Cash on hand → cash-on-hand report --}}
-        <a href="{{ route('reports.cash-on-hand', ['company' => $company->slug]) }}" wire:navigate class="{{ $cardClass }}">
+        <a href="{{ route('reports.cash-on-hand', ['company' => $company->slug, ...$asOfQuery]) }}" wire:navigate class="{{ $cardClass }}">
             <p class="text-sm text-muted-foreground">{{ __('Cash on hand') }}</p>
             <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ $this->formatWhole($this->cashOnHand['cents']) }}</p>
             @php $cashPct = $this->cashOnHand['changePct']; @endphp
@@ -553,7 +624,7 @@ new #[Title('Dashboard')] class extends Component {
 
         @if ($this->sees['receivables'])
         {{-- Accounts receivable → open invoices list --}}
-        <a href="{{ route('reports.open-invoices', ['company' => $company->slug]) }}" wire:navigate class="{{ $cardClass }}">
+        <a href="{{ route('reports.open-invoices', ['company' => $company->slug, ...$asOfQuery]) }}" wire:navigate class="{{ $cardClass }}">
             <p class="text-sm text-muted-foreground">{{ __('Accounts receivable') }}</p>
             <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ $this->formatWhole($this->accountsReceivable['cents']) }}</p>
             <p class="mt-1 text-xs text-muted-foreground">
@@ -564,25 +635,25 @@ new #[Title('Dashboard')] class extends Component {
 
         @if ($this->sees['payables'])
         {{-- Accounts payable → AP aging --}}
-        <a href="{{ route('reports.ap-aging', ['company' => $company->slug]) }}" wire:navigate class="{{ $cardClass }}">
+        <a href="{{ route('reports.ap-aging', ['company' => $company->slug, ...$asOfQuery]) }}" wire:navigate class="{{ $cardClass }}">
             <p class="text-sm text-muted-foreground">{{ __('Accounts payable') }}</p>
             <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ $this->formatWhole($this->accountsPayable['cents']) }}</p>
             @if ($this->accountsPayable['dueThisWeek'] > 0)
                 <p class="mt-1 text-xs text-red-600 dark:text-red-500">
                     {{ trans_choice(':count due this week|:count due this week', $this->accountsPayable['dueThisWeek'], ['count' => $this->accountsPayable['dueThisWeek']]) }}
                 </p>
-            @else
+            @elseif ($this->accountsPayable['dueThisWeek'] === 0)
                 <p class="mt-1 text-xs text-muted-foreground">{{ __('None due this week') }}</p>
             @endif
         </a>
         @endif
 
         @if ($this->sees['income'])
-        {{-- Net income MTD → income statement --}}
-        <a href="{{ route('reports.income-statement', ['company' => $company->slug]) }}" wire:navigate class="{{ $cardClass }}">
-            <p class="text-sm text-muted-foreground">{{ __('Net income (MTD)') }}</p>
-            <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ $this->formatWhole($this->netIncomeMtd['cents']) }}</p>
-            @php $niPct = $this->netIncomeMtd['changePct']; @endphp
+        {{-- Net income → income statement --}}
+        <a href="{{ route('reports.income-statement', ['company' => $company->slug, ...$periodQuery]) }}" wire:navigate class="{{ $cardClass }}">
+            <p class="text-sm text-muted-foreground">{{ $pastYear ? __('Net income') : __('Net income (MTD)') }}</p>
+            <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ $this->formatWhole($this->netIncome['cents']) }}</p>
+            @php $niPct = $this->netIncome['changePct']; @endphp
             @if ($niPct !== null)
                 <p class="mt-1 text-xs {{ $niPct >= 0 ? 'text-emerald-600 dark:text-emerald-500' : 'text-red-600 dark:text-red-500' }}">
                     <flux:icon name="{{ $niPct >= 0 ? 'arrow-up-right' : 'arrow-down-right' }}" variant="micro" class="inline align-text-bottom" />
@@ -602,7 +673,7 @@ new #[Title('Dashboard')] class extends Component {
         :charts="$this->cashFlowChart()"
         :heading="__('Cash flow')"
         :title="__('Cash flow')"
-        :period="__('Last 6 months')"
+        :period="$this->chartPeriod(__('Last 6 months'))"
         :collapsible="false"
     />
     @endif
@@ -618,7 +689,7 @@ new #[Title('Dashboard')] class extends Component {
                     :charts="$this->plSnapshotChart()"
                     :heading="__('Income & expenses')"
                     :title="__('Income & expenses')"
-                    :period="__('Fiscal year to date')"
+                    :period="$this->chartPeriod(__('All years'))"
                     :collapsible="false"
                 />
             @endif
@@ -627,7 +698,7 @@ new #[Title('Dashboard')] class extends Component {
                     :charts="$this->positionChart()"
                     :heading="__('Cash, receivables & payables')"
                     :title="__('Cash, receivables & payables')"
-                    :period="__('As of today')"
+                    :period="$this->asOfLabel()"
                     :collapsible="false"
                 />
             @endif
@@ -638,7 +709,7 @@ new #[Title('Dashboard')] class extends Component {
     <div class="rounded-xl border border-border p-5">
         <p class="mb-3 font-medium">{{ __('Recent transactions') }}</p>
         @if (empty($this->recentTransactions))
-            <p class="py-6 text-center text-sm text-muted-foreground">{{ __('No transactions yet.') }}</p>
+            <div class="py-6 text-center text-sm text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No transactions yet.') }}</x-fiscal-year.empty></div>
         @else
             <div class="text-sm">
                 @foreach ($this->recentTransactions as $txn)
