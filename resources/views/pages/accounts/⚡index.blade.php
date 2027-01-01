@@ -1303,7 +1303,7 @@ new #[Title('Chart of Accounts')] class extends Component {
             @endif
 
             @if ($this->showUseForExpensesField)
-                <flux:switch wire:model="form_use_for_expenses" :label="__('Use to pay expenses')" :description="__('Makes this account available under Paid from on an expense (e.g. a Shareholder Loan when an owner pays a business cost personally).')" data-test="account-use-for-expenses" />
+                <flux:switch wire:model="form_use_for_expenses" :label="__('Use to pay expenses')" :description="__('Lets expenses and bills be paid from this account (e.g. a Shareholder Loan when an owner pays a business cost personally).')" data-test="account-use-for-expenses" />
             @endif
 
             <flux:switch wire:model="form_is_active" :label="__('Active')" />

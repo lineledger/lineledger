@@ -9,7 +9,7 @@ use Illuminate\Translation\PotentiallyTranslatedString;
 
 /**
  * Validates that an id names an account a bill can be paid from, by the same rule on
- * the bill payment form and the API ({@see Account::scopeBillPaymentSources}).
+ * the bill payment form, Pay bills and the API ({@see Account::scopeBillPaymentSources}).
  * CompanyScope keeps the lookup inside the current company. A payment may keep the
  * account it was saved with: statement lines and QuickBooks imports can use others,
  * and those payments have to stay editable.

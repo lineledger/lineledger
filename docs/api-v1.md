@@ -37,6 +37,9 @@ those requests in one call.
   now, and an id that isn't one of your organization's is a `422`. As with every line field,
   an update replaces the lines, so send each tag back as you read it: a line sent without one
   has none.
+- **A bill can be paid from any account that can pay an expense.** A bill payment's
+  `paid_from_account_id` now also takes an account switched on with *Use to pay expenses*,
+  such as a Shareholder Loan when an owner paid the bill personally. It used to be a `422`.
 
 ## What's new in 1.6.0 for integrators
 
