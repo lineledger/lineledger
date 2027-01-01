@@ -34,7 +34,8 @@ use RuntimeException;
  *
  * Suggestions are pre-fill only: a line the pipeline categorized but the user
  * never confirmed is still Unmatched, and commit refuses to run over it unless
- * told to leave such lines behind (they then wait in the For Review feed).
+ * told to leave such lines behind (they then wait in the For Review feed). A
+ * draft always stays behind: saving it is what said so.
  *
  * Days may pass between matching a statement and importing it, so everything is
  * checked again here, while nobody else can add to the account: a transaction
@@ -59,6 +60,14 @@ class StatementImportCommitter
     public function unconfirmedSuggestionCount(BankStatementImport $import): int
     {
         return $import->lines()->unconfirmedSuggestions()->count();
+    }
+
+    /**
+     * Lines someone saved to finish later, which the import leaves in For Review.
+     */
+    public function draftCount(BankStatementImport $import): int
+    {
+        return $import->lines()->drafts()->count();
     }
 
     public function commit(BankStatementImport $import, ?int $userId = null, bool $leaveUnconfirmed = false): BankReconciliation
@@ -294,6 +303,7 @@ class StatementImportCommitter
             secondaryTaxCodeId: $secondaryTaxCodeId,
             billAllocations: $allocations !== [] ? $allocations : null,
             invoiceAllocations: $invoiceAllocations !== [] ? $invoiceAllocations : null,
+            classId: $line->suggested_class_id !== null ? (int) $line->suggested_class_id : null,
         );
 
         return (int) $line->matched_journal_line_id;

@@ -3,6 +3,7 @@
 use App\Actions\Banking\ConfirmStatementLineSuggestions;
 use App\Actions\Banking\CreateBankRuleFromLine;
 use App\Actions\Banking\ResolvePossibleMatch;
+use App\Actions\Banking\SaveStatementLineDraft;
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
 use App\Enums\BankStatementFormat;
@@ -16,6 +17,7 @@ use App\Jobs\ProcessBankStatementImport;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\AppliesStatementLineInvoices;
 use App\Livewire\Concerns\ManagesStatementLineContacts;
+use App\Livewire\Concerns\ManagesStatementLineDetails;
 use App\Livewire\Concerns\ManagesStatementLineTax;
 use App\Models\Account;
 use App\Models\BankImportProfile;
@@ -52,7 +54,7 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 new #[Title('Import statement')] class extends Component {
-    use AppliesStatementLineInvoices, ManagesStatementLineContacts, ManagesStatementLineTax, WithFileUploads;
+    use AppliesStatementLineInvoices, ManagesStatementLineContacts, ManagesStatementLineDetails, ManagesStatementLineTax, WithFileUploads;
 
     public Company $company;
 
@@ -118,7 +120,7 @@ new #[Title('Import statement')] class extends Component {
     {
         LastBankAccount::remember($this->company, $this->account_id);
 
-        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
+        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'lineClass', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
         $this->resumeLatestImport();
     }
 
@@ -575,6 +577,7 @@ new #[Title('Import statement')] class extends Component {
         $this->lineContact = [];
         $this->lineBill = [];
         $this->lineTax = [];
+        $this->lineClass = [];
 
         foreach ($import->lines as $line) {
             $this->lineCategory[$line->id] = $line->suggested_account_id ?? '';
@@ -582,6 +585,7 @@ new #[Title('Import statement')] class extends Component {
             $this->lineBill[$line->id] = $line->suggested_bill_id ?? ($line->suggestedBillAllocations() !== [] ? 'allocations' : '');
             $this->seedLineInvoice($line);
             $this->seedLineTax($line);
+            $this->seedLineClass($line);
         }
     }
 
@@ -619,7 +623,8 @@ new #[Title('Import statement')] class extends Component {
     /**
      * The row's derived state for rendering: the enum's own statuses, plus
      * "suggested" for an Unmatched line the pipeline pre-filled but nobody has
-     * confirmed, and "confirmed" for a Created line.
+     * confirmed, "draft" for one a person saved to finish later, and
+     * "confirmed" for a Created line.
      */
     public function rowState(BankStatementLine $line): string
     {
@@ -629,6 +634,7 @@ new #[Title('Import statement')] class extends Component {
             $line->match_status === StatementLineMatchStatus::Suggested => 'possible-match',
             $line->match_status === StatementLineMatchStatus::Matched => 'matched',
             $line->match_status === StatementLineMatchStatus::Created => 'confirmed',
+            $line->isDraft() => 'draft',
             $line->hasUnconfirmedSuggestion() => 'suggested',
             default => 'unmatched',
         };
@@ -724,13 +730,19 @@ new #[Title('Import statement')] class extends Component {
                 return;
             }
 
-            // A pick is a decision: the line is confirmed as an "Add".
+            // A pick is a decision: the line is confirmed as an "Add". A draft
+            // stays one, with its controls open, until it is confirmed.
+            $draft = $line->isDraft();
             $line->forceFill([
-                'match_status' => StatementLineMatchStatus::Created->value,
+                'match_status' => $draft ? StatementLineMatchStatus::Unmatched->value : StatementLineMatchStatus::Created->value,
                 'suggested_account_id' => (int) $value,
                 'suggestion_source' => StatementSuggestionSource::User->value,
             ])->save();
             $this->hintForVendorDefault($line, (int) $value);
+
+            if ($draft) {
+                $this->editingLines[$line->id] = true;
+            }
         }
 
         unset($this->import, $this->ruleCoveredLines);
@@ -972,6 +984,31 @@ new #[Title('Import statement')] class extends Component {
         Flux::toast(variant: 'success', text: trans_choice('{1} :count suggestion confirmed.|[2,*] :count suggestions confirmed.', $count, ['count' => $count]));
     }
 
+    /**
+     * Keep the line with its choices, to finish and post later: the import
+     * leaves it waiting in For Review.
+     */
+    public function saveDraft(int $lineId): void
+    {
+        $this->authorizeStatementLineChange();
+        $line = $this->lineFor($lineId);
+
+        if (! $line) {
+            return;
+        }
+
+        try {
+            app(SaveStatementLineDraft::class)->handle($line, $line->suggested_account_id !== null ? (int) $line->suggested_account_id : null);
+        } catch (PostingValidationException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
+        unset($this->editingLines[$lineId], $this->lineHint[$lineId], $this->import);
+        Flux::toast(variant: 'success', text: __('Draft saved. The import will leave it in For Review, out of your books.'));
+    }
+
     public function editSuggestion(int $lineId): void
     {
         $this->editingLines[$lineId] = true;
@@ -1039,6 +1076,16 @@ new #[Title('Import statement')] class extends Component {
     }
 
     protected function afterLineInvoicesChanged(): void
+    {
+        unset($this->import);
+    }
+
+    protected function statementLineForDetails(int $lineId): ?BankStatementLine
+    {
+        return $this->lineFor($lineId);
+    }
+
+    protected function afterLineDetailsChanged(BankStatementLine $line): void
     {
         unset($this->import);
     }
@@ -1218,17 +1265,21 @@ new #[Title('Import statement')] class extends Component {
                 'match_status' => StatementLineMatchStatus::Ignored->value,
                 'suggested_account_id' => null,
                 'suggested_contact_id' => null,
+                'suggested_class_id' => null,
                 'suggested_bill_id' => null,
                 'suggested_bill_allocations' => null,
                 'suggested_invoice_allocations' => null,
                 'suggested_tax_code_id' => null,
                 'suggested_secondary_tax_code_id' => null,
                 'suggestion_source' => null,
+                'memo' => null,
+                'drafted_at' => null,
             ])->save();
             $this->lineCategory[$lineId] = '';
             $this->lineBill[$lineId] = '';
             $this->lineInvoice[$lineId] = '';
             $this->lineTax[$lineId] = [];
+            $this->seedLineClass($line);
             $this->seedLineContact($line);
             unset($this->lineHint[$lineId], $this->editingLines[$lineId], $this->import, $this->billCandidates);
         }
@@ -1321,7 +1372,8 @@ new #[Title('Import statement')] class extends Component {
             return;
         }
 
-        $leftBehind = $leaveUnconfirmed ? app(StatementImportCommitter::class)->unconfirmedSuggestionCount($import) : 0;
+        $committer = app(StatementImportCommitter::class);
+        $leftBehind = ($leaveUnconfirmed ? $committer->unconfirmedSuggestionCount($import) : 0) + $committer->draftCount($import);
         $skipped = (int) $import->duplicate_count - $duplicates;
 
         Flux::toast(variant: 'success', text: ($leftBehind > 0
@@ -1340,7 +1392,7 @@ new #[Title('Import statement')] class extends Component {
             $import->delete();
         }
 
-        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
+        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'lineClass', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
         unset($this->import);
     }
 
@@ -1629,6 +1681,7 @@ new #[Title('Import statement')] class extends Component {
             $added = $lines->where('match_status', \App\Enums\StatementLineMatchStatus::Created)->count();
             $dupes = $lines->where('match_status', \App\Enums\StatementLineMatchStatus::Duplicate)->count();
             $suggestedCount = $lines->filter(fn ($l) => $l->hasUnconfirmedSuggestion())->count();
+            $draftCount = $lines->filter(fn ($l) => $l->isDraft())->count();
         @endphp
 
         <x-statement-unread-rows :meta="$import->parse_meta ?? []" class="mb-4">
@@ -1669,6 +1722,9 @@ new #[Title('Import statement')] class extends Component {
                     {{ __(':n to add', ['n' => $added]) }} ·
                     @if ($suggestedCount > 0)
                         <span class="text-amber-600 dark:text-amber-400" data-test="import-suggested-count">{{ __(':n suggested', ['n' => $suggestedCount]) }}</span> ·
+                    @endif
+                    @if ($draftCount > 0)
+                        <span data-test="import-draft-count">{{ trans_choice('{1} :count draft|[2,*] :count drafts', $draftCount, ['count' => $draftCount]) }}</span> ·
                     @endif
                     {{ __(':n duplicate', ['n' => $dupes]) }}
                 </span>
@@ -1724,7 +1780,7 @@ new #[Title('Import statement')] class extends Component {
                         @endphp
                         <tr wire:key="line-{{ $line->id }}" data-test="line-state-{{ $line->id }}" data-state="{{ $state }}" @class(['opacity-50' => $state === 'duplicate' || $state === 'ignored'])>
                             <td class="px-3 py-2 whitespace-nowrap align-top">{{ $line->txn_date->toDateString() }}</td>
-                            <td class="px-3 py-2 align-top text-muted-foreground">{{ $line->description }}</td>
+                            <td class="px-3 py-2 align-top text-muted-foreground"><x-statement-line-description :line="$line" :editable="in_array($state, ['unmatched', 'suggested', 'draft', 'confirmed'], true) && $line->created_journal_entry_id === null" /></td>
                             <td class="px-3 py-2 text-right font-mono align-top @if ($line->amount_cents < 0) text-rose-600 @else text-emerald-600 @endif">
                                 {{ $this->money($line->amount_cents) }}
                             </td>
@@ -1733,6 +1789,8 @@ new #[Title('Import statement')] class extends Component {
                                     <flux:badge size="sm" color="violet" :icon="$sourceIcon">{{ __('Suggested') }}</flux:badge>
                                 @elseif ($state === 'possible-match')
                                     <flux:badge size="sm" color="amber">{{ __('Possible match') }}</flux:badge>
+                                @elseif ($state === 'draft')
+                                    <flux:badge size="sm" color="zinc" icon="pencil-square">{{ __('Draft') }}</flux:badge>
                                 @elseif ($state === 'confirmed')
                                     <flux:badge size="sm" color="blue" icon="check">{{ $status->label() }}</flux:badge>
                                 @else
@@ -1755,8 +1813,8 @@ new #[Title('Import statement')] class extends Component {
                                     </div>
                                 @elseif ($state === 'matched')
                                     <flux:button size="xs" variant="ghost" wire:click="ignore({{ $line->id }})">{{ __("Don't clear") }}</flux:button>
-                                @elseif ($state === 'suggested' && ! $editing)
-                                    {{-- Pre-filled by a rule, history, an open bill, a vendor default or AI: nothing posts until confirmed --}}
+                                @elseif (($state === 'suggested' || ($state === 'draft' && $line->saysWhatToRecord())) && ! $editing)
+                                    {{-- Pre-filled by a rule, history, an open bill, a vendor default or AI, or saved as a draft: nothing posts until confirmed --}}
                                     <div class="flex flex-wrap items-center gap-2">
                                         <span class="text-xs" data-test="line-summary-{{ $line->id }}">
                                             @php($invoiceLabel = $this->invoiceAllocationLabel($line))
@@ -1770,6 +1828,9 @@ new #[Title('Import statement')] class extends Component {
                                             @endif
                                             @if ($line->isOutflow() && $this->lineTaxLabel($line) !== '')
                                                 · {{ $this->lineTaxLabel($line) }}
+                                            @endif
+                                            @if ($this->lineClassName($line) !== '')
+                                                · {{ $this->lineClassName($line) }}
                                             @endif
                                             @if ($line->suggested_bill_id)
                                                 · {{ __('Pay bill :no', ['no' => $line->suggestedBill?->bill_no ?? '#'.$line->suggested_bill_id]) }}
@@ -1794,6 +1855,15 @@ new #[Title('Import statement')] class extends Component {
                                         @if ($line->isOutflow())
                                             @php($taxIds = array_values(array_filter($this->lineTaxIds($line))))
                                             <x-tax-picker model="lineTax.{{ $line->id }}" :options="$this->purchaseTaxCodes" :selected="$taxIds" size="sm" :full-width="false" :empty="__('No tax')" test="line-tax-{{ $line->id }}" />
+                                        @endif
+
+                                        @if ($this->tracksClasses)
+                                            <flux:select size="sm" wire:model.live="lineClass.{{ $line->id }}" class="min-w-[160px]" :aria-label="__('Class')" data-test="line-class-{{ $line->id }}">
+                                                <flux:select.option value="">{{ __('No class') }}</flux:select.option>
+                                                @foreach ($this->classOptionsFor($lineClass[$line->id] ?? null) as $class)
+                                                    <flux:select.option :value="$class->id">{{ $class->name }}</flux:select.option>
+                                                @endforeach
+                                            </flux:select>
                                         @endif
 
                                         <x-statement-contact-combo
@@ -1860,9 +1930,10 @@ new #[Title('Import statement')] class extends Component {
                                             @endif
                                         @endif
 
-                                        @if ($state === 'suggested')
+                                        @if ($state === 'suggested' || ($state === 'draft' && $line->saysWhatToRecord()))
                                             <flux:button size="xs" variant="primary" icon="check" wire:click="confirmSuggestion({{ $line->id }})" data-test="line-confirm-{{ $line->id }}">{{ __('Confirm') }}</flux:button>
                                         @endif
+                                        <flux:button size="xs" variant="ghost" wire:click="saveDraft({{ $line->id }})" data-test="line-save-draft-{{ $line->id }}">{{ __('Save draft') }}</flux:button>
                                         <flux:button size="xs" variant="ghost" wire:click="ignore({{ $line->id }})">{{ __('Skip') }}</flux:button>
                                     </div>
                                     @if (($lineHint[$line->id] ?? '') !== '')

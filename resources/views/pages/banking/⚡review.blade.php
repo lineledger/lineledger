@@ -6,6 +6,7 @@ use App\Actions\Banking\CreateBankRuleFromLine;
 use App\Actions\Banking\PairStatementTransfer;
 use App\Actions\Banking\RecordStatementLine;
 use App\Actions\Banking\ResolvePossibleMatch;
+use App\Actions\Banking\SaveStatementLineDraft;
 use App\Actions\Banking\SplitStatementLine;
 use App\Enums\AccountSubtype;
 use App\Enums\BillType;
@@ -16,6 +17,7 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\AppliesStatementLineInvoices;
 use App\Livewire\Concerns\ManagesStatementLineContacts;
+use App\Livewire\Concerns\ManagesStatementLineDetails;
 use App\Livewire\Concerns\ManagesStatementLineTax;
 use App\Models\Account;
 use App\Models\BankStatementLine;
@@ -42,7 +44,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('For Review')] class extends Component {
-    use AppliesStatementLineInvoices, ManagesStatementLineContacts, ManagesStatementLineTax;
+    use AppliesStatementLineInvoices, ManagesStatementLineContacts, ManagesStatementLineDetails, ManagesStatementLineTax;
 
     public Company $company;
 
@@ -50,12 +52,16 @@ new #[Title('For Review')] class extends Component {
 
     public bool $showExcluded = false;
 
+    public bool $draftsOnly = false;
+
     /** @var array<int, int|string> selected line ids for bulk actions */
     public array $selected = [];
 
     public ?int $bulkCategory = null;
 
     public ?int $bulkContactId = null;
+
+    public ?int $bulkClassId = null;
 
     /** @var array<int, int|null> lineId => chosen category account id */
     public array $categories = [];
@@ -68,7 +74,7 @@ new #[Title('For Review')] class extends Component {
 
     public int $splitTargetCents = 0;
 
-    /** @var array<int, array{account_id: ?int, amount: string, tax_code_ids: array<int, int|string>}> */
+    /** @var array<int, array{account_id: ?int, amount: string, tax_code_ids: array<int, int|string>, class_id: int|string|null}> */
     public array $splits = [];
 
     public function mount(Company $company, LateMatchFinder $lateMatches): void
@@ -91,6 +97,12 @@ new #[Title('For Review')] class extends Component {
         foreach ($this->rows as $line) {
             $this->lineBill[$line->id] = $line->suggested_bill_id ?? ($line->suggestedBillAllocations() !== [] ? 'allocations' : '');
             $this->seedLineInvoice($line);
+            $this->seedLineClass($line);
+
+            // A draft's category was chosen, not offered, so it shows as picked.
+            if ($line->isDraft() && $line->suggested_account_id !== null) {
+                $this->categories[$line->id] ??= (int) $line->suggested_account_id;
+            }
         }
     }
 
@@ -104,7 +116,7 @@ new #[Title('For Review')] class extends Component {
             ? BankStatementLine::query()
                 ->where('match_status', StatementLineMatchStatus::Ignored->value)
                 ->whereNull('created_journal_entry_id')
-            : BankStatementLine::query()->forReview();
+            : BankStatementLine::query()->forReview()->when($this->draftsOnly, fn ($q) => $q->drafts());
 
         return $base
             ->when($this->accountFilter, fn ($q) => $q->where('account_id', $this->accountFilter))
@@ -112,6 +124,15 @@ new #[Title('For Review')] class extends Component {
             ->orderBy('txn_date')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Drafts waiting in the accounts shown: whether to offer "Drafts only".
+     */
+    #[Computed]
+    public function draftCount(): int
+    {
+        return BankStatementLine::query()->forReview()->drafts()->when($this->accountFilter, fn ($q) => $q->where('account_id', $this->accountFilter))->count();
     }
 
     /**
@@ -385,6 +406,16 @@ new #[Title('For Review')] class extends Component {
         unset($this->rows);
     }
 
+    protected function statementLineForDetails(int $lineId): ?BankStatementLine
+    {
+        return $this->lineForReview($lineId);
+    }
+
+    protected function afterLineDetailsChanged(BankStatementLine $line): void
+    {
+        unset($this->rows);
+    }
+
     protected function statementLineForTax(int $lineId): ?BankStatementLine
     {
         return $this->lineForReview($lineId);
@@ -547,8 +578,25 @@ new #[Title('For Review')] class extends Component {
 
     public function updatedShowExcluded(): void
     {
+        $this->draftsOnly = false;
+        $this->showOtherRows();
+    }
+
+    public function updatedDraftsOnly(): void
+    {
+        $this->showOtherRows();
+    }
+
+    public function updatedAccountFilter(): void
+    {
+        unset($this->rows, $this->draftCount);
+        $this->seedRowChoices();
+    }
+
+    private function showOtherRows(): void
+    {
         $this->selected = [];
-        unset($this->rows);
+        unset($this->rows, $this->draftCount);
         $this->seedRowChoices();
         $this->forgetInvoiceOffers();
     }
@@ -571,11 +619,12 @@ new #[Title('For Review')] class extends Component {
         }
 
         try {
-            $count = $action->handle($this->selected, (int) $this->bulkCategory, $this->bulkContactId ?: null);
+            $count = $action->handle($this->selected, (int) $this->bulkCategory, $this->bulkContactId ?: null, $this->tracksClasses ? ($this->bulkClassId ?: null) : null);
             $this->selected = [];
             $this->bulkCategory = null;
             $this->bulkContactId = null;
-            unset($this->rows, $this->billCandidates, $this->contactNames);
+            $this->bulkClassId = null;
+            unset($this->rows, $this->draftCount, $this->billCandidates, $this->contactNames);
             Flux::toast(variant: 'success', text: __(':count added to your books.', ['count' => $count]));
         } catch (\Throwable $e) {
             Flux::toast(variant: 'danger', text: $e->getMessage());
@@ -679,8 +728,9 @@ new #[Title('For Review')] class extends Component {
                 secondaryTaxCodeId: $secondaryTaxCodeId,
                 billAllocations: $allocations !== [] ? $allocations : null,
                 invoiceAllocations: $invoiceAllocations !== [] ? $invoiceAllocations : null,
+                classId: $this->lineClassId($line),
             );
-            unset($this->rows, $this->billCandidates, $this->contactNames, $this->openBillCounts, $this->lineHint[$lineId]);
+            unset($this->rows, $this->draftCount, $this->billCandidates, $this->contactNames, $this->openBillCounts, $this->lineHint[$lineId]);
             $this->forgetInvoiceOffers();
             Flux::toast(variant: 'success', text: match ($entry->source_type) {
                 Expense::class => __('Recorded as an expense.'),
@@ -691,6 +741,32 @@ new #[Title('For Review')] class extends Component {
         } catch (\Throwable $e) {
             Flux::toast(variant: 'danger', text: $e->getMessage());
         }
+    }
+
+    /**
+     * Keep the line with its choices, to finish and post later. Everything but
+     * the category is on the line already; nothing reaches the ledger.
+     */
+    #[Requires(null, PermissionAction::Modify)]
+    public function saveDraft(int $lineId, SaveStatementLineDraft $action): void
+    {
+        $line = $this->lineForReview($lineId);
+
+        if ($line === null) {
+            return;
+        }
+
+        try {
+            $action->handle($line, (int) ($this->categories[$lineId] ?? $line->suggested_account_id) ?: null);
+        } catch (PostingValidationException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
+        unset($this->rows, $this->draftCount, $this->lineHint[$lineId]);
+        $this->seedRowChoices();
+        Flux::toast(variant: 'success', text: __('Draft saved. It stays here, and out of your books, until you accept it.'));
     }
 
     /**
@@ -774,14 +850,28 @@ new #[Title('For Review')] class extends Component {
 
         $this->splittingLineId = $lineId;
         $this->splitTargetCents = abs((int) $line->amount_cents);
-        $this->splits = [['account_id' => null, 'amount' => number_format($this->splitTargetCents / 100, 2, '.', ''), 'tax_code_ids' => []]];
+        $this->splits = [[...$this->emptySplit($line), 'amount' => number_format($this->splitTargetCents / 100, 2, '.', '')]];
 
         Flux::modal('split-line')->show();
     }
 
     public function addSplit(): void
     {
-        $this->splits[] = ['account_id' => null, 'amount' => '', 'tax_code_ids' => []];
+        $line = $this->splittingLineId ? $this->lineForReview($this->splittingLineId) : null;
+
+        if ($line !== null) {
+            $this->splits[] = $this->emptySplit($line);
+        }
+    }
+
+    /**
+     * A part starts under the class chosen on the row.
+     *
+     * @return array{account_id: null, amount: string, tax_code_ids: array<int, int>, class_id: int|null}
+     */
+    private function emptySplit(BankStatementLine $line): array
+    {
+        return ['account_id' => null, 'amount' => '', 'tax_code_ids' => [], 'class_id' => $this->lineClassId($line)];
     }
 
     /** The payee the split will be recorded against — the row's chosen contact. */
@@ -833,6 +923,7 @@ new #[Title('For Review')] class extends Component {
                     'amount_cents' => Money::fromString((string) $s['amount'])->cents,
                     'tax_code_id' => $line->isOutflow() ? ($taxIds[0] ?? null) : null,
                     'secondary_tax_code_id' => $line->isOutflow() ? ($taxIds[1] ?? null) : null,
+                    'class_id' => ((int) ($s['class_id'] ?? 0)) ?: null,
                 ];
             })
             ->values()
@@ -841,7 +932,7 @@ new #[Title('For Review')] class extends Component {
         try {
             $action->handle($line, $payload, $this->lineContactId($line));
             $this->cancelSplit();
-            unset($this->rows);
+            unset($this->rows, $this->draftCount);
             Flux::toast(variant: 'success', text: __('Split added to your books.'));
         } catch (PostingValidationException $e) {
             Flux::toast(variant: 'danger', text: $e->getMessage());
@@ -881,6 +972,9 @@ new #[Title('For Review')] class extends Component {
                     <flux:select.option :value="$acct->id">{{ $acct->code }} — {{ $acct->displayName() }}</flux:select.option>
                 @endforeach
             </flux:select>
+            @if (! $showExcluded && ($draftsOnly || $this->draftCount > 0))
+                <flux:switch wire:model.live="draftsOnly" :label="__('Drafts only (:n)', ['n' => $this->draftCount])" data-test="review-drafts-only" />
+            @endif
             <flux:switch wire:model.live="showExcluded" :label="__('Excluded')" data-test="review-show-excluded" />
         </div>
     </div>
@@ -933,6 +1027,14 @@ new #[Title('For Review')] class extends Component {
                             <flux:select.option :value="$contact->id">{{ $contact->display_name }}</flux:select.option>
                         @endforeach
                     </flux:select>
+                    @if ($this->tracksClasses)
+                        <flux:select wire:model="bulkClassId" size="sm" class="min-w-[180px]" data-test="bulk-class">
+                            <flux:select.option value="">{{ __('Each line’s own class') }}</flux:select.option>
+                            @foreach ($this->classOptionsFor(null) as $class)
+                                <flux:select.option :value="$class->id">{{ $class->name }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    @endif
                     @callable($this, 'bulkCategorize')
                     <flux:button size="sm" variant="primary" wire:click="bulkCategorize" :disabled="! $bulkCategory" data-test="bulk-categorize">{{ __('Categorize') }}</flux:button>
                     @endcallable
@@ -962,6 +1064,7 @@ new #[Title('For Review')] class extends Component {
                 @forelse ($this->rows as $line)
                     @php
                         $suggested = $line->hasUnconfirmedSuggestion();
+                        $draft = ! $showExcluded && $line->isDraft();
                         $canModify = CurrentViewer::permits(\App\Enums\Activity::Banking, PermissionAction::Modify);
                         $possibleMatch = ! $showExcluded && $line->isPossibleMatch();
                         $contactId = $this->lineContactId($line);
@@ -982,11 +1085,11 @@ new #[Title('For Review')] class extends Component {
                             default => null,
                         };
                     @endphp
-                    <tr data-test="review-row" wire:key="line-{{ $line->id }}" data-state="{{ $possibleMatch ? 'possible-match' : ($suggested ? 'suggested' : 'unmatched') }}">
+                    <tr data-test="review-row" wire:key="line-{{ $line->id }}" data-state="{{ $possibleMatch ? 'possible-match' : ($draft ? 'draft' : ($suggested ? 'suggested' : 'unmatched')) }}">
                         <td class="px-3 py-2"><flux:checkbox wire:model.live="selected" value="{{ $line->id }}" data-test="review-select" /></td>
                         <td class="px-3 py-2 whitespace-nowrap">{{ $line->txn_date?->toDateString() }}</td>
                         <td class="px-3 py-2 text-muted-foreground">{{ $line->account?->code }}</td>
-                        <td class="px-3 py-2">{{ $line->description }}</td>
+                        <td class="px-3 py-2"><x-statement-line-description :line="$line" :editable="$canModify && ! $showExcluded && ! $possibleMatch" /></td>
                         <td class="px-3 py-2 text-right font-mono {{ $line->amount_cents < 0 ? 'text-red-600 dark:text-red-500' : 'text-green-600 dark:text-green-500' }}">
                             {{ number_format($line->amount_cents / 100, 2) }}
                         </td>
@@ -1017,6 +1120,18 @@ new #[Title('For Review')] class extends Component {
                             @elseif ($line->isOutflow() && ! $showExcluded)
                                 @php($taxIds = array_values(array_filter($this->lineTaxIds($line))))
                                 <x-tax-picker model="lineTax.{{ $line->id }}" :options="$this->purchaseTaxCodes" :selected="$taxIds" size="xs" :full-width="false" :empty="__('No tax')" test="review-tax" class="mt-1" />
+                            @endif
+                            @if ($this->tracksClasses && ! $showExcluded)
+                                @php($rowClassId = $lineClass[$line->id] ?? null)
+                                <flux:select wire:model.live="lineClass.{{ $line->id }}" size="sm" :disabled="! $canModify" class="mt-1 min-w-[180px]" :aria-label="__('Class')" data-test="review-class">
+                                    <flux:select.option value="">{{ __('No class') }}</flux:select.option>
+                                    @foreach ($this->classOptionsFor($rowClassId) as $class)
+                                        <flux:select.option :value="$class->id">{{ $class->name }}</flux:select.option>
+                                    @endforeach
+                                </flux:select>
+                            @endif
+                            @if ($draft)
+                                <div class="mt-1" data-test="review-draft"><flux:badge size="sm" color="zinc" icon="pencil-square">{{ __('Draft') }}</flux:badge></div>
                             @endif
                             @if ($suggested)
                                 <div class="mt-1 flex items-start gap-1 text-xs text-muted-foreground" data-test="review-reason">
@@ -1117,6 +1232,9 @@ new #[Title('For Review')] class extends Component {
                                     @callable($this, 'accept')
                                     <flux:button size="xs" variant="primary" wire:click="accept({{ $line->id }})" data-test="review-accept">{{ $suggested ? __('Confirm') : __('Accept') }}</flux:button>
                                     @endcallable
+                                    @callable($this, 'saveDraft')
+                                    <flux:button size="xs" variant="ghost" wire:click="saveDraft({{ $line->id }})" data-test="review-save-draft">{{ __('Save draft') }}</flux:button>
+                                    @endcallable
                                     <flux:button size="xs" variant="ghost" wire:click="openSplit({{ $line->id }})" data-test="review-split">{{ __('Split') }}</flux:button>
                                     @callable($this, 'exclude')
                                     <flux:button size="xs" variant="ghost" wire:click="exclude({{ $line->id }})" data-test="review-exclude">{{ __('Exclude') }}</flux:button>
@@ -1126,7 +1244,7 @@ new #[Title('For Review')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="px-3 py-8 text-center text-muted-foreground">{{ $showExcluded ? __('No excluded transactions.') : __('Nothing to review — every imported transaction is categorized.') }}</td></tr>
+                    <tr><td colspan="8" class="px-3 py-8 text-center text-muted-foreground">{{ $showExcluded ? __('No excluded transactions.') : ($draftsOnly ? __('No drafts.') : __('Nothing to review — every imported transaction is categorized.')) }}</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -1136,11 +1254,18 @@ new #[Title('For Review')] class extends Component {
     <x-account-combo.options key="categories" :options="$this->categoryOptions" />
 
     {{-- Split modal --}}
-    <flux:modal name="split-line" class="md:w-[760px]" wire:close="cancelSplit">
+    <flux:modal name="split-line" class="w-full {{ $this->tracksClasses ? 'max-w-4xl' : 'max-w-3xl' }}" wire:close="cancelSplit">
         {{-- An amount still being typed, such as "12.", counts as nothing until it reads as one. --}}
         @php($splitSum = collect($splits)->sum(fn ($s) => Money::tryFromString((string) $s['amount'])?->cents ?? 0))
         @php($splitLine = $splittingLineId ? $this->rows->firstWhere('id', $splittingLineId) : null)
         @php($splitIsOutflow = $splitLine !== null && $splitLine->isOutflow())
+        {{-- Twelve columns with the trash can's one: account, class, tax, amount. --}}
+        @php([$accountSpan, $amountSpan] = match (true) {
+            $this->tracksClasses && $splitIsOutflow => ['col-span-4', 'col-span-2'],
+            $this->tracksClasses => ['col-span-5', 'col-span-3'],
+            $splitIsOutflow => ['col-span-5', 'col-span-3'],
+            default => ['col-span-7', 'col-span-4'],
+        })
         <div class="space-y-4">
             <flux:heading size="lg">{{ __('Split transaction') }}</flux:heading>
             <flux:subheading>
@@ -1159,11 +1284,22 @@ new #[Title('For Review')] class extends Component {
             @foreach ($splits as $i => $split)
                 @php($splitTaxIds = array_values(array_filter(array_map('intval', (array) ($split['tax_code_ids'] ?? [])))))
                 <div class="grid grid-cols-12 gap-2" wire:key="split-{{ $i }}" data-test="split-row">
-                    <x-account-combo model="splits.{{ $i }}.account_id" options="categories" :live="false" class="{{ $splitIsOutflow ? 'col-span-5' : 'col-span-7' }}" :placeholder="__('— category —')" data-test="split-account" />
+                    <x-account-combo model="splits.{{ $i }}.account_id" options="categories" :live="false" class="{{ $accountSpan }}" :placeholder="__('— category —')" data-test="split-account" />
+                    @if ($this->tracksClasses)
+                        <flux:select wire:model="splits.{{ $i }}.class_id" class="{{ $splitIsOutflow ? 'col-span-2' : 'col-span-3' }}" :aria-label="__('Class')" data-test="split-class">
+                            <flux:select.option value="">{{ __('No class') }}</flux:select.option>
+                            @foreach ($this->classOptionsFor($split['class_id'] ?? null) as $class)
+                                <flux:select.option :value="$class->id">{{ $class->name }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    @endif
                     @if ($splitIsOutflow)
                         <x-tax-picker model="splits.{{ $i }}.tax_code_ids" :options="$this->purchaseTaxCodes" :selected="$splitTaxIds" :empty="__('No tax')" test="split-tax" class="col-span-3" />
                     @endif
-                    <x-amount-input model="splits.{{ $i }}.amount" class="{{ $splitIsOutflow ? 'col-span-3' : 'col-span-4' }}" placeholder="0.00" data-test="split-amount" />
+                    {{-- The amount input puts its class inside its own wrapper, so the column is set here. --}}
+                    <div class="{{ $amountSpan }}">
+                        <x-amount-input model="splits.{{ $i }}.amount" placeholder="0.00" data-test="split-amount" />
+                    </div>
                     <flux:button size="sm" variant="ghost" icon="trash" wire:click="removeSplit({{ $i }})" class="col-span-1" />
                 </div>
             @endforeach

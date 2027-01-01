@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\DB;
  * Created) without posting anything — posting happens on commit. Suggestions
  * are pre-fill only, so this is the one explicit step between "the app thinks
  * this is Contractors" and "add it to my books". A line already confirmed is
- * left alone, so a double click is harmless.
+ * left alone, so a double click is harmless. A draft is confirmed only by name
+ * ({@see self::handleLine()}), never along with the rest: someone set it aside.
  */
 final class ConfirmStatementLineSuggestions
 {
@@ -46,15 +47,16 @@ final class ConfirmStatementLineSuggestions
     }
 
     /**
-     * Confirm one line. Returns false (no-op) when it carries no unconfirmed suggestion.
+     * Confirm one line: a suggestion, or a draft that says what to record.
+     * Returns false (no-op) for any other.
      */
     public function handleLine(BankStatementLine $line): bool
     {
-        if (! $line->hasUnconfirmedSuggestion()) {
+        if (! $line->hasUnconfirmedSuggestion() && ! ($line->isDraft() && $line->saysWhatToRecord())) {
             return false;
         }
 
-        $line->forceFill(['match_status' => StatementLineMatchStatus::Created->value])->save();
+        $line->forceFill(['match_status' => StatementLineMatchStatus::Created->value, 'drafted_at' => null])->save();
 
         return true;
     }
