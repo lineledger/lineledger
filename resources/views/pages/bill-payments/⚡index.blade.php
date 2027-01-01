@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\FiltersByFiscalYear;
 use App\Models\BillPayment;
 use App\Models\Company;
 use App\Support\Search\DocumentSearchFields;
@@ -12,6 +13,7 @@ use Livewire\WithPagination;
 
 new #[Title('Bill payments')] class extends Component
 {
+    use FiltersByFiscalYear;
     use WithPagination;
     public Company $company;
 
@@ -21,6 +23,7 @@ new #[Title('Bill payments')] class extends Component
     public function mount(Company $company): void
     {
         $this->company = $company;
+        $this->initFiscalYear();
     }
 
     #[Computed]
@@ -29,6 +32,7 @@ new #[Title('Bill payments')] class extends Component
         return BillPayment::query()
             ->with('contact', 'paidFromAccount')
             ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::billPayments()))
+            ->tap($this->inFiscalYear('payment_date'))
             ->orderByDesc('payment_date')
             ->orderByDesc('id')
             ->paginate(25);
@@ -54,7 +58,10 @@ new #[Title('Bill payments')] class extends Component
         </div>
     </div>
 
-    <flux:input wire:model.live.debounce.300ms="search" placeholder="{{ __('Search payment # or payee…') }}" icon="magnifying-glass" class="mb-4 max-w-md" />
+    <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <flux:input wire:model.live.debounce.300ms="search" placeholder="{{ __('Search payment # or payee…') }}" icon="magnifying-glass" class="sm:max-w-md" />
+        <x-fiscal-year.select :years="$this->fiscalYears" />
+    </div>
 
     {{-- Mobile: stacked cards --}}
     <div class="space-y-3 lg:hidden">
@@ -77,7 +84,7 @@ new #[Title('Bill payments')] class extends Component
                 </div>
             </a>
         @empty
-            <flux:text class="block py-8 text-center text-muted-foreground">{{ __('No payments yet.') }}</flux:text>
+            <flux:text class="block py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No payments yet.') }}</x-fiscal-year.empty></flux:text>
         @endforelse
     </div>
 
@@ -112,7 +119,7 @@ new #[Title('Bill payments')] class extends Component
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="px-4 py-8 text-center text-muted-foreground">{{ __('No payments yet.') }}</td></tr>
+                    <tr><td colspan="7" class="px-4 py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No payments yet.') }}</x-fiscal-year.empty></td></tr>
                 @endforelse
             </tbody>
         </table>

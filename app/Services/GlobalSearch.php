@@ -116,7 +116,8 @@ class GlobalSearch
             // The raw rows say whether there are more than a group shows (a
             // lifted best match can hide that from $rest).
             if ($rows->count() > self::LIMIT_PER_GROUP && ($route = $this->listRoute($key)) !== null) {
-                $viewAll[$key] = route($route, ['q' => $terms->raw]);
+                // Every year, whichever one the list was last narrowed to.
+                $viewAll[$key] = route($route, ['q' => $terms->raw, 'fy' => 'all']);
             }
         }
 

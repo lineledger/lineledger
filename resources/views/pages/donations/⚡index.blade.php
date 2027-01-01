@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\DonationStatus;
+use App\Livewire\Concerns\FiltersByFiscalYear;
 use App\Models\Company;
 use App\Models\Donation;
 use App\Support\Money;
@@ -11,6 +12,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Donations')] class extends Component {
+    use FiltersByFiscalYear;
     use WithPagination;
 
     public Company $company;
@@ -26,6 +28,8 @@ new #[Title('Donations')] class extends Component {
         $this->company = $company;
 
         abort_unless($company->tracksFundraising(), 403);
+
+        $this->initFiscalYear();
     }
 
     public function updated(): void
@@ -45,6 +49,7 @@ new #[Title('Donations')] class extends Component {
                 });
             })
             ->when($this->status !== '', fn ($q) => $q->where('status', $this->status))
+            ->tap($this->inFiscalYear('donation_date'))
             ->orderByDesc('donation_date')
             ->orderByDesc('id')
             ->paginate(25);
@@ -72,6 +77,7 @@ new #[Title('Donations')] class extends Component {
                 <flux:select.option value="{{ $case->value }}">{{ $case->label() }}</flux:select.option>
             @endforeach
         </flux:select>
+        <x-fiscal-year.select :years="$this->fiscalYears" :label="__('Fiscal year')" />
     </div>
 
     <div class="overflow-x-auto rounded-lg border border-border">
@@ -106,7 +112,7 @@ new #[Title('Donations')] class extends Component {
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ __('No donations yet.') }}</td>
+                        <td colspan="6" class="px-4 py-6 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No donations yet.') }}</x-fiscal-year.empty></td>
                     </tr>
                 @endforelse
             </tbody>

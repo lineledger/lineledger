@@ -34,6 +34,9 @@ test('authenticated users can visit the dashboard', function () {
 });
 
 test('the dashboard surfaces live financial figures', function () {
+    // Mid-year: the feed covers the current fiscal year, and the documents are days old.
+    $this->travelTo(CarbonImmutable::parse('2026-09-15 12:00:00'));
+
     $user = User::factory()->create();
     $company = $user->currentCompany;
 
@@ -108,7 +111,7 @@ test('the dashboard surfaces live financial figures', function () {
         ->assertSee('Northwind LLC');         // recent-transactions feed
 });
 
-test('the cash flow chart shows each of the last six months once, first day included', function () {
+test('on all years, the cash flow chart shows each of the last six months once, first day included', function () {
     $user = User::factory()->create();
     app()->instance('current_company', $user->currentCompany);
 
@@ -116,7 +119,7 @@ test('the cash flow chart shows each of the last six months once, first day incl
     $this->travelTo(CarbonImmutable::parse('2026-12-31 12:00:00'));
     ReportBooks::journal('2026-11-01', ReportBooks::account(AccountSubtype::Bank), ReportBooks::account(AccountSubtype::Income), 12300);
 
-    $months = Livewire::actingAs($user)->test('pages::dashboard.index', ['company' => $user->currentCompany])->instance()->cashFlow;
+    $months = Livewire::actingAs($user)->test('pages::dashboard.index', ['company' => $user->currentCompany])->set('fiscalYear', 'all')->instance()->cashFlow;
 
     expect(array_column($months, 'label'))->toBe(['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
         ->and($months[4]['inflow'])->toBe(12300);

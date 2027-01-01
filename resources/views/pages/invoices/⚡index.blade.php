@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\FiltersByFiscalYear;
 use App\Models\Company;
 use App\Models\Invoice;
 use App\Support\Search\DocumentSearchFields;
@@ -11,6 +12,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Invoices')] class extends Component {
+    use FiltersByFiscalYear;
     use WithPagination;
     public Company $company;
 
@@ -23,6 +25,7 @@ new #[Title('Invoices')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+        $this->initFiscalYear();
     }
 
     #[Computed]
@@ -32,6 +35,7 @@ new #[Title('Invoices')] class extends Component {
             ->with('contact')
             ->when($this->statusFilter !== 'all', fn ($q) => $q->where('status', $this->statusFilter))
             ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::invoices()))
+            ->tap($this->inFiscalYear('invoice_date'))
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->paginate(25);
@@ -67,6 +71,7 @@ new #[Title('Invoices')] class extends Component {
             <flux:select.option value="paid">{{ __('Paid') }}</flux:select.option>
             <flux:select.option value="void">{{ \App\Enums\InvoiceStatus::Void->label() }}</flux:select.option>
         </flux:select>
+        <x-fiscal-year.select :years="$this->fiscalYears" />
     </div>
 
     {{-- Mobile: stacked cards --}}
@@ -93,7 +98,7 @@ new #[Title('Invoices')] class extends Component {
                 </div>
             </a>
         @empty
-            <flux:text class="block py-8 text-center text-muted-foreground">{{ __('No invoices yet.') }}</flux:text>
+            <flux:text class="block py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No invoices yet.') }}</x-fiscal-year.empty></flux:text>
         @endforelse
     </div>
 
@@ -131,7 +136,7 @@ new #[Title('Invoices')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="px-4 py-8 text-center text-muted-foreground">{{ __('No invoices yet.') }}</td></tr>
+                    <tr><td colspan="7" class="px-4 py-8 text-center text-muted-foreground"><x-fiscal-year.empty :year="$this->selectedFiscalYear">{{ __('No invoices yet.') }}</x-fiscal-year.empty></td></tr>
                 @endforelse
             </tbody>
         </table>

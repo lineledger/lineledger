@@ -227,7 +227,8 @@ final class ReportChartBuilder
      */
     public static function dashboardCashFlow(array $rows, ChartContext $ctx): array
     {
-        if ($rows === []) {
+        // Nothing moved: the panel says so, rather than drawing an axis around $0.
+        if (array_filter($rows, fn (array $r): bool => $r['inflow'] !== 0 || $r['outflow'] !== 0) === []) {
             return [];
         }
 
@@ -243,11 +244,12 @@ final class ReportChartBuilder
     }
 
     /**
-     * Year-to-date Income / Expenses / Net income snapshot for the dashboard.
+     * Income / Expenses / Net income snapshot for the dashboard, over the period
+     * named by $period.
      *
      * @return array<string, array<string, mixed>>
      */
-    public static function plSnapshot(int $income, int $expense, int $net, ChartContext $ctx): array
+    public static function plSnapshot(int $income, int $expense, int $net, ChartContext $ctx, ?string $period = null): array
     {
         if ($income === 0 && $expense === 0 && $net === 0) {
             return [];
@@ -258,7 +260,7 @@ final class ReportChartBuilder
             'title' => __('Income & expenses'),
             'labels' => [__('Income'), __('Expenses'), $ctx->labels?->netIncome() ?? __('Net income')],
             'datasets' => [[
-                'label' => __('Year to date'),
+                'label' => $period ?? __('Year to date'),
                 'data' => [self::cents($income), self::cents($expense), self::cents($net)],
                 'perPointColors' => ['#1D9E75', '#EF4444', $net < 0 ? '#EF4444' : '#2563EB'],
             ]],
@@ -266,11 +268,12 @@ final class ReportChartBuilder
     }
 
     /**
-     * Cash / Receivable / Payable position snapshot for the dashboard.
+     * Cash / Receivable / Payable position snapshot for the dashboard, on the day
+     * named by $asOf.
      *
      * @return array<string, array<string, mixed>>
      */
-    public static function positionSnapshot(int $cash, int $receivable, int $payable, ChartContext $ctx): array
+    public static function positionSnapshot(int $cash, int $receivable, int $payable, ChartContext $ctx, ?string $asOf = null): array
     {
         if ($cash === 0 && $receivable === 0 && $payable === 0) {
             return [];
@@ -281,7 +284,7 @@ final class ReportChartBuilder
             'title' => __('Cash, receivables & payables'),
             'labels' => [__('Cash'), __('Receivable'), __('Payable')],
             'datasets' => [[
-                'label' => __('As of today'),
+                'label' => $asOf ?? __('As of today'),
                 'data' => [self::cents($cash), self::cents($receivable), self::cents($payable)],
                 'perPointColors' => ['#1D9E75', '#2563EB', '#F59E0B'],
             ]],

@@ -17,6 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it starts. For Macs with Apple silicon, and for Windows, where it is signed by Local
   Foundry, Inc. To install it, see "Desktop app (alpha)" in the README. Servers are
   unaffected: the Docker image leaves it out, and it adds no migration there. (#511)
+- **A fiscal year list on the Dashboard and the document lists.** The Dashboard now opens on
+  the current fiscal year: on its first day, Recent transactions and Cash flow start clean
+  instead of showing last year's activity. Choose an earlier year to see its balances as of
+  its last day, its net income and its twelve months of cash flow, or All years for what the
+  Dashboard showed before. Invoices, sales receipts, estimates, sales orders, credit memos,
+  receipts, bills, bill payments, vendor credits, purchase orders, expenses, cheques,
+  deposits, transfers, reimbursements and donations have the same list. They show all years
+  until someone chooses one, so an unpaid invoice from last year stays in view. The choice
+  lasts until the person signs out or a new fiscal year begins. It only changes what is
+  shown: no record is closed, moved or archived, and reports are unaffected.
+
+### Fixed
+
+- **The Cheques page's page links after a search.** They led to an error, because they pointed
+  at the address the page uses for its updates.
 
 ## [1.6.3] - 2026-12-28
 
