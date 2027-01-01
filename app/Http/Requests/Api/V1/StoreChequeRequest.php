@@ -64,6 +64,10 @@ class StoreChequeRequest extends FormRequest
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             // Mixed-use expense: the business share of the line's receipt (Expense accounts only).
             'lines.*.business_use_percent' => ['nullable', 'numeric', 'gt:0', 'max:100'],
+            // What the line is tracked under. An update rewrites the lines, so
+            // a tag that is not accepted here is a tag it would clear.
+            'lines.*.class_id' => ['nullable', 'integer', $inCompany('classifications')],
+            'lines.*.location_id' => ['nullable', 'integer', $inCompany('locations')],
         ];
     }
 

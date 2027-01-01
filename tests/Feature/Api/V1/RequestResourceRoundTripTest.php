@@ -256,6 +256,14 @@ it('covers every API resource, and reads real rules and real fields', function (
             ->and(roundTripReturned('Bill'))->toContain("lines.*.{$field}");
     }
 
+    // And the tags the web forms save on a journal entry's and a cheque's lines (#552, #548).
+    foreach (['JournalEntry' => ['class_id', 'location_id', 'fund_id'], 'Cheque' => ['class_id', 'location_id']] as $resource => $fields) {
+        foreach ($fields as $field) {
+            expect(roundTripAccepted($resource))->toContain("lines.*.{$field}")
+                ->and(roundTripReturned($resource))->toContain("lines.*.{$field}");
+        }
+    }
+
     // The scan sees nested objects and lines, and would see the bug it was written for.
     expect(roundTripAccepted('Contact'))->toContain('account_no', 'default_expense_account_id', 'billing_address.line1')
         ->and(roundTripReturned('Contact'))->toContain('account_no', 'default_expense_account_id', 'billing_address.line1', 'shipping_address.country')

@@ -4,10 +4,13 @@ use App\Enums\AccountSubtype;
 use App\Enums\ChequeStatus;
 use App\Models\Account;
 use App\Models\Cheque;
+use App\Models\ChequeLine;
+use App\Models\Classification;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\JournalLine;
+use App\Models\Location;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -257,4 +260,66 @@ it('defaults the payee address from the linked contact', function () {
         ->assertCreated()
         ->assertJsonPath('data.payee_address.line1', '12 Old Street')
         ->assertJsonPath('data.payee_address.city', 'Brandon');
+});
+
+/**
+ * A class and location of a company's, as the fields a line carries.
+ *
+ * @return array{class_id: int, location_id: int}
+ */
+function chequeLineTags(Company $company): array
+{
+    app()->instance('current_company', $company);
+
+    $tags = [
+        'class_id' => Classification::create(['name' => 'Project A', 'is_active' => true])->id,
+        'location_id' => Location::create(['name' => 'Head office', 'is_active' => true])->id,
+    ];
+
+    app()->forgetInstance('current_company');
+
+    return $tags;
+}
+
+it('keeps a line\'s class and location, returns them and posts them (#548)', function () {
+    $tags = chequeLineTags($this->company);
+    $payload = chequePayload();
+    $payload['lines'][0] += $tags;
+
+    $created = $this->postJson('/api/v1/cheques', $payload, chequeAuthHeader())->assertStatus(201);
+
+    expect($created->json('data.lines.0'))->toMatchArray($tags);
+
+    // What the reports by class and location read.
+    $leg = JournalLine::query()->where('journal_entry_id', $created->json('data.journal_entry_id'))->where('debit_cents', '>', 0)->sole();
+    expect($leg->only(array_keys($tags)))->toBe($tags);
+});
+
+it('keeps the tags of a cheque written in the web app when it is read and sent back (#548)', function () {
+    $tags = chequeLineTags($this->company);
+    $id = $this->postJson('/api/v1/cheques', chequePayload(), chequeAuthHeader())->json('data.id');
+    ChequeLine::query()->where('cheque_id', $id)->update($tags);
+
+    $read = $this->getJson("/api/v1/cheques/{$id}", chequeAuthHeader())->assertOk()->json('data');
+
+    $updated = $this->patchJson("/api/v1/cheques/{$id}", ['memo' => 'Only the memo changed'] + $read, chequeAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.memo', 'Only the memo changed');
+
+    $leg = JournalLine::query()->where('journal_entry_id', $updated->json('data.journal_entry_id'))->where('debit_cents', '>', 0)->sole();
+
+    expect(ChequeLine::query()->where('cheque_id', $id)->sole()->only(array_keys($tags)))->toBe($tags)
+        ->and($leg->only(array_keys($tags)))->toBe($tags);
+});
+
+it('refuses another organization\'s class and location on a line (#548)', function () {
+    $foreign = chequeLineTags(Company::factory()->create());
+    $id = $this->postJson('/api/v1/cheques', chequePayload(), chequeAuthHeader())->json('data.id');
+
+    $payload = chequePayload(['cheque_no' => '1002']);
+    $payload['lines'][0] += $foreign;
+    $fields = ['lines.0.class_id', 'lines.0.location_id'];
+
+    $this->postJson('/api/v1/cheques', $payload, chequeAuthHeader())->assertStatus(422)->assertJsonValidationErrors($fields);
+    $this->patchJson("/api/v1/cheques/{$id}", $payload, chequeAuthHeader())->assertStatus(422)->assertJsonValidationErrors($fields);
 });
