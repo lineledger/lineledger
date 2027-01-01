@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Posts several reviewable bank lines to one category (and, optionally, one
- * contact — outflows then become expenses to that vendor) in a single
+ * contact — outflows then become expenses to that vendor — and one class; each
+ * line keeps the class chosen on it when none is given) in a single
  * all-or-nothing transaction: if any line fails (e.g. it falls in a locked
  * period), the whole batch rolls back and nothing posts. Each line is
  * re-checked as still reviewable and locked, so a line accepted in another tab
@@ -28,7 +29,7 @@ final class BulkCategorizeStatementLines
      * @param  array<int, int|string>  $lineIds
      * @return int Number of lines posted.
      */
-    public function handle(array $lineIds, int $contraAccountId, ?int $contactId = null): int
+    public function handle(array $lineIds, int $contraAccountId, ?int $contactId = null, ?int $classId = null): int
     {
         $ids = array_slice(array_values(array_unique(array_map('intval', $lineIds))), 0, self::MAX);
 
@@ -38,7 +39,7 @@ final class BulkCategorizeStatementLines
 
         $bankAccountIds = BankStatementLine::query()->whereKey($ids)->distinct()->pluck('account_id')->map(fn ($id): int => (int) $id)->all();
 
-        return DB::transaction(function () use ($ids, $bankAccountIds, $contraAccountId, $contactId): int {
+        return DB::transaction(function () use ($ids, $bankAccountIds, $contraAccountId, $contactId, $classId): int {
             $this->known->lockAccounts($bankAccountIds);
             $count = 0;
 
@@ -49,7 +50,7 @@ final class BulkCategorizeStatementLines
                     continue;
                 }
 
-                $this->recordLine->handle($line, $contraAccountId, $contactId);
+                $this->recordLine->handle($line, $contraAccountId, $contactId, classId: $classId ?? $line->suggested_class_id);
                 $count++;
             }
 

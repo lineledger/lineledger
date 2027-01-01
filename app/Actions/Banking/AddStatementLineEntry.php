@@ -41,13 +41,13 @@ final class AddStatementLineEntry
         private readonly ExchangeRateService $exchangeRates,
     ) {}
 
-    public function handle(BankStatementLine $line, int $contraAccountId, ?int $contactId = null): JournalEntry
+    public function handle(BankStatementLine $line, int $contraAccountId, ?int $contactId = null, ?int $classId = null): JournalEntry
     {
-        return DB::transaction(function () use ($line, $contraAccountId, $contactId): JournalEntry {
+        return DB::transaction(function () use ($line, $contraAccountId, $contactId, $classId): JournalEntry {
             $account = $line->account()->firstOrFail();
             $company = $account->company;
             $date = CarbonImmutable::parse($line->txn_date);
-            $memo = ($line->description !== null && $line->description !== '') ? $line->description : null;
+            $memo = $line->bookDescription();
 
             $isForeign = ! $company->isHomeCurrency($account->currency_code);
             $currency = $isForeign ? mb_strtoupper((string) $account->currency_code) : null;
@@ -66,7 +66,7 @@ final class AddStatementLineEntry
             ]);
 
             $bank = ['account_id' => $account->id, 'memo' => $memo, 'line_order' => 0];
-            $contra = ['account_id' => $contraAccountId, 'contact_id' => $contactId, 'memo' => $memo, 'line_order' => 1];
+            $contra = ['account_id' => $contraAccountId, 'contact_id' => $contactId, 'class_id' => $classId, 'memo' => $memo, 'line_order' => 1];
             $debit = ['debit_cents' => $home, 'credit_cents' => 0, ...Currency::lineMemo($currency, $rate, $foreign, 0)];
             $credit = ['debit_cents' => 0, 'credit_cents' => $home, ...Currency::lineMemo($currency, $rate, 0, $foreign)];
 
@@ -88,6 +88,7 @@ final class AddStatementLineEntry
                 'created_journal_entry_id' => $entry->id,
                 'matched_journal_line_id' => $bankLine->id,
                 'match_status' => StatementLineMatchStatus::Created->value,
+                'drafted_at' => null,
             ])->save();
 
             return $entry;

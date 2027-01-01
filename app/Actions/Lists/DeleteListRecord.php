@@ -175,7 +175,7 @@ final class DeleteListRecord
             $record instanceof TaxCode => [TaxCodeReferenceRegistry::class, [], [], [], AuditAction::TaxCodeDeleted],
             $record instanceof PaymentMethod => [PaymentMethodReferenceRegistry::class, [], [], [], AuditAction::PaymentMethodDeleted],
             $record instanceof PaymentTerm => [PaymentTermReferenceRegistry::class, [], [], [], AuditAction::PaymentTermDeleted],
-            $record instanceof Classification => [ClassificationReferenceRegistry::class, [], [], [], AuditAction::ListRecordDeleted],
+            $record instanceof Classification => [ClassificationReferenceRegistry::class, [], ['bank_statement_lines.suggested_class_id'], [], AuditAction::ListRecordDeleted],
             $record instanceof Location => [LocationReferenceRegistry::class, [], [], [], AuditAction::ListRecordDeleted],
             $record instanceof Fund => [FundReferenceRegistry::class, [], [], [], AuditAction::ListRecordDeleted],
             $record instanceof AssetCategory => [AssetCategoryReferenceRegistry::class, [], [], [], AuditAction::ListRecordDeleted],

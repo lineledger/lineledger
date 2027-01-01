@@ -35,6 +35,7 @@ use App\Models\BankStatementLine;
 use App\Models\Bill;
 use App\Models\Budget;
 use App\Models\BudgetLine;
+use App\Models\Classification;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
@@ -785,6 +786,9 @@ final class AdversarialBackupFixture
             'match_status' => StatementLineMatchStatus::Unmatched,
             'suggested_account_id' => $ctx['expense']->id,
             'suggested_contact_id' => $ctx['vendor']->id,
+            'suggested_class_id' => Classification::query()->create(['name' => 'Bank feed draft', 'is_active' => true])->id,
+            'memo' => 'Supplies for the spring fair',
+            'drafted_at' => now(),
             'suggested_bill_allocations' => [['bill_id' => $bill->id, 'amount_cents' => 100]],
         ]);
 

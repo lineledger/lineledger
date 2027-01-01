@@ -69,12 +69,14 @@ final class PairStatementTransfer
                 'created_journal_entry_id' => $entry->id,
                 'matched_journal_line_id' => $fromLeg->id,
                 'match_status' => StatementLineMatchStatus::Matched->value,
+                'drafted_at' => null,
             ])->save();
 
             $inLine->forceFill([
                 'created_journal_entry_id' => $entry->id,
                 'matched_journal_line_id' => $toLeg->id,
                 'match_status' => StatementLineMatchStatus::Matched->value,
+                'drafted_at' => null,
             ])->save();
         });
     }

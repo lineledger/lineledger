@@ -27,6 +27,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until someone chooses one, so an unpaid invoice from last year stays in view. The choice
   lasts until the person signs out or a new fiscal year begins. It only changes what is
   shown: no record is closed, moved or archived, and reports are unaffected.
+- **Classes, drafts and your own descriptions in the bank feed**, on the statement import and
+  in For Review (#554):
+  - Choose a class for a bank transaction before it is posted, for each part of a split, or
+    for several at once with Categorize. It shows when the organization uses classes.
+  - Save draft keeps a transaction with its category, contact, tax, class and description, to
+    finish later. A draft is in no report or balance until it is accepted, an import leaves it
+    in For Review, and Confirm all suggestions skips it.
+  - Change the description that is posted. The bank's own is kept beside it.
+  - The date and amount stay the bank's, so the entry agrees with the statement; Split
+    divides an amount.
 
 ### Fixed
 
