@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "403 Invalid signature", because it was signed for `https://` and checked as `http://`. It
   no longer depends on either. Set `TRUSTED_PROXIES` all the same: email verification links
   and visitors' IP addresses still need it. (#553)
+- **Bank transactions can be categorized to equity accounts** on the statement import, in
+  For Review (splits and bulk Categorize included) and in bank rules: an owner's
+  contribution or draw, or money received for shares. Only the lists left them out. A
+  payee filed to an equity account is suggested there next time. (#554)
 
 ## [1.6.3] - 2026-12-28
 

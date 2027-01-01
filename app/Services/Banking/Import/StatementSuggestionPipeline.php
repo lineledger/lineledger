@@ -69,6 +69,7 @@ final class StatementSuggestionPipeline
             (int) $import->company_id,
             $lines->pluck('description')->map(fn ($d): string => trim((string) $d))->filter()->unique()->values()->all(),
             (int) $import->account_id,
+            forBankFeed: true,
         );
 
         if ($suggestions === []) {
@@ -343,7 +344,8 @@ final class StatementSuggestionPipeline
     }
 
     /**
-     * The company's selectable, active line-item accounts.
+     * The accounts the AI may choose from: active line-item accounts. Not equity,
+     * which the pickers do offer: that is for a person to decide.
      *
      * @return list<array{id: int, code: string, name: string}>
      */
