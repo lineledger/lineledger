@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\V1\TaxAgencyController;
 use App\Http\Controllers\Api\V1\TaxCodeController;
 use App\Http\Controllers\Api\V1\TaxReturnController;
 use App\Http\Controllers\Api\V1\TaxReturnPaymentController;
+use App\Http\Controllers\Api\V1\TrackingListController;
 use App\Http\Controllers\Api\V1\TransferController;
 use App\Http\Controllers\Api\V1\VendorController;
 use App\Http\Controllers\Api\V1\WebhookEndpointController;
@@ -135,6 +136,12 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('tax-agencies', 'taxAgency', TaxAgencyController::class, 'tax');
         $resource('payment-terms', 'paymentTerm', PaymentTermController::class, 'settings');
         $resource('payment-methods', 'paymentMethod', PaymentMethodController::class, 'settings');
+
+        // The ids a line's class_id, location_id and fund_id take. Read only:
+        // the lists themselves are kept in the web app.
+        Route::get('classes', [TrackingListController::class, 'classes'])->name('classes.index')->middleware('api.ability:classes:read');
+        Route::get('locations', [TrackingListController::class, 'locations'])->name('locations.index')->middleware('api.ability:locations:read');
+        Route::get('funds', [TrackingListController::class, 'funds'])->name('funds.index')->middleware('api.ability:funds:read');
 
         // ---- Webhooks ----
         // The addresses LineLedger calls when a record changes. `ping` queues a
