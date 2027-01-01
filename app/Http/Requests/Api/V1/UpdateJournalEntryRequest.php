@@ -38,6 +38,11 @@ class UpdateJournalEntryRequest extends FormRequest
             'lines.*.memo' => ['nullable', 'string', 'max:1000'],
             'lines.*.contact_id' => ['nullable', 'integer', $inCompany('contacts')],
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
+            // What the line is tracked under. An update rewrites the lines, so
+            // a tag that is not accepted here is a tag it would clear.
+            'lines.*.class_id' => ['nullable', 'integer', $inCompany('classifications')],
+            'lines.*.location_id' => ['nullable', 'integer', $inCompany('locations')],
+            'lines.*.fund_id' => ['nullable', 'integer', $inCompany('funds')],
 
             // A line on a foreign-currency account also records its amount in
             // that currency; SaveJournalEntry works out whichever of home,

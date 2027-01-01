@@ -300,3 +300,46 @@ it('lets a member who may only create build an import, but not change its lines 
     $page->set("lineCategory.{$line->id}", '')->assertForbidden();
     expect($line->fresh()->suggested_account_id)->toBe($this->expense->id);
 });
+
+it('offers every account but the control accounts, equity included, and posts to it (#554)', function () {
+    $equity = Account::query()->where('code', '3100')->firstOrFail();
+    $line = reviewLine(500000);
+
+    $page = Livewire::test('pages::banking.review', ['company' => $this->company]);
+    $offered = collect($page->instance()->categoryOptions)->pluck('value');
+    $control = Account::query()->whereIn('subtype', [
+        AccountSubtype::AccountsReceivable->value,
+        AccountSubtype::AccountsPayable->value,
+        AccountSubtype::UndepositedFunds->value,
+    ])->pluck('id');
+
+    expect($offered)->toContain($equity->id, $this->income->id, $this->expense->id)
+        ->and($control)->not->toBeEmpty()
+        ->and($offered->intersect($control))->toBeEmpty();
+
+    $page->set('categories', [$line->id => $equity->id])
+        ->call('accept', $line->id)
+        ->assertHasNoErrors();
+
+    $leg = JournalEntry::query()->sole()->lines()->where('account_id', $equity->id)->sole();
+
+    expect((int) $leg->credit_cents)->toBe(500000)
+        ->and($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Created);
+});
+
+it('does not say an equity account will become the vendor\'s default (#554)', function () {
+    $vendor = Contact::factory()->vendor()->create(['display_name' => 'Rogers']);
+    $equity = Account::query()->where('code', '3200')->firstOrFail();
+    $toEquity = reviewLine(-5000, 'suggested', $equity->id);
+    $toExpense = reviewLine(-7000, 'suggested', $this->expense->id);
+
+    $page = Livewire::test('pages::banking.review', ['company' => $this->company])
+        ->call('selectLineContact', $toEquity->id, $vendor->id);
+    expect($page->get('lineHint'))->not->toHaveKey($toEquity->id);
+
+    $page->call('selectLineContact', $toExpense->id, $vendor->id);
+    expect($page->get('lineHint')[$toExpense->id])->toContain("Will use as Rogers's default account");
+
+    $page->call('accept', $toEquity->id)->assertHasNoErrors();
+    expect($vendor->fresh()->default_expense_account_id)->toBeNull();
+});

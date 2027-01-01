@@ -249,6 +249,26 @@ class Account extends Model
         return $query->whereIn('subtype', [AccountSubtype::Bank->value, AccountSubtype::UndepositedFunds->value]);
     }
 
+    /**
+     * Accounts a bank statement line can be recorded against: any but the control
+     * accounts (AR, AP, Undeposited Funds), where an amount with no invoice, bill or
+     * payment behind it would break the subledger. Equity is in, unlike for a document's
+     * line: an owner's contribution, a draw or a share issue reaches the books through
+     * the bank. The import, For Review and bank rule pickers share this, and
+     * StatementLineCategoryGuard checks by it.
+     *
+     * @param  Builder<Account>  $query
+     * @return Builder<Account>
+     */
+    public function scopeStatementLineCategories(Builder $query): Builder
+    {
+        return $query->whereNotIn('subtype', [
+            AccountSubtype::AccountsReceivable->value,
+            AccountSubtype::AccountsPayable->value,
+            AccountSubtype::UndepositedFunds->value,
+        ]);
+    }
+
     public function scopeSelectableForItemAccount(Builder $query): Builder
     {
         return $query

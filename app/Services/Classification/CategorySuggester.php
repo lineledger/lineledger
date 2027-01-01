@@ -32,8 +32,9 @@ use Illuminate\Support\Str;
  *      stripped), carrying the payee that line was recorded against.
  *
  * Every candidate is filtered to the accounts that may legitimately back a line
- * item (active, not an AR/AP/Undeposited control account) so a stale or invalid
- * suggestion never reaches the review <select>.
+ * item (active, not equity or an AR/AP/Undeposited control account) so a stale or
+ * invalid suggestion never reaches the review <select>. The bank feed's own history
+ * also keeps equity, which its category pickers offer.
  */
 class CategorySuggester
 {
@@ -41,6 +42,9 @@ class CategorySuggester
 
     /** @var array<int, Collection<int, int>> usable account-id sets, keyed by company */
     private array $usableCache = [];
+
+    /** @var array<int, Collection<int, int>> bank-feed category id sets, keyed by company */
+    private array $feedCache = [];
 
     /** @var array<int, Collection<int, int>> active purchase tax-code id sets, keyed by company */
     private array $usableTaxCache = [];
@@ -154,9 +158,10 @@ class CategorySuggester
      * is active) and the tax code from its expense, when there was one.
      *
      * @param  list<string>  $rawDescriptions
+     * @param  bool  $forBankFeed  the lines are a statement's, so an equity account fits too
      * @return array<string, CategorySuggestion> keyed by normalized description
      */
-    public function forDescriptions(int $companyId, array $rawDescriptions, ?int $accountId = null): array
+    public function forDescriptions(int $companyId, array $rawDescriptions, ?int $accountId = null, bool $forBankFeed = false): array
     {
         $wantedExact = [];
         /** @var array<string, array<string, true>> merchant key => normalized descriptions */
@@ -182,7 +187,7 @@ class CategorySuggester
             return [];
         }
 
-        $usable = $this->usableAccountIds($companyId);
+        $usable = $forBankFeed ? $this->feedAccountIds($companyId) : $this->usableAccountIds($companyId);
 
         $lines = BankStatementLine::query()
             ->where('company_id', $companyId)
@@ -513,6 +518,21 @@ class CategorySuggester
         return $this->usableCache[$companyId] ??= Account::query()
             ->where('company_id', $companyId)
             ->selectableForItemAccount()
+            ->where('is_active', true)
+            ->pluck('id')
+            ->flip();
+    }
+
+    /**
+     * The same for a bank statement line, which can also go to equity.
+     *
+     * @return Collection<int, int>
+     */
+    private function feedAccountIds(int $companyId): Collection
+    {
+        return $this->feedCache[$companyId] ??= Account::query()
+            ->where('company_id', $companyId)
+            ->statementLineCategories()
             ->where('is_active', true)
             ->pluck('id')
             ->flip();
