@@ -33,6 +33,7 @@ beforeEach(function () {
     $this->bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
     $this->undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->firstOrFail();
     $this->card = expensePaidFromAccount('2110', 'Company card', AccountSubtype::CreditCard);
+    $this->loan = expensePaidFromAccount('2890', 'Shareholder loan', AccountSubtype::LongTermLiability, forExpenses: true);
     $this->clearing = expensePaidFromAccount('1890', 'Payment clearing', AccountSubtype::CurrentAsset);
     $this->income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
 });
@@ -45,11 +46,11 @@ it('accepts on the bill payment form what its list offers', function () {
     $page = Livewire::test('pages::bill-payments.form', ['company' => $this->company]);
 
     expect($page->instance()->bankAccountOptions()->pluck('id'))
-        ->toContain($this->bank->id, $this->card->id)
+        ->toContain($this->bank->id, $this->card->id, $this->loan->id)
         ->not->toContain($this->clearing->id)
         ->not->toContain($this->undeposited->id);
 
-    foreach ([$this->bank, $this->card] as $account) {
+    foreach ([$this->bank, $this->card, $this->loan] as $account) {
         $page->set('paid_from_account_id', $account->id)->call('save')->assertHasNoErrors('paid_from_account_id');
     }
 });
@@ -60,6 +61,21 @@ it('refuses on the bill payment form what its list does not offer', function (st
         ->call('save')
         ->assertHasErrors('paid_from_account_id');
 })->with(['clearing', 'undeposited', 'income']);
+
+it('offers and accepts the same accounts on Pay bills as on a single payment', function () {
+    $page = Livewire::test('pages::bill-payments.batch', ['company' => $this->company]);
+
+    expect($page->instance()->bankAccountOptions()->pluck('id')->all())
+        ->toBe(Livewire::test('pages::bill-payments.form', ['company' => $this->company])->instance()->bankAccountOptions()->pluck('id')->all());
+
+    foreach ([$this->bank, $this->card, $this->loan] as $account) {
+        $page->set('paid_from_account_id', $account->id)->call('pay')->assertHasNoErrors('paid_from_account_id');
+    }
+
+    foreach ([$this->clearing, $this->undeposited, $this->income] as $account) {
+        $page->set('paid_from_account_id', $account->id)->call('pay')->assertHasErrors('paid_from_account_id');
+    }
+});
 
 it('accepts on the receipt form what its list offers', function () {
     $page = Livewire::test('pages::receipts.form', ['company' => $this->company]);
@@ -173,6 +189,7 @@ it('refuses another organization\'s account on every form', function (string $co
         ->assertHasErrors($property);
 })->with([
     ['pages::bill-payments.form', 'paid_from_account_id', 'save'],
+    ['pages::bill-payments.batch', 'paid_from_account_id', 'pay'],
     ['pages::receipts.form', 'deposit_to_account_id', 'save'],
     ['pages::sales-receipts.form', 'deposit_to_account_id', 'saveDraft'],
 ]);

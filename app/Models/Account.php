@@ -224,16 +224,17 @@ class Account extends Model
     }
 
     /**
-     * Accounts a bill can be paid from: a bank or credit card. The bill payment form
-     * and the API share this. Statement lines and QuickBooks imports write through the
-     * Action and can use others.
+     * Accounts a bill can be paid from: the ones that can pay an expense. An owner who
+     * pays a bill personally is owed for it just as for an expense. The bill payment
+     * form, Pay bills and the API share this. Statement lines and QuickBooks imports
+     * write through the Action and can use others.
      *
      * @param  Builder<Account>  $query
      * @return Builder<Account>
      */
     public function scopeBillPaymentSources(Builder $query): Builder
     {
-        return $query->whereIn('subtype', [AccountSubtype::Bank->value, AccountSubtype::CreditCard->value]);
+        return $this->scopeExpensePaymentSources($query);
     }
 
     /**
