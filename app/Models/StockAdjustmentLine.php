@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int|null $class_id
+ * @property int|null $location_id
+ */
 #[Fillable([
     'stock_adjustment_id', 'item_id',
     'qty_change', 'unit_cost_cents',
