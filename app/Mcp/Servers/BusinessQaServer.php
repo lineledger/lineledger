@@ -51,7 +51,7 @@ class BusinessQaServer extends Server
     /**
      * The MCP server's version.
      */
-    protected string $version = '1.6.3';
+    protected string $version = '1.6.4';
 
     /**
      * The MCP server's instructions for the LLM.

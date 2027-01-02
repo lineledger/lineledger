@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.4] - 2027-01-01
+
+**Highlights.** Bank transactions can have a class and your own description, be saved as
+drafts to finish later, and be categorized to equity accounts. The API lists classes, locations
+and funds, and no longer drops them from journal entry and cheque lines. Bills can be paid
+from accounts set to pay expenses, such as a Shareholder Loan. Two libraries are updated for
+security advisories. One migration, no new `app:upgrade` step and no new settings. See
+`UPGRADING.md`.
+
 ### Added
 
 - **Classes, drafts and your own descriptions in the bank feed**, on the statement import and
@@ -5439,7 +5448,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.3...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.4...HEAD
+[1.6.4]: https://github.com/lineledger/lineledger/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/lineledger/lineledger/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/lineledger/lineledger/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/lineledger/lineledger/compare/v1.6.0...v1.6.1
