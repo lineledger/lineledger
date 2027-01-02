@@ -1507,18 +1507,6 @@ parameters:
 			path: app/Services/Posting/ReceiptPoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\StockAdjustmentLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/StockAdjustmentPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\StockAdjustmentLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/StockAdjustmentPoster.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 1

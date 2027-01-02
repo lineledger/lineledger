@@ -431,6 +431,11 @@ it('documents sales receipts, the deposit lines that take them, and what a sales
     expect($schemas['Deposit']['properties']['lines']['items']['properties'])->toHaveKeys(['customer_receipt_id', 'sales_receipt_id', 'account_id', 'class_id', 'location_id'])
         ->and($schemas['DepositInput']['properties']['lines']['items']['properties'])->toHaveKeys(['customer_receipt_id', 'sales_receipt_id', 'account_id', 'class_id', 'location_id']);
 
+    // A stock adjustment line names what it is tracked under, both ways.
+    foreach (['StockAdjustment', 'StockAdjustmentInput'] as $schema) {
+        expect($schemas[$schema]['properties']['lines']['items']['properties'])->toHaveKeys(['class_id', 'location_id'], $schema);
+    }
+
     // Both kinds of receipt say which deposit holds them, read-only.
     expect($schemas['SalesReceipt']['properties']['deposit_id']['type'])->toBe(['integer', 'null'])
         ->and($schemas['Receipt']['properties']['deposit_id']['type'])->toBe(['integer', 'null'])

@@ -34,6 +34,8 @@ class StockAdjustmentResource extends JsonResource
                 'qty_change' => (string) $line->qty_change,
                 'unit_cost_cents' => (int) $line->unit_cost_cents,
                 'notes' => $line->notes,
+                'class_id' => $line->class_id,
+                'location_id' => $line->location_id,
             ])->all()),
             ...$this->versionFields(),
         ];

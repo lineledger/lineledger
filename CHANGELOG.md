@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The API keeps the class and location on stock adjustment lines.** It ignored them: a tag
+  sent was dropped with no error, so reports by class or location left the adjustment out.
+  Both are now taken, returned and posted, and an id that isn't the organization's is a
+  `422`. Adjustments already posted without them are not changed. (#569)
+
 ## [1.6.4] - 2027-01-01
 
 **Highlights.** Bank transactions can have a class and your own description, be saved as
