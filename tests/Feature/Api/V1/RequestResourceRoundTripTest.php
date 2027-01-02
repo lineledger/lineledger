@@ -256,8 +256,8 @@ it('covers every API resource, and reads real rules and real fields', function (
             ->and(roundTripReturned('Bill'))->toContain("lines.*.{$field}");
     }
 
-    // And the tags the web forms save on a journal entry's and a cheque's lines (#552, #548).
-    foreach (['JournalEntry' => ['class_id', 'location_id', 'fund_id'], 'Cheque' => ['class_id', 'location_id']] as $resource => $fields) {
+    // And the tags the web forms save on the lines of a journal entry, a cheque and a stock adjustment (#552, #548, #569).
+    foreach (['JournalEntry' => ['class_id', 'location_id', 'fund_id'], 'Cheque' => ['class_id', 'location_id'], 'StockAdjustment' => ['class_id', 'location_id']] as $resource => $fields) {
         foreach ($fields as $field) {
             expect(roundTripAccepted($resource))->toContain("lines.*.{$field}")
                 ->and(roundTripReturned($resource))->toContain("lines.*.{$field}");

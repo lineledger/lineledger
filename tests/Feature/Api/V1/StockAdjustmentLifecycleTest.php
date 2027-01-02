@@ -3,10 +3,14 @@
 use App\Enums\AccountSubtype;
 use App\Enums\StockAdjustmentReason;
 use App\Models\Account;
+use App\Models\Classification;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Item;
+use App\Models\JournalLine;
+use App\Models\Location;
 use App\Models\StockAdjustment;
+use App\Models\StockAdjustmentLine;
 
 beforeEach(function () {
     $this->company = Company::factory()->create(['costing_method' => 'weighted_average']);
@@ -146,4 +150,89 @@ it('forbids writes with a read-only key', function () {
 
     $this->postJson('/api/v1/stock-adjustments', adjPayload(), ['Authorization' => "Bearer {$readPlain}"])
         ->assertStatus(403);
+});
+
+/**
+ * A class and location of a company's, as the fields a line carries.
+ *
+ * @return array{class_id: int, location_id: int}
+ */
+function adjLineTags(Company $company): array
+{
+    app()->instance('current_company', $company);
+
+    $tags = [
+        'class_id' => Classification::create(['name' => 'Retail', 'is_active' => true])->id,
+        'location_id' => Location::create(['name' => 'Warehouse', 'is_active' => true])->id,
+    ];
+
+    app()->forgetInstance('current_company');
+
+    return $tags;
+}
+
+it('keeps a line\'s class and location, returns them and posts them (#569)', function () {
+    $tags = adjLineTags($this->company);
+    $payload = adjPayload();
+    $payload['lines'][0] += $tags;
+
+    $created = $this->postJson('/api/v1/stock-adjustments', $payload, adjAuthHeader())->assertStatus(201);
+
+    expect($created->json('data.lines.0'))->toMatchArray($tags);
+
+    // What the reports by class and location read: the stock and its other side.
+    $legs = JournalLine::query()->where('journal_entry_id', $created->json('data.journal_entry_id'))->get();
+
+    expect($legs)->toHaveCount(2)
+        ->and($legs->every(fn (JournalLine $leg) => $leg->only(array_keys($tags)) === $tags))->toBeTrue();
+});
+
+it('posts each line of a draft under its own class and location (#569)', function () {
+    $tags = adjLineTags($this->company);
+    $payload = adjPayload(['post' => false]);
+    $payload['lines'][1] = ['item_id' => $this->item->id, 'qty_change' => '10', 'unit_cost_cents' => 500];
+    $payload['lines'][0] += $tags;
+
+    $id = $this->postJson('/api/v1/stock-adjustments', $payload, adjAuthHeader())->assertStatus(201)->json('data.id');
+    $posted = $this->postJson("/api/v1/stock-adjustments/{$id}/post", [], adjAuthHeader())->assertOk();
+
+    $debits = JournalLine::query()->where('journal_entry_id', $posted->json('data.journal_entry_id'))->where('debit_cents', '>', 0)->orderBy('line_order')->get();
+
+    expect($debits->map(fn (JournalLine $leg) => [$leg->class_id, $leg->location_id, $leg->getRawOriginal('debit_cents')])->all())->toEqual([
+        [$tags['class_id'], $tags['location_id'], 50000],
+        [null, null, 5000],
+    ]);
+});
+
+it('keeps a draft\'s tags when it is read and sent back, and clears the ones left out (#569)', function () {
+    $tags = adjLineTags($this->company);
+    $payload = adjPayload(['post' => false]);
+    $payload['lines'][0] += $tags;
+    $id = $this->postJson('/api/v1/stock-adjustments', $payload, adjAuthHeader())->json('data.id');
+
+    $read = $this->getJson("/api/v1/stock-adjustments/{$id}", adjAuthHeader())->assertOk()->json('data');
+
+    $this->patchJson("/api/v1/stock-adjustments/{$id}", ['notes' => 'Only the note changed'] + $read, adjAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.notes', 'Only the note changed');
+
+    expect(StockAdjustmentLine::query()->where('stock_adjustment_id', $id)->sole()->only(array_keys($tags)))->toBe($tags);
+
+    // An update replaces the lines, as on every other document.
+    $this->patchJson("/api/v1/stock-adjustments/{$id}", adjPayload(), adjAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.lines.0.class_id', null)
+        ->assertJsonPath('data.lines.0.location_id', null);
+});
+
+it('refuses another organization\'s class and location on a line (#569)', function () {
+    $foreign = adjLineTags(Company::factory()->create());
+    $id = $this->postJson('/api/v1/stock-adjustments', adjPayload(['post' => false]), adjAuthHeader())->json('data.id');
+
+    $payload = adjPayload();
+    $payload['lines'][0] += $foreign;
+    $fields = ['lines.0.class_id', 'lines.0.location_id'];
+
+    $this->postJson('/api/v1/stock-adjustments', $payload, adjAuthHeader())->assertStatus(422)->assertJsonValidationErrors($fields);
+    $this->patchJson("/api/v1/stock-adjustments/{$id}", $payload, adjAuthHeader())->assertStatus(422)->assertJsonValidationErrors($fields);
 });
