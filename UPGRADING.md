@@ -21,7 +21,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.3` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.6.4` is one exact
   release; `1.6` follows the newest 1.6.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -36,7 +36,7 @@ newest first.
   `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.5.9
   adds `payroll:backfill-accounts`; 1.5.10 adds none; 1.6.0 replaces that one with
   `accounts:mark-system-roles`, which covers it, and adds `contacts:recompute-balances`; 1.6.1
-  through 1.6.3 add none).
+  through 1.6.4 add none).
   Each backfill is idempotent, so a second run changes nothing. Read what
   `accounts:mark-system-roles` prints: it names any account that pay runs were posted to
   only because it had one of payroll's numbers. `--dry-run` runs the same steps without
@@ -60,6 +60,70 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.6.3 → 1.6.4
+
+Released 2027-01-01. Bank transactions can have a class and your own description, be saved as
+drafts, and be categorized to equity accounts. The API lists classes, locations and funds, and
+keeps them on journal entry and cheque lines. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel are the same as in 1.6.3. `openspout/openspout` moves to 5.21.0 and
+`spomky-labs/cbor-php` to 3.5.2, both for security advisories. `docker-compose.yml`,
+`backup.sh` and `restore.sh` are unchanged. **One migration, no new `app:upgrade` step, and no
+new settings.** Coming from 1.6.2 or earlier, read the sections below too: 1.6.3 fixed a
+critical security hole.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.6.4` in the filenames.
+
+### What changes
+
+- **The migration** adds three columns to `bank_statement_lines`, for a bank transaction's
+  class, description and draft. They stay empty until someone uses them.
+- **API clients that send `class_id`, `location_id` or `fund_id` on journal entry lines**, or
+  the first two on cheque lines, will see them take effect. They used to be ignored. An id that
+  isn't one of the organization's is now a `422`. An update replaces the lines, so a client
+  should send each line's tags back as it read them.
+- **Deposits posted before the upgrade stay as they are.** A class or location on one of their
+  lines was never counted in reports. To add it, edit the deposit and save it again. This
+  changes the figures in reports by class or location for that date.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.6.4 (or stay on 1.6, which moves to 1.6.4 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.6.3 `docker-compose.yml` is the 1.6.4 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.6.4 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.6.4 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy `v1.6.4` with the unchanged deploy script, then run `php artisan app:upgrade --verify`
+and `php artisan queue:restart`.
+
+### Check it worked
+
+The footer of every page shows `v1.6.4`, and `integrity:check` reports no issues.
+
+### Rolling back
+
+1.6.3 ignores the new columns, so you can deploy it again (`LINELEDGER_VERSION=1.6.3`, or
+`v1.6.3`) without a restore. Accept your drafts first: 1.6.3 shows a draft as an ordinary
+bank transaction, and would post it without its class or your description.
 
 ## 1.6.2 → 1.6.3
 

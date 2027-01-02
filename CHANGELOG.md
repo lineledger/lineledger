@@ -27,6 +27,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until someone chooses one, so an unpaid invoice from last year stays in view. The choice
   lasts until the person signs out or a new fiscal year begins. It only changes what is
   shown: no record is closed, moved or archived, and reports are unaffected.
+
+### Fixed
+
+- **The Cheques page's page links after a search.** They led to an error, because they pointed
+  at the address the page uses for its updates.
+
+## [1.6.4] - 2027-01-01
+
+**Highlights.** Bank transactions can have a class and your own description, be saved as
+drafts to finish later, and be categorized to equity accounts. The API lists classes, locations
+and funds, and no longer drops them from journal entry and cheque lines. Bills can be paid
+from accounts set to pay expenses, such as a Shareholder Loan. Two libraries are updated for
+security advisories. One migration, no new `app:upgrade` step and no new settings. See
+`UPGRADING.md`.
+
+### Added
+
 - **Classes, drafts and your own descriptions in the bank feed**, on the statement import and
   in For Review (#554):
   - Choose a class for a bank transaction before it is posted, for each part of a split, or
@@ -41,13 +58,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Lines have long taken their ids, but the only way to learn one was to copy it out of the
   web app. Read only. A key with `settings:read` has them. (#548)
 
+### Security
+
+- **Two libraries updated for advisories** published from 2026-12-29 to 2026-12-31, all rated
+  medium. Lock file only.
+  - `openspout/openspout` 5.21.0 (from 5.16.2): three. A crafted spreadsheet, such as one
+    uploaded as a bank statement, could use up the server's memory or processing time
+    (GHSA-pq3h-25qj-3r5g, GHSA-7g7f-p94m-g5hm, GHSA-2fvc-2hc6-3v92).
+  - `spomky-labs/cbor-php` 3.5.2 (from 3.5.0), which the passkey library uses: one, where
+    crafted data could do the same (GHSA-g5f9-xc77-6mhq).
+
 ### Fixed
 
 - **A deposit's class and location now reach the ledger.** Both were saved on the deposit's
   lines but left off its journal entry, so reports by class or location didn't count them.
   Deposits posted before this release are not changed; edit and save one to add them (#554).
-- **The Cheques page's page links after a search.** They led to an error, because they pointed
-  at the address the page uses for its updates.
 - **The API keeps the class, location and fund on journal entry lines, and the class and
   location on cheque lines.** It ignored them: a tag sent was dropped with no error, and
   updating an entry or a cheque tagged in the web app cleared its tags, so reports by class,
@@ -66,16 +91,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Shareholder Loan when an owner paid it personally, or petty cash. Expenses could, but the
   bill payment form, Pay bills and the API took only a bank or credit card, and the API
   answered `422`. Pay bills also checks the account now, as the other two do. (#546)
-
-### Security
-
-- **Two libraries updated for advisories** published from 2026-12-29 to 2026-12-31, all rated
-  medium. Lock file only.
-  - `openspout/openspout` 5.21.0 (from 5.16.2): three. A crafted spreadsheet, such as one
-    uploaded as a bank statement, could use up the server's memory or processing time
-    (GHSA-pq3h-25qj-3r5g, GHSA-7g7f-p94m-g5hm, GHSA-2fvc-2hc6-3v92).
-  - `spomky-labs/cbor-php` 3.5.2 (from 3.5.0), which the passkey library uses: one, where
-    crafted data could do the same (GHSA-g5f9-xc77-6mhq).
 
 ## [1.6.3] - 2026-12-28
 
@@ -5459,7 +5474,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.3...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.4...HEAD
+[1.6.4]: https://github.com/lineledger/lineledger/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/lineledger/lineledger/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/lineledger/lineledger/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/lineledger/lineledger/compare/v1.6.0...v1.6.1
