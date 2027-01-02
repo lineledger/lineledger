@@ -40,6 +40,10 @@ class UpdateStockAdjustmentRequest extends FormRequest
             'lines.*.qty_change' => ['required', 'numeric', 'not_in:0'],
             'lines.*.unit_cost_cents' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
             'lines.*.notes' => ['nullable', 'string', 'max:1000'],
+            // What the line is tracked under. Without these the fields are
+            // dropped with no error, and the entry posts untagged.
+            'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $company->id)],
+            'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $company->id)],
         ];
     }
 }

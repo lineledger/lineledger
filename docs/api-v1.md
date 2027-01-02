@@ -28,6 +28,13 @@ those requests in one call.
 > **Connecting an AI assistant instead?** Assistants use the MCP servers, not this
 > API: see **Documentation → AI assistants (MCP)** in the app (`/docs/mcp`).
 
+## What's new in 1.6.5 for integrators
+
+- **Stock adjustment lines take and return `class_id` and `location_id`**, and post them. The
+  API ignored both before, with no error. If you already send them, they take effect now, and
+  an id that isn't one of your organization's is a `422`. Adjustments already posted without
+  them are not changed.
+
 ## What's new in 1.6.4 for integrators
 
 - **List classes, locations and funds**: `GET /classes`, `GET /locations` and `GET /funds`
@@ -2749,6 +2756,9 @@ Three consequences worth designing around:
   recreate."`). Two more `409`s to expect: a voided document of any type can't be
   edited, and a journal entry another document owns (an invoice's, a bill's, …)
   can't be edited from `/journal-entries` — edit the source document instead.
+- **A stock adjustment line takes `class_id` and `location_id`**, and returns both (since
+  1.6.5). Both sides of its journal entry carry them. A posted adjustment can't be edited, so
+  send them when you create it.
 - **A bill whose stock has been sold can still be edited, up to a point (since 1.6.0).**
   While its items, quantities and costs stay the same, anything else can change: the
   memo, the dates, other lines. Changing what it brought in, or voiding it, is refused

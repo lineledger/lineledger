@@ -4592,7 +4592,7 @@ components:
         secondary_tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. amount_cents is the receipt's; the line books only this share of it and of each tax. Expense accounts only (422 otherwise). Null, omitted or 100 books the whole line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. GET /classes lists them." }
-        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does, and no endpoint lists locations yet either." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does. GET /locations lists them." }
     Cheque:
       type: object
       properties:
@@ -4941,8 +4941,8 @@ components:
               contact_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"], description: "Tags the line for the sales-tax return." }
               class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. GET /classes lists them." }
-              location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does, and no endpoint lists locations yet either." }
-              fund_id: { type: [integer, "null"], description: "One of the organization's funds, for the line to post to. Works as class_id does, and no endpoint lists funds yet either." }
+              location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does. GET /locations lists them." }
+              fund_id: { type: [integer, "null"], description: "One of the organization's funds, for the line to post to. Works as class_id does. GET /funds lists them." }
               currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "Optional. Must be the line account's own currency (or the home currency on a home-currency line)." }
               fx_rate: { type: [string, number, "null"], description: "Home units per 1 foreign unit, above zero, at most 8 decimal places." }
               foreign_debit_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The debit in the account's currency, in that currency's cents." }
@@ -5106,6 +5106,8 @@ components:
               qty_change: { type: string, description: "Signed decimal quantity as a string." }
               unit_cost_cents: { type: integer }
               notes: { type: [string, "null"] }
+              class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+              location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
         metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
@@ -5131,6 +5133,8 @@ components:
               qty_change: { type: [string, number], description: "Signed decimal quantity; must not be 0." }
               unit_cost_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "Cost per unit for an increase. Omitted means 0 — the stock is received at zero cost and dilutes the item's average — so send it for any positive qty_change. Ignored on a decrease, which relieves stock at the current average." }
               notes: { type: [string, "null"], maxLength: 1000 }
+              class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. An update replaces the lines, so a line sent without it has none. GET /classes lists them." }
+              location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. Works as class_id does. GET /locations lists them." }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Tax ------------------------------------------------------------
@@ -7814,6 +7818,8 @@ components:
               qty_change: '50.0000'
               unit_cost_cents: 900
               notes: null
+              class_id: null
+              location_id: null
           row_version: 1
           created_at: '2026-05-20T15:04:05+00:00'
           updated_at: '2026-05-20T15:04:05+00:00'
@@ -7835,6 +7841,8 @@ components:
                 qty_change: '50.0000'
                 unit_cost_cents: 900
                 notes: null
+                class_id: null
+                location_id: null
             row_version: 1
             created_at: '2026-05-20T15:04:05+00:00'
             updated_at: '2026-05-20T15:04:05+00:00'
